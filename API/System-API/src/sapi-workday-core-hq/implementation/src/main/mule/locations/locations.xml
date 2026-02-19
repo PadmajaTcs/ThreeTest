@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="locations" doc:id="dbfef77d-36a3-48a8-b99d-eb396f6e3b51" >
+		<logger level="INFO" doc:name="Start Mapping Filter" doc:id="386fd5c8-d222-4806-a5de-e10c2dccdcb0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Mapping Filter&quot; &#10;}]" />
+		<ee:transform doc:name="Mapping Filter locationWID" doc:id="5d6e89db-5116-4734-ba54-3472a5af48ce" >
+			<ee:message >
+				<ee:set-payload resource="dwl/transform/locationsWIDFilter.dwl" />
+			</ee:message>
+			<ee:variables >
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Mapping Filter" doc:id="cac7b8d8-de92-41c7-a2fa-27508cba592b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Mapping Filter&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Start Request Generics Locations" doc:id="040c552a-fff2-48d2-bce8-95af376b0afb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;The URL to get the data from Workday is HTTPS://${workday.host}:${workday.port}${workday.basePath}${workday.locations.path}&quot; &#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="766ef1bb-9241-4598-8b07-a10dbf10b5d0" variableName="calculateduration_startTime" />
+		<http:request method="GET" doc:name="Get Generics Locations" doc:id="8ddd9a3c-2c65-4fed-9bee-ae652bc7f800" config-ref="HTTP_Request_configuration_Generics_Locations" path="${workday.locations.path}">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+import p from Mule
+---
+{
+	("Location_Usages_for_Location!Location_Usage_ID" : payload) if (payload != null),
+	"format":p("workday.locations.requestParam.format")
+}]]]></http:query-params>
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="5a6f8d89-a621-4831-a4ca-d7f379d48b5f" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="End Request Generics Locations" doc:id="d1d71444-d829-4dcd-b1db-1045aaf3900c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot; Workday returned &quot;++ sizeOf(payload.Report_Data.Report_Entry) default 0 ++ &quot; report entries within the report data.&quot; &#10;}]" />
+		<ee:transform doc:name="Mapping Generic Locations" doc:id="7d444eef-309a-4ea4-871f-f7f69c750167" >
+			<ee:message >
+				<ee:set-payload resource="dwl/transform/locationsMapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="additional info to the payload output" doc:id="319f67d8-e868-454a-8d34-c92942da38fd">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240122 - jerome carton - additional info to the payload output
+ */
+output application/json
+var data =Mule::p('workday.locations.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+//var dateinpast = now() - 'PT1H'
+var defaultdate = now()
+---
+{
+	"records": sizeOf(payload.location_id),
+	"tenant": (result default[])[0],
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": payload
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Send Results" doc:id="af7100e3-b29d-4d9c-bca2-c6d9f0673ab2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Generics Locations results&quot; &#10;}]" />
+	</sub-flow>
+</mule>

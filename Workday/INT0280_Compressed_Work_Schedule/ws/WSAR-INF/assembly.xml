@@ -1,0 +1,545 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.37">
+        <cc:workday-in id="StartHere" routes-to="Call-Init">
+            <cc:integration-system name="INT0280 Compressed Work Schedule">
+        <cloud:param name="Parent Process">
+          <cloud:type>
+            <cloud:class-report-field description="Business Process" type="WID" singular="false">3ab7c0ef71c14f89a51882f7cd5268de</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Validation Mode">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:boolean>false</cloud:boolean>
+          </cloud:default>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT0280-Attributes">
+          <cloud:attribute name="WS Version">
+            <cloud:type>
+              <cloud:class-report-field description="Web Service API Version" type="WID" singular="true">f54cce640b3410001ae50f791f2000cd</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT0280-Report-Service">
+          <cloud:report-alias description="CR INT0280 Compressed Weekly Hours" name="INT0280-Report-Data">
+            <cloud:report-reference description="CR INT0280 Compressed Weekly Hours" type="WID">2d24e7b53e631000fabeb60cfc1b0000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:async-mediation id="getParentProcessWID" routes-to="PutIntegrationMessage">
+            <cc:steps>
+                <cc:eval id="Init-Eval">
+                    <cc:expression>props['p.parent.process.wid'] = lp.getReferenceData(&quot;Parent Process&quot;,&quot;WID&quot;)</cc:expression>
+                    <cc:expression>props['ws.version'] = intsys.getAttributeReferenceData('WS Version', 'Version')</cc:expression>
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                    <cc:expression>props['validation.mode'] = lp.getSimpleData('Validation Mode')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="InitError"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Getting Event WID'"/></cc:local-out>
+        <cc:local-in id="Init" routes-to="getParentProcessWID"/>
+        <cc:local-out id="Call-Init" store-message="none" routes-response-to="Call-Report-Data" endpoint="vm://INT0280_Compressed_Work_Schedule/Init"/>
+        <cc:local-out id="Call-Report-Data" store-message="none" execute-when="!props['critical.error']" routes-response-to="Call-Process-Data" endpoint="vm://INT0280_Compressed_Work_Schedule/Report-Data"/>
+        <cc:local-in id="Report-Data" routes-to="Extract-Report-Data"/>
+        <cc:workday-out-rest id="Extract-Report-Data" routes-response-to="Report-Read" extra-path="@{intsys.reportService.getExtrapath('INT0280-Report-Data')}?workdayID=@{props['p.parent.process.wid']}"/>
+        <cc:async-mediation id="Report-Read" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="Report.Data"/>
+                <cc:cloud-log id="CloudLog" level="info" message="Report Extract Successful" output-file-type="HTML"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>********Report Extracted******</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Report-Read-Error"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="Report-Read-Error" routes-to="Error-ReportData">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>if (context.errorCode == 111) props['comments'] = context.errorMessage;</cc:expression>
+                    <cc:expression>if (context.errorCode == 222) props['comments'] = context.errorMessage;</cc:expression>
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="warning" message="No Data to process or WID is empty" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:send-error id="GlobalError" routes-to="GlobalErrorMsg"/>
+        <cc:local-out id="GlobalErrorMsg" store-message="none" routes-response-to="PutCriticalEvent" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'CRITICAL'"/><cc:set name="is.message.summary" value="'A critical error has occured: see message detail for detailed error message'"/><cc:set name="is.message.detail" value="context.getErrorMessage()"/></cc:local-out>
+        <cc:local-out id="PutCriticalEvent" store-message="none" endpoint="vm://wcc/PutIntegrationEvent"><cc:set name="is.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/></cc:local-out>
+        <cc:local-in id="StoreCloud" routes-to="StoreLog"/>
+        <cc:async-mediation id="StoreLog" routes-to="StoreDocument">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>&#xD;
+--- Inside StoreCloud ---&#xD;
+</cc:text>
+                    </cc:log-message>
+                </cc:log>
+                <cc:store id="Store" output="variable" output-variable="output.file" input="variable" input-variable="cloud-log-content" title="INT0280_LogFile.html"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="StoreDocument" store-message="none" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'INT0280 Cloud Log File'"/><cc:set name="is.document.variable.name" value="'output.file'"/><cc:set name="is.message.storage.enabled" value="false"/></cc:local-out>
+        <cc:local-out id="InitError" store-message="none" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="'Encountered an error intializing integration' + context.errorMessage"/><cc:set name="is.message.storage.enabled" value="false"/><cc:set name="error.free" value="false"/></cc:local-out>
+        <cc:local-out id="Error-ReportData" store-message="none" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'WARNING'"/><cc:set name="is.message.summary" value="props['comments']"/><cc:set name="is.message.storage.enabled" value="false"/><cc:set name="error.free" value="true"/></cc:local-out>
+        <cc:local-out id="Call-Store-Log" store-message="none" endpoint="vm://INT0280_Compressed_Work_Schedule/StoreCloud"/>
+        <cc:local-out id="Call-Process-Data" store-message="none" routes-response-to="Call-Store-Log" endpoint="vm://INT0280_Compressed_Work_Schedule/Process_Data"/>
+        <cc:local-in id="Process_Data" routes-to="DaysValid-check"/>
+        <cc:async-mediation id="DaysValid-check" routes-to="Route" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="Report.Data"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Check_Working_days5'] = parts[0].xpathB(&quot;wd:Report_Data/wd:Report_Entry/wd:Week_Check='Compressed_Work_Schedule_Work_5days_in_4.5days'&quot;)</cc:expression>
+                    <cc:expression>props['Check_Working_days9'] = parts[0].xpathB(&quot;wd:Report_Data/wd:Report_Entry/wd:Week_Check='Compressed_Work_Schedule_Work_10days_in_9days'&quot;)</cc:expression>
+                    <cc:expression>props['BP.Start_Date'] = parts[0].xpath('wd:Report_Data/wd:Report_Entry/wd:Start_Date');</cc:expression>
+                    <cc:expression>props['BP.End_Date'] = parts[0].xpath('wd:Report_Data/wd:Report_Entry/wd:End_Date');</cc:expression>
+                    <cc:expression>props['BP.StartOfWeek'] = parts[0].xpath(&quot;wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Worker_Week_Start_Day/wd:ID[@wd:type='Day_of_the_Week_ID']&quot;);</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>****************After Report Process Data****************&#xD;
+props['Check_Working_days5'] = @{props['Check_Working_days5']}&#xD;
+props['Check_Working_days9'] = @{props['Check_Working_days9']}&#xD;
+props['BP.Start_Date'] = @{props['BP.Start_Date']}&#xD;
+props['BP.End_Date'] = @{props['BP.End_Date']}</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Report-Process-Error"/>
+        </cc:async-mediation>
+        <cc:route id="Route">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['Check_Working_days9'] == true" route="WorkingDays9"/>
+                <cc:choose-route expression="props['Check_Working_days5'] == true" route="WorkingDays5"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="WorkingDays5" routes-to="Call-5Days"/>
+            <cc:sub-route name="WorkingDays9" routes-to="Call-9Days"/>
+        </cc:route>
+        <cc:local-out id="Call-5Days" store-message="none" endpoint="vm://INT0280_Compressed_Work_Schedule/Process_5Days"/>
+        <cc:local-out id="Call-9Days" store-message="none" endpoint="vm://INT0280_Compressed_Work_Schedule/Process_9Days"/>
+        <cc:async-mediation id="Report-Process-Error" routes-to="Error-ProcessData">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Process Data Error for Report Data" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessData" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Checking the Working Days'"/>
+            
+            
+        <cc:set name="is.message.detail" value="context.getErrorMessage()"/></cc:local-out>
+        <cc:local-in id="Process_5Days" routes-to="Process_Report-Data1"/>
+        <cc:local-in id="Process_9Days" routes-to="Process_Report-Data2"/>
+        <cc:async-mediation id="Process_Report-Data1" routes-to="GetPerDay1" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="Report.Data"/>
+                <cc:xslt-plus id="XsltPlus" output="variable" output-variable="Transform5WDxml" url="INT0280_ProcessReportData_for_5WD.xsl"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>****************After Process Report Data Xslt***************</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="Process_Report-Data2" routes-to="GetPerDay2" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="Report.Data"/>
+                <cc:xslt-plus id="XsltPlus" output="variable" output-variable="Transform9WDxml" url="INT0280_ProcessReportData_for_9WD.xsl"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>****************After Process Report Data Xslt***************</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error3"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="GetPerDay1" routes-to="ShortDayStartTime-EndTime" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" input="variable" input-variable="Transform5WDxml" url="INT0280_GetPerday5WD.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Employee_ID'] = parts[0].xpath(&quot;SplitWeeklyHours/EmployeeID&quot;)</cc:expression>
+                    <cc:expression>props['Shift.Time'] = parts[0].xpath(&quot;SplitWeeklyHours/Shift_Start_Time&quot;)</cc:expression>
+                    <cc:expression>props['Event'] = parts[0].xpath(&quot;SplitWeeklyHours/Event&quot;)</cc:expression>
+                    <cc:expression>props['Short.Day'] = parts[0].xpath(&quot;SplitWeeklyHours/ShortDay&quot;)</cc:expression>
+                    <cc:expression>props['Long.Day'] = parts[0].xpath(&quot;SplitWeeklyHours/LongDay&quot;)</cc:expression>
+                    <cc:expression>props['DayOff'] = parts[0].xpath(&quot;SplitWeeklyHours/DayOff&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>********After GetPerday Xslt************&#xD;
+props['Shift.Time']= @{props['Shift.Time']}&#xD;
+props['Event'] = @{props['Event']}&#xD;
+props['Short.Day']=@{props['Short.Day']}&#xD;
+props['Long.Day']=@{props['Long.Day']}&#xD;
+props['DayOff'] = @{props['DayOff']}&#xD;
+</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error0"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="GetPerDay2" routes-to="ShortDayStartTime-EndTime1" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" input="variable" input-variable="Transform9WDxml" url="INT0280_GetPerday9WD.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Employee_ID'] = parts[0].xpath(&quot;SplitWeeklyHours/EmployeeID&quot;)</cc:expression>
+                    <cc:expression>props['Shift.Time'] = parts[0].xpath(&quot;SplitWeeklyHours/Shift_Start_Time&quot;)</cc:expression>
+                    <cc:expression>props['WhichWeek'] = parts[0].xpath(&quot;SplitWeeklyHours/WhichWeek&quot;)</cc:expression>
+                    <cc:expression>props['Short.Day'] = parts[0].xpath(&quot;SplitWeeklyHours/ShortDay&quot;)</cc:expression>
+                    <cc:expression>props['Long.Day'] = parts[0].xpath(&quot;SplitWeeklyHours/LongDay&quot;)</cc:expression>
+                    <cc:expression>props['DayOff'] = parts[0].xpath(&quot;SplitWeeklyHours/DayOff&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>********After GetPerday Xslt************&#xD;
+props['Shift.Time']= @{props['Shift.Time']}&#xD;
+props['Event'] = @{props['Event']}&#xD;
+props['Short.Day']=@{props['Short.Day']}&#xD;
+props['Long.Day']=@{props['Long.Day']}&#xD;
+props['DayOff'] = @{props['DayOff']}&#xD;
+</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error4"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="ShortDayStartTime-EndTime" routes-to="LongDayDayStartTime-EndTime" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="5DaysHoursToTime-Short_day.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Five_ShortDay_Start_Time'] = parts[0].xpath(&quot;TimeConversion/Start_Time&quot;)</cc:expression>
+                    <cc:expression>props['Five_ShortDay_End_Time'] = parts[0].xpath(&quot;TimeConversion/End_Time&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>***************************************&#xD;
+props['5ShortDay_Start_Time'] = @{props['5ShortDay_Start_Time']}&#xD;
+props['5ShortDay_End_Time'] = @{props['5ShortDay_End_Time']}</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error1"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="ShortDayStartTime-EndTime1" routes-to="LongDayDayStartTime-EndTime1" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:text>********After GetPerday Xslt************&#xD;
+props['Shift.Time']= @{props['Shift.Time']}&#xD;
+props['Short.Day']=@{props['Short.Day']}&#xD;
+props['Long.Day']=@{props['Long.Day']}</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:xslt-plus id="XsltPlus" url="9DaysHoursToTime-Short_day.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Nine_ShortDay_Start_Time'] = parts[0].xpath(&quot;TimeConversion/Start_Time&quot;)</cc:expression>
+                    <cc:expression>props['Nine_ShortDay_End_Time'] = parts[0].xpath(&quot;TimeConversion/End_Time&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>**********************************&#xD;
+props['Nine_ShortDay_Start_Time'] = @{props['Nine_ShortDay_Start_Time']}&#xD;
+ props['Nine_ShortDay_End_Time'] = @{props['Nine_ShortDay_End_Time']}</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error5"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="LongDayDayStartTime-EndTime" routes-to="Call-WWS-5Days" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="5DaysHoursToTime-Long_day.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Five_LongDay_Start_Time'] = parts[0].xpath(&quot;TimeConversion/Start_Time&quot;)</cc:expression>
+                    <cc:expression>props['Five_LongDay_End_Time'] = parts[0].xpath(&quot;TimeConversion/End_Time&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>*************************************************&#xD;
+props['5LongDay_Start_Time']= @{props['5LongDay_Start_Time']}&#xD;
+props['5LongDay_End_Time']= @{props['5LongDay_End_Time']}</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error2"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="LongDayDayStartTime-EndTime1" routes-to="Call-WWS-9Days" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="9DaysHoursToTime-Long_day.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Nine_LongDay_Start_Time'] = parts[0].xpath(&quot;TimeConversion/Start_Time&quot;)</cc:expression>
+                    <cc:expression>props['Nine_LongDay_End_Time'] = parts[0].xpath(&quot;TimeConversion/End_Time&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>************************************&#xD;
+props['Nine_LongDay_Start_Time'] = @{props['Nine_LongDay_Start_Time']}&#xD;
+props['Nine_LongDay_End_Time'] = @{props['Nine_LongDay_End_Time']}</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error6"/>
+        </cc:async-mediation>
+        <cc:local-in id="Submit_WWS_5_Days" routes-to="AsyncMediation"/>
+        <cc:async-mediation id="AsyncMediation" routes-to="SetHeader" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Submit_Work_Schedule_Request.xsl"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error7"/>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="Submit_WWS_Days5" routes-response-to="AsyncMediation0" application="Time_Tracking" version="@{props['ws.version']}"/>
+        <cc:async-mediation id="AsyncMediation0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders"><cc:remove-headers>
+    <cc:remove-header name="X-Validate-Only"/>
+</cc:remove-headers><cc:add-headers/></cc:set-headers>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Assign_Work_Sch_Event_WID'] = parts[0].xpath(&quot;/env:Envelope/env:Body/wd:Assign_Work_Schedule_Response/wd:Work_Schedule_Assignment_Event_Reference/wd:ID[@wd:type = 'WID']&quot;)</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="info" message="Compress Work Schedule Created Sucessfully for Worker : @{props['Employee_ID']}" message-details="Event WID : @{props['Assign_Work_Sch_Event_WID']}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="SetHeader" routes-to="Submit_WWS_Days5" execute-steps-when="props['validation.mode'] == true || props['validation.mode'] == 1" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders"><cc:remove-headers/><cc:add-headers>
+    <cc:add-header name="X-Validate-Only" value="1"/>
+</cc:add-headers></cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error8"/>
+        </cc:async-mediation>
+        <cc:local-in id="Submit_WWS_9_Days" routes-to="AsyncMediation1"/>
+        <cc:async-mediation id="AsyncMediation1" routes-to="SetHeader0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Submit_Work_Schedule_Request_9days.xsl"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error9"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="SetHeader0" routes-to="Submit_WWS_Days9" execute-steps-when="props['validation.mode'] == true || props['validation.mode'] == 1" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="X-Validate-Only" value="1"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Xslt-Process-Error800"/>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="Submit_WWS_Days9" routes-response-to="AsyncMediation00" application="Time_Tracking" version="@{props['ws.version']}"/>
+        <cc:async-mediation id="AsyncMediation00">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders">
+                    <cc:remove-headers>
+                        <cc:remove-header name="X-Validate-Only"/>
+                    </cc:remove-headers>
+                    <cc:add-headers/>
+                </cc:set-headers>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Assign_Work_Sch_Event_WID'] = parts[0].xpath(&quot;/env:Envelope/env:Body/wd:Assign_Work_Schedule_Response/wd:Work_Schedule_Assignment_Event_Reference/wd:ID[@wd:type = 'WID']&quot;)</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="info" message="Compress Work Schedule Created Sucessfully for Worker : @{props['Employee_ID']}" message-details="Event WID : @{props['Assign_Work_Sch_Event_WID']}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="Xslt-Process-Error" routes-to="Error-ProcessXslt">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while processing the report data for 5 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while processing the report data for 5 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error0" routes-to="Error-ProcessXslt0">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while Formatting the process data for 5 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt0" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while Formatting the process data for 5 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error1" routes-to="Error-ProcessXslt1">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while Calculating the ShortDay Time for 5 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt1" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while Calculating the ShortDay Time for 5 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error2" routes-to="Error-ProcessXslt2">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while Calculating the LongDay Time for 5 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt2" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while Calculating the LongDay Time for 5 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:local-out id="Call-WWS-5Days" store-message="none" endpoint="vm://INT0280_Compressed_Work_Schedule/Submit_WWS_5_Days"/>
+        <cc:async-mediation id="Xslt-Process-Error3" routes-to="Error-ProcessXslt3" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while processing the report data for 9 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt3" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while processing the report data for 9 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error4" routes-to="Error-ProcessXslt4" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while Formatting the process data for 9 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt4" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while Formatting the process data for 9 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error5" routes-to="Error-ProcessXslt5" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while Calculating the ShortDay Time for 9 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt5" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while Calculating the ShortDay Time for 9 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error6" routes-to="Error-ProcessXslt6" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while Calculating the LongDay Time for 9 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt6" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while Calculating the LongDay Time for 9 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:local-out id="Call-WWS-9Days" store-message="none" endpoint="vm://INT0280_Compressed_Work_Schedule/Submit_WWS_9_Days"/>
+        <cc:async-mediation id="Xslt-Process-Error7" routes-to="Error-ProcessXsl7" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while Creating SOAP Web Service for 5 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXsl7" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while Creating SOAP Web Service for 5 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error8" routes-to="Error-ProcessXsl8" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in  Submitting SOAP Web Service for 5 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXsl8" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in  Submitting SOAP Web Service for 5 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error9" routes-to="Error-ProcessXslt9" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Xslt while Creating SOAP Web Service for 9 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXslt9" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Xslt while Creating SOAP Web Service for 9 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Xslt-Process-Error800" routes-to="Error-ProcessXsl800" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['critical.error'] = false</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="error" message="Error in Submitting SOAP Web Service for 9 working days" message-details="@{context.getErrorMessage()}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Error-ProcessXsl800" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Submitting SOAP Web Service for 9 working days'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+	</cc:assembly>
+
+</beans>

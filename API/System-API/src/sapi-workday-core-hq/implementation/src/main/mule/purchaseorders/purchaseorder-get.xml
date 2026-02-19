@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="purchaseorder-getSub_Flow" doc:id="7d1a4095-2d9a-4237-a997-8bc7810cf6c6" >
+		<logger level="INFO" doc:name="Start Flow Request Purchase Order from Workday" doc:id="d6400a5d-8d7c-47fd-a418-7bb7dae30659" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;purchaseorder-getSub_Flow start&quot; &#10;}]" />
+		<ee:transform doc:name="Create XML body for Workday call" doc:id="35bd6d21-201d-4815-9b21-9234d6fe489d">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+---
+{
+    env#Envelope: {
+        env#Header: {
+            wsse#Security @("env:mustUnderstand":"1"): {
+                "wsse:UsernameToken": {
+                    "wsse:Username": p("workday.purchaseorder.username"),
+                    "wsse:Password": p("secure::workday.purchaseorder.password")
+                }
+            }
+        },
+        env#Body: {
+            wd#Get_Purchase_Orders_Request  @("wd:version": "v42.0"): {
+                wd#Request_Criteria: {
+                    wd#External_PO_Number: vars.eventQueryParams.externalPOnumber,
+                    wd#Purchase_Order_Date_On_or_After: vars.eventQueryParams.purchaseOrderDateOnOrAfter,
+                    wd#Purchase_Order_Date_On_or_Before: vars.eventQueryParams.purchaseOrderDateOnOrBefore
+                },
+                wd#Response_Filter: {
+                    wd#Page: 1,
+                    wd#Count: 999
+                },
+                wd#Response_Group: {
+                    wd#Include_Reference: true,
+                    wd#Include_Attachment_Data: true
+                }
+            }
+        }
+    }
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Log payload before call to Workday" doc:id="4c043064-cbef-412a-bbb3-c4156c25e67c" message="#[%dw 2.0&#10;var maskPayload = payload update {&#10;    case .Envelope.Header.Security.UsernameToken.Password -&gt; &quot;***&quot;&#10;}&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before call to Workday to get purchase order results, payload is &quot; ++ write(maskPayload, &quot;application/xml&quot;) &#10;}]" />
+		<http:request method="POST" doc:name="Request Workday Purchase Order" doc:id="31ed31a4-d263-425d-90a5-44969c45fe59" config-ref="HTTP_Request_Workday_AssessmentResults" path="${workday.purchaseorder.path}">
+			<reconnect count="3" />
+		</http:request>
+		<logger level="INFO" doc:name="End Workday Call" doc:id="b259722e-9646-4bbe-9c09-d080d65d40c6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call. Response is &quot; ++ write(payload, &quot;application/xml&quot;) &#10;}]" />
+	</sub-flow>
+</mule>

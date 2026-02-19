@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="picklist-get" doc:id="f408022a-71cc-40f6-9a82-a4687097672d" >
+		<logger level="INFO" doc:name="Start Picklist" doc:id="4922ed01-95ed-442c-8acf-bca01fc4edbf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start picklist results&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="cf9b7b85-58bf-4560-85f5-1a01cb993423" variableName="startTime" />
+		<ee:transform doc:name="initiate picklists" doc:id="092619b7-c6fa-4cc5-8da9-6f3f4c11e3fe" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="picklists" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+				<ee:set-variable variableName="request" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+filters: payload ++ {"pickListState": ["Open","In Progress"]}
+}
+]]></ee:set-variable>
+				<ee:set-variable variableName="orderNumber" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.orderNumber]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="picklistLoop" doc:id="a46b87ea-14c6-49f0-aaf5-55ee9a06d18d" name="picklistLoop"/>
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="e3d34c2e-83c2-40b6-94a3-e5795fb012d1" variableName="endTime" />
+		<choice doc:name="Choice" doc:id="4865686a-70f3-4525-966a-6ee7db5a2708" >
+			<when expression="#[!isEmpty(vars.picklists)]">
+				<ee:transform doc:name="Output info payload" doc:id="18b8410d-fdad-40fd-8d97-bb75095c2866">
+			<ee:message>
+						<ee:set-payload resource="dwl/mapping/outbound/picklist/picklist.dwl" />
+			</ee:message>
+		</ee:transform>
+			</when>
+			<otherwise >
+				<set-variable value="#[204]" doc:name="Set output" doc:id="cf560f42-d3a5-485a-8fe0-8f1a20505a5f" variableName="httpStatus" />
+				<logger level="INFO" doc:name="Set message" doc:id="92d31631-d486-4ab0-9b96-9a05c7dc35d3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	'correlationId': correlationId, &#10;	'payload': &quot;&quot;, &#10;	'message': &quot;LABELLINGANDSCANNING: No data available&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Picklist" doc:id="4da9aa91-48f1-44fd-8656-71a7a46b560e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End picklist results&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="picklistLoop" doc:id="709a7e7d-de82-4cf5-a039-387835313102" >
+		<choice doc:name="Choice" doc:id="d658734e-1364-4bd4-a535-1a8268b15653" >
+			<when expression="#[attributes.statusCode == 204]">
+				<logger level="INFO" doc:name="All picklists returned successfully" doc:id="3c06d98a-6723-4f6f-975b-4c365e8fb713" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;All picklists returned successfully&quot;&#10;}]"/>
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="Request Picklist" doc:id="1be81d77-e507-458c-90c3-18a89cd30c86" config-ref="Picklist_HTTP_Request_configuration" path="${one.picklist.path}">
+				<reconnect count="3" />
+				<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.request]]]></http:body>
+				<http:headers ><![CDATA[#[output application/java
+---
+{
+	Authorization : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+			</http:request>
+				<ee:transform doc:name="acc results" doc:id="6b538e2e-f23a-4baa-b2eb-083053fdcead" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="request" ><![CDATA[%dw 2.0
+output application/json
+---
+if (!isEmpty(payload))
+vars.request - "cursor" ++ {
+	cursor: payload.cursor default null
+}
+else null
+]]></ee:set-variable>
+						<ee:set-variable variableName="picklists" ><![CDATA[%dw 2.0
+output application/json
+---
+if (!isEmpty(payload))
+  vars.picklists ++ payload.records
+  else
+  vars.picklists]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="picklistLoop" doc:id="ae293348-0ab4-4218-bb3d-b69322551e7b" name="picklistLoop"/>
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="picklistWrite" doc:id="b1eeb23e-9b08-4c33-8e38-1cc4bced5ce7" >
+		<logger level="INFO" doc:name="Start PicklistWrite" doc:id="2af8fbec-cbda-4da9-a5dd-49b791fe26e3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start PicklistWrite&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="781bc9ec-5c00-4e64-b66e-0cb2f53c4f53" variableName="startTime" />
+		<flow-ref doc:name="picklistUpdateLine" doc:id="bb2031fa-f63e-47e1-98ef-e21c10258478" name="picklistUpdateLine" target="writeResponse"/>
+		<http:request method="POST" doc:name="Request picklistCloseLine" doc:id="db29f5af-9777-48d2-99a1-d186824f5f67" config-ref="Picklist_HTTP_Request_configuration" path="${one.picklistCloseLine.path}">
+				<reconnect count="3" />
+				<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+				<http:headers ><![CDATA[#[output application/java
+---
+{
+	Authorization : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+			</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="45878c08-8392-48b3-bcb5-1275b1251416" variableName="endTime" />
+		<logger level="INFO" doc:name="End PicklistWrite" doc:id="237ae55a-00ca-418d-bee2-f793daf72959" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End picklistWrite&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="picklistUpdateLine" doc:id="baedf42f-55bb-4377-9db4-a386a280e566" >
+		<http:request method="POST" doc:name="Request picklistUpdateLine" doc:id="f737403f-3d25-4521-9d43-ad2c32d7115a" config-ref="Picklist_HTTP_Request_configuration" path="${one.picklistUpdateLine.path}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	Authorization : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+		</http:request>
+	</sub-flow>
+</mule>

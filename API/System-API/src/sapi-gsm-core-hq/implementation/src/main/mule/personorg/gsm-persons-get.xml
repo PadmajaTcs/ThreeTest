@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	 xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="implementation-persons-get" doc:id="9cc11a32-ee19-4ea5-bb4c-e1f42bba83e0" >
+		<logger level="INFO" doc:name="Start" doc:id="b3af8213-c5f8-46cd-affb-a8e7e6564f01" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Persons&quot; &#10;}]" />
+		<choice doc:name="Has Valid Email ? " doc:id="50c535ce-bd58-493f-b600-29f15de0862e" >
+			<when expression="#[!isEmpty(vars.eventQueryParams.emailAddress)]">
+				<validation:is-email doc:name="Is email" doc:id="cb54c5e3-5365-4fa7-aa83-343d4eec6203" email="#[vars.eventQueryParams.emailAddress]" message="Query Parameter EmailAddress is not a valid email"/>
+			</when>
+		</choice>
+		<logger level="INFO" doc:name="Start SELECT" doc:id="1e962669-53e6-4fa3-be71-c33f2fafe790" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start SELECT for Persons&quot; &#10;}]" />
+		<db:select doc:name="SELECT Persons" doc:id="4827946f-2737-42bb-8b34-7962e92beeba" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" fetchSize="200">
+			<reconnect count="3" />
+			<db:sql><![CDATA[${file::queries/personorg/person.sql}]]></db:sql>
+			<db:input-parameters><![CDATA[#[{
+	'lastName':       vars.eventQueryParams.lastName as String default null,
+	'organizationId': vars.eventQueryParams.org as Number default null,
+	'emailAddress':   vars.eventQueryParams.emailAddress as String default null,
+	'xCorrelationId': correlationId
+}]]]></db:input-parameters>
+		</db:select>
+		<logger level="INFO" doc:name="End SELECT" doc:id="8b4fd7c1-b3b2-4b14-a9d0-e54268f6ccea" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End SELECT for Persons&quot; &#10;}]" />
+		<choice doc:name="check payload" doc:id="3bd4303d-f607-461b-9c4a-52299bc8266d">
+			<when expression="#[payload== null or payload=={}]">
+				<logger level="INFO" doc:name="Email does not exist in GSM" doc:id="d067770b-cde3-4a0c-80da-5f36dfc7f84d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Given Email Address &quot; ++ (vars.eventQueryParams.emailAddress default &quot;&quot;) ++ &quot; does not exist in GSM&quot; &#10;}]" />
+				<raise-error doc:name="Raise error" doc:id="35b9a9bf-d6f2-4830-94f5-51c857f75933" type="ANY" description="Error retrieving Employee Details. The Employee details are not found with given details. Please check the details." />
+			</when>
+		</choice>
+		<set-variable value='#[lower((vars.eventHeaders["original_client_id"] default ""))]' doc:name="Get client id from header" doc:id="862c9d5b-b87a-436a-99db-9cd3fa319eae" variableName="clientidvalue" />
+		<logger level="INFO" doc:name="Start Message Transform" doc:id="f540e757-2e8b-4479-827a-7be0cc3b95f6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Message Transform for Persons. Client id=&quot; ++ (vars.clientidvalue default &quot;&quot;) &#10;}]" />
+		<ee:transform doc:name="Remove X_CORRELATION_ID from output AND Convert Payload to JSON" doc:id="218a0106-4a2b-41c1-a796-5597d77187f6" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload map 
+$ - "X_CORRELATION_ID"]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="fab3db4b-43a4-4f31-89c1-d5513df420e3" >
+			<when expression='#[vars.clientidvalue == "03928a15c8054178b11d11448b7d216c"]'>
+<!-- [STUDIO:"BMS-TestApp-CallAPI"]				<logger level="INFO" doc:name="BMS-TestApp-CallAPI" doc:id="c3af41e6-08aa-4750-aba7-3e85d97abf32" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+				<ee:transform doc:name="Mapping" doc:id="5e5984d5-fb46-4bf7-abfc-29ca28e587a4">
+			<ee:message>
+						<ee:set-payload resource="dwl/transform/person-03928a15c8054178b11d11448b7d216c.dwl" />
+			</ee:message>
+		</ee:transform>
+			</when>
+			<when expression='#[vars.clientidvalue == "2c9fe3dd81914ff6a46308ee5e747fe3"]'>
+<!-- [STUDIO:"Mulesoft-NTTDATA-TestApplication"]				<logger level="INFO" doc:name="Mulesoft-NTTDATA-TestApplication" doc:id="56fc8375-b1b9-49fb-bcc7-8857c8d93347" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+				<ee:transform doc:name="Mapping" doc:id="ece456e6-52a5-453e-a71e-7de64712f934">
+			<ee:message>
+						<ee:set-payload resource="dwl/transform/person-2c9fe3dd81914ff6a46308ee5e747fe3.dwl" />
+			</ee:message>
+		</ee:transform>
+			</when>
+			<when expression='#[vars.clientidvalue == "90c7b978373f49189f363b7aa7ca36c1"]'>
+<!-- [STUDIO:"MyService-DEV"]				<logger level="INFO" doc:name="MyService-DEV" doc:id="bd7c8ec1-5b65-46fb-8c5c-01a5568a504d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+				<ee:transform doc:name="Mapping" doc:id="1810d188-9a62-47ea-bab2-4bd1e1fae7b8">
+					<ee:message>
+						<ee:set-payload resource="dwl/transform/person-90c7b978373f49189f363b7aa7ca36c1.dwl" />
+					</ee:message>
+				</ee:transform>
+			</when>
+			<when expression='#[vars.clientidvalue == "7764c4a6d4cd4486920dae91762d1a4a"]'>
+				<!-- [STUDIO:"eapi-bms-proxy-hq"]				<logger level="INFO" doc:name="eapi-bms-proxy-hq" doc:id="96ae7c77-7a8a-4f33-830a-1dcb68f7d47d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+				<ee:transform doc:name="Mapping" doc:id="8fa5fe02-e5c4-4ea4-926b-16d311bc1429">
+			<ee:message>
+						<ee:set-payload resource="dwl/transform/person-7764c4a6d4cd4486920dae91762d1a4a.dwl" />
+			</ee:message>
+		</ee:transform>
+			</when>
+			<when expression='#[vars.clientidvalue == "1b78b50d7c6441498e1988406eac2cae"]'>
+<!-- [STUDIO:"Mulesoft-Demo-TestApplication"]				<logger level="INFO" doc:name="Mulesoft-Demo-TestApplication" doc:id="8d80743d-d60b-4673-afb7-01e129200498" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+				<ee:transform doc:name="Mapping" doc:id="a3d6d09b-5b97-42c0-840f-2cbcae44f1e2" >
+					<ee:message >
+						<ee:set-payload resource="dwl/transform/person-1b78b50d7c6441498e1988406eac2cae.dwl" />
+					</ee:message>
+				</ee:transform>
+			</when>
+			<when expression='#[vars.clientidvalue == "14e2f6ce05e94d879b1c40c402ab5e01"]'>
+<!-- [STUDIO:"Mulesoft-UNAIDS-eapi-bms-proxy"]				<logger level="INFO" doc:name="Mulesoft-UNAIDS-eapi-bms-proxy" doc:id="c230629c-d8c9-490b-96de-b0412a7602d6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+				<ee:transform doc:name="Mapping" doc:id="45372f75-d2f0-4265-8765-7903ba32bc01">
+					<ee:message>
+						<ee:set-payload resource="dwl/transform/person-14e2f6ce05e94d879b1c40c402ab5e01.dwl" />
+					</ee:message>
+				</ee:transform>
+				<ee:transform doc:name="Filter" doc:id="af2dc85d-6745-4924-9989-b1d2a43c7d7a" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload filter ($.contractualInfo.majorOffice == "UNAIDS")
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<when expression='#[vars.clientidvalue == "752d041d16334a6fa5877bcdd6c418fa"]'>
+<!-- [STUDIO:"PostmanSOATest"]				<logger level="INFO" doc:name="PostmanSOATest" doc:id="c65d0456-2b93-4c1f-811b-b365d4923663" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+				<ee:transform doc:name="Mapping1" doc:id="1111f908-3db0-4053-8387-a7cf7808604a">
+					<ee:message>
+						<ee:set-payload resource="dwl/transform/person-03928a15c8054178b11d11448b7d216c.dwl" />
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="Mapping" doc:id="9d884089-2c44-40a9-8ce6-ef0ccba9abd5">
+			<ee:message>
+						<ee:set-payload resource="dwl/transform/person-unknown.dwl" />
+			</ee:message>
+		</ee:transform>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Message Transform" doc:id="23fcbee6-eda5-465c-aac4-ee476ab7b5f9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Message Transform for Persons&quot; &#10;}]" />
+		<logger level="INFO" doc:name="End" doc:id="efe2e625-23c5-4dde-b704-afc57c6dfc3e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Persons&quot; &#10;}]" />
+	</sub-flow>
+</mule>

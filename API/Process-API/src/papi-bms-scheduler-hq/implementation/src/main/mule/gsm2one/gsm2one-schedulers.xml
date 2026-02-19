@@ -1,0 +1,517 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:batch="http://www.mulesoft.org/schema/mule/batch"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"  xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+<!-- [STUDIO:"scheduler-exchange-rates"]<flow name="scheduler-exchange-rates" doc:id="6b69a7de-643e-4104-affa-19a39970532a" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Exchange Rates" doc:id="172a5ccb-436f-44f6-8e51-fb6007bbeeb8" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2one.exchange.rates}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="ede04baa-ed38-4931-9285-5c37ffff40de">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="84cc3836-5f48-4d97-99c9-91724690b5f8" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.ONE.ExchangeRates as String == "On"]'>
+				<logger level="INFO" doc:name="Start Scheduled Exchange Rates" doc:id="0c57b595-cc7c-4f10-9433-93328fb5cbab" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Exchange Rates&quot; &#10;}]" />
+				<flow-ref doc:name="sync-unexchangeratesfromgsm" doc:id="4d1b7c07-0ce5-4b51-9c6d-becff4b7b55e" name="sync-unexchangeratesfromgsm" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Exchange Rates" doc:id="4a0264f5-0e62-41e3-87fa-d353230030ed" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Exchange Rates&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d869f0c6-9013-473f-85c2-a1195be6274e" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ Mule::p(&quot;integrationname.exchange.rates&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="ace2a6fa-8f31-418a-b9e1-3c65e9101c3c" variableName="emailSubject" />
+				<set-variable value="${email.exchangerates.fromaddress}" doc:name="emailFromAddress" doc:id="6beafbfe-6d85-4f1c-b94e-69e89d36896f" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="e631e1d2-bc01-401f-9552-18ca397c30a9" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="c3063101-d2ef-4e20-8142-6892d33cdeb8">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: Mule::p("integrationname.exchange.rates"),
+	IntegrationAction: Mule::p("actionname.exchange.rates"),
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/gsm2one-schedulers.xml",
+	MessageUniqueId: "2ced1a86-1fd4-4ae1-a63a-ef64f84f93f9"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="c9e983fc-5eb5-4c32-949a-3643fcee49dd">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="14a3523c-fe74-4727-8429-77a04e380cbb" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"scheduler-purchase-requisition-approve-pr-line"]		<flow name="scheduler-purchase-requisition-approve-pr-line" doc:id="908d9741-c622-4384-b967-cce9c3865135" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Purchase Requisition Approve-PR-Line" doc:id="f181163b-db66-44a9-88a1-ec71b5f78583" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2one.purchaserequisition.approveprline}"/>
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="4ad1d8aa-5435-4130-84e1-1a90b5da0dd7">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="56a29ccc-70ce-447e-8009-b60fb7fd0b8c" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.ONE.ApprovePRline as String == "On"]'>
+				<logger level="INFO" doc:name="Start Scheduled Sync of PR Approve-PR-Line" doc:id="afa36481-fb87-464a-8dda-8f4b164f270a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of PR Approve-PR-Line&quot; &#10;}]" />
+				<flow-ref doc:name="sync-approve-pr-line" doc:id="f0b86b64-61cd-45b0-9d4f-456797fe2f55" name="sync-approve-pr-line" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Scheduled Sync of PR Approve-PR-Line" doc:id="91664f0f-3411-47e7-b1bb-881e10200eca" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Sync of PR Approve-PR-Line because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="e8600a1b-bdee-4157-9e9e-1d31d1b128dc" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ Mule::p(&quot;integrationname.purchaserequisition.approveprline&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="de5ed158-7b1f-403b-abad-e2b4b3a578f5" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="f80902dd-9811-40a2-a9ff-07be1bac70c2" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="667ce36b-0b7f-4c23-8c54-2ddcec57f6ec" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="6024e261-89b3-4399-b1bc-30efa9f98f00">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: Mule::p("integrationname.purchaserequisition.approveprline"),
+	IntegrationAction: Mule::p("actionname.purchaserequisition.approveprline"),
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/gsm2one-schedulers.xml",
+	MessageUniqueId: "7863b622-b47f-44fb-a27c-ef2da1194e28"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="0bc4fccb-bf05-4405-a0fa-c040c852c9d5">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="0d8113b7-f228-465c-a714-3cc098edd697" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"scheduler-purchase-requisition-cancel-pr"]	<flow name="scheduler-purchase-requisition-cancel-pr" doc:id="48b30739-409d-4af5-a500-aa65c9de4de1" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Purchase Requisition Cancel-PR" doc:id="dd2aeec9-ce10-4663-bf7b-e3134c578c45" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2one.purchaserequisition.cancelpr}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="4018a0a2-e56a-4c82-acf2-99a7087e6b4f">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="eec1607f-2ad4-4e58-88ce-60fc10d68d13" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.ONE.CancelPRline as String == "On"]'>
+				<logger level="INFO" doc:name="Start Scheduled Sync of PR Cancel-PR" doc:id="d9d88ebd-cc15-49ef-869e-35d0895f37f4" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of PR Cancel-PR&quot; &#10;}]" />
+				<flow-ref doc:name="sync-cancel-pr" doc:id="083fd9bc-ce8b-4948-a0b6-51d76382062c" name="sync-cancel-pr" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of PR Cancel-PR" doc:id="fedebfd0-f953-4aee-97d7-fbb1991b2781" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Sync of PR Cancel-PR because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="51a24734-26cd-43ad-aecd-cbfb77c23a40" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ Mule::p(&quot;integrationname.purchaserequisition.cancelpr&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="4fe8a645-b328-4df7-b990-d8ea50420fce" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="964864d7-275b-41b1-8ded-d0281fb75866" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="54cec82b-4eb5-40ec-98eb-bdf1befd24da" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="04f2470a-2238-4f5d-a99b-339c582542a9">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: Mule::p("integrationname.purchaserequisition.cancelpr"),
+	IntegrationAction: Mule::p("actionname.purchaserequisition.cancelpr"),
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/gsm2one-schedulers.xml",
+	MessageUniqueId: "324f5a93-e45b-4db0-ba3c-1539ae894799"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="338afe64-90f4-476a-9585-3fb48c7d40ef">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="8b87dd93-ffe0-4a1a-9a5a-b1ac1403cd6e" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"scheduler-purchase-requisition-cancel-pr-line"]	<flow name="scheduler-purchase-requisition-cancel-pr-line" doc:id="88dd2d7c-2ef7-428b-a7f8-15c61694e112" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Purchase Requisition Cancel-PR-Line" doc:id="c7607e3e-cccd-41ce-bced-5a6a33cb0620" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2one.purchaserequisition.cancelprline}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="296f00bd-b1fa-4c24-8bd8-d4c75ab55d0d">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="848bc048-709c-40a9-8fa8-7c6b8c9b45ee" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.ONE.CancelPRline as String == "On"]'>
+				<logger level="INFO" doc:name="Start Scheduled Sync PR Cancel PR line" doc:id="d8d148ff-93b1-4e01-b229-39197aff2c47" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync PR Cancel PR line&quot; &#10;}]" />
+				<flow-ref doc:name="sync-cancel-pr-line" doc:id="968a9b43-e5d4-4135-8f9d-765a900d183b" name="sync-cancel-pr-line" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync PR Cancel PR line" doc:id="283fad7f-7d41-4c60-a912-2e631dddeadb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Sync of PR Cancel PR line because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="5588702b-6c8f-48b4-beef-f44521555752" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ Mule::p(&quot;integrationname.purchaserequisition.cancelprline&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="6d4cb669-4e85-4ab0-b541-791070cc629f" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="843b5d29-b88e-4b40-8cd9-19b661c6a1ae" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="a0d39e53-34c4-4770-9881-a459899f204b" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="c03dfb53-861b-4f8d-84bb-ab7433981ce6">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: Mule::p("integrationname.purchaserequisition.cancelprline"),
+	IntegrationAction: Mule::p("actionname.purchaserequisition.cancelprline"),
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/gsm2one-schedulers.xml",
+	MessageUniqueId: "68401ec6-4c7f-41e7-8b63-e17df5b17c77"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="9fb5c1f6-3893-47c8-a10c-2bdab670ed5a">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="77fe5709-7d7b-4772-bae8-69fd4e29d7fd" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"scheduler-purchase-requition-revise-pr"]	<flow name="scheduler-purchase-requition-revise-pr" doc:id="4b9767e9-907a-44f8-8604-ec7c8a300a4a" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Purchase Requisition Revise-PR" doc:id="8c6d3110-bae0-42b5-9719-01c724a20870" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2one.purchaserequisition.revisepr}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="74a6a0f3-3b50-46cd-9814-3fa411e767b8">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="941faf45-0802-4dbe-8efb-61bd40e5f053" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.ONE.RevisePR as String == "On"]'>
+				<logger level="INFO" doc:name="Start Scheduled Sync of PR Revise PR" doc:id="f02ca64b-1145-4c56-93c1-5732ef25e4cc" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of PR Revise PR&quot; &#10;}]" />
+				<flow-ref doc:name="sync-revise-pr" doc:id="25ca2a76-4fa7-4c1a-9008-d8211db43869" name="sync-revise-pr" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of PR Revise PR" doc:id="5c4d026b-58c2-4d02-8612-ff3395d5a6a5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Sync of PR Revise PR because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="9c5d7849-dd92-44e9-bc46-0e3098385897" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ Mule::p(&quot;integrationname.purchaserequisition.reviseprline&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="033e8e2c-9d8c-4e86-b0f7-989e3dcf5566" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="0177817e-a59a-4f3e-b93c-42942176c664" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="7f89fa8d-a861-4ed1-b63f-fb11d93ec8c3" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="9941dbd6-26b3-4a07-9283-0d79cf5338e1">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: Mule::p("integrationname.purchaserequisition.reviseprline"),
+	IntegrationAction: Mule::p("actionname.purchaserequisition.reviseprline"),
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/gsm2one-schedulers.xml",
+	MessageUniqueId: "8d2e2f87-db59-4cbe-a3d1-c6d4a7cc7072"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="c7c8b845-9367-4635-8e80-2d352f02a09a">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="d284c4c6-cd71-4226-a8b9-e5b4257a5568" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"scheduler-purchase-order-create-po"]	<flow name="scheduler-purchase-order-create-po" doc:id="22a61749-3251-49eb-8e24-0d2691e566e3" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Purchase Order Create-PO" doc:id="3f1de0e8-8c44-424b-a3c9-3f76b1b5862f" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2one.purchaseorder.createorder}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="cd95ace0-ec3d-4c66-ad7f-0ee4316556ac">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="7b1eb49d-7c17-45c4-948d-2e23f67ee450" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.ONE.CreateRevisePO as String == "On"]'>
+				<logger level="INFO" doc:name="Start Scheduled Sync of PO Create PO" doc:id="c4b4070f-515f-4ba8-a7aa-71642972e37e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of PO Create PO&quot; &#10;}]" />
+				<flow-ref doc:name="sync-create-purchase-order" doc:id="a31dea50-6bb6-46f9-a0d9-f03aee15e4fc" name="sync-create-purchase-order" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of PO Create PO" doc:id="864c451b-4bd4-4f40-99be-e0181ee480d3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Sync of PO Create PO because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="00be4ed7-eb01-4c0e-b4f1-2b0e85fab95a" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ Mule::p(&quot;integrationname.purchaseorder.createrevisePo&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="f09c05cc-ffad-469e-8946-73b09ae0aae6" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="9dd19940-6d7c-45a0-bd60-a8356b72be1c" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="ebdb9e2b-ac99-4d49-a7d2-306898503749" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="ffa564ec-bc3e-41a0-bb7a-b2543560dd9b">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: Mule::p("integrationname.purchaseorder.createrevisePo"),
+	IntegrationAction: Mule::p("actionname.purchaseorder.createrevisePo"),
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/gsm2one-schedulers.xml",
+	MessageUniqueId: "475cb8a2-8eeb-43b0-a8fb-c753447b6c3f"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="e48beff2-e451-42ee-bd11-2664b6a534db">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="575d524c-b26f-42ef-9fbb-8c877f52d3f9" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"scheduler-purchase-order-cancel-po"]	<flow name="scheduler-purchase-order-cancel-po" doc:id="3d49f5f9-9822-46b0-8cfa-850a2551a950" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Purchase Order Cancel-PO" doc:id="0dde4cb7-3c13-4f17-84ec-5c3dc49b9a49" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2one.purchaseorder.cancelorder}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="42b487c1-fc8a-44c3-b53d-2e4e3e105ef9">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="3dd10077-d58d-437f-a148-b070693143de" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.ONE.CancelPO as String == "On"]'>
+				<logger level="INFO" doc:name="Start Scheduled Sync of PO Cancel PO" doc:id="e9608b9e-8255-42ca-8312-bb05a4b8749b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of PO Cancel PO&quot; &#10;}]" />
+				<flow-ref doc:name="sync-create-purchase-order" doc:id="29fa5a3b-8e9a-483c-a6c5-6711e43516c9" name="sync-cancel-purchase-order" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of PO Cancel PO" doc:id="3b98f010-61cc-4f9f-94fb-80700ffd6b48" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Sync of PO Cancel PO because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="51ffca10-1ce8-4939-b8d9-0a33e8017c46" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ Mule::p(&quot;integrationname.purchaseorder.createrevisePo&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="9648b0cf-9a15-47b8-8271-17d2fe908005" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="59c991c3-3b89-4faf-be67-68d5c7497dda" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="cb04420b-f78f-4df7-b7fa-9e8349029ddd" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="6a399d27-352a-46d3-b9b4-506b2e23a364">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: Mule::p("integrationname.purchaseorder.createrevisePo"),
+	IntegrationAction: Mule::p("actionname.purchaseorder.createrevisePo"),
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/gsm2one-schedulers.xml",
+	MessageUniqueId: "64682be3-3a3a-4ae1-882c-c9bcdabfe499"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="eee84d4e-add3-441c-a825-cc1ed8f42383">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="1095756b-ba8e-4389-8dd2-716fa52d9e54" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"scheduler-purchase-order-revise-po"]	<flow name="scheduler-purchase-order-revise-po" doc:id="fbc6e1eb-0b44-4beb-b9b4-a61690f5d969" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Purchase Order Revise-PO" doc:id="4b0bd535-e02c-4962-9e22-b245007bba7f" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2one.purchaseorder.reviseorder}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="fbef02ec-7b02-4ef3-a2a3-1293c27bb750">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="5d156652-c6c3-4228-bf11-9b9cefcb633f" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.ONE.CreateRevisePO as String == "On"]'>
+				<logger level="INFO" doc:name="Start Scheduled Sync of PO Revise PO" doc:id="e9d61b86-d2a1-4675-a6ea-9723ee6a72a7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of PO Revise PO&quot; &#10;}]" />
+				<flow-ref doc:name="sync-revise-purchase-order" doc:id="bbe5ce65-36b0-4722-ba7c-c544df64467a" name="sync-revise-purchase-order" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of PO Revise PO" doc:id="aa76166f-5a3c-4ee9-bc17-9343909ee41d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Sync of PO Revise PO because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="86491a4d-f677-4914-bf9c-bdf731cb9089" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ Mule::p(&quot;integrationname.purchaseorder.createrevisePo&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="662dc0e7-7811-446f-922c-edd6aa4d6817" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="762a3312-b159-4673-b0db-2e696cba48ea" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="483d2ae8-b077-41c5-b6c8-74cc06ff044a" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="cd6c81dd-cc2b-4262-9f88-b3d7864062fa">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: Mule::p("integrationname.purchaseorder.createrevisePo"),
+	IntegrationAction: Mule::p("actionname.purchaseorder.createrevisePo"),
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/gsm2one-schedulers.xml",
+	MessageUniqueId: "6e14482e-63d4-4479-8464-3817a9bca0ca"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="861cb66f-8012-47e8-9c09-4517a5c45654">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="8022f606-9369-4ed0-b555-6de67194074c" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+
+</mule>

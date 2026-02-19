@@ -1,0 +1,9 @@
+%dw 2.0
+/*
+ * 20250713 - soumallya dutta -  initial draft for INT-1042
+ */
+output application/java
+---
+{
+	batchId: vars.batchId
+}

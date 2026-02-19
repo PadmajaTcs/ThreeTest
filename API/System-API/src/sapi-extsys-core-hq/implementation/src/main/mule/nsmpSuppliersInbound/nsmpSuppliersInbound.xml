@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="fetch-nsmp-suppliers-from-cvent" doc:id="3649a3ce-7f64-4185-90b9-d9d6437a573f" >
+		<logger level="INFO" doc:name="start fetching contacts from cvent" doc:id="3ecae04e-6942-4931-8756-79bbc0e01be4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start fetching contacts from CVENT&quot;&#10;}]"/>
+		<set-variable value='${integrationIds.1048}' doc:name="int id" doc:id="d2bb6eb0-f95f-4287-8576-2ec7851ff51d" variableName="intId"/>
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;action&quot;: Mule::p('objecstoretypes.cvent.targetSystem'),&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.cvent.type')&#10;}]" doc:name="query params to invoke object store" doc:id="1cf74093-3b34-4ff5-9738-0fb356912e29" variableName="queryParams"/>
+		<flow-ref doc:name="fetch access token " doc:id="22599a0b-4180-445f-8b1a-033b97e6570b" name="get-token-from-object-store" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]" />
+		<set-variable value="#[output application/json&#10;var wdIntegrationStatusId = Mule::p('cvent.properties.customFieldIds.wdIntegrationStatus')&#10;---&#10;{&#10;	filter: &quot;customField.&quot; ++ wdIntegrationStatusId ++ &quot; eq 'Ready for Supplier Creation' and lastModified ge '&quot; &#10;			++ (((vars.eventQueryParams.lastRunDate as DateTime)) as String {format: &quot;yyyy-MM-dd'T'HH:mm:ss'Z'&quot;}) ++ &quot;'&quot;&#10;}]" doc:name="query params for contacts invocation" doc:id="050281fe-8672-4cc6-bb7a-a9825289a298" variableName="queryParams"/>
+		<flow-ref doc:name="fetch contacts from cvent" doc:id="401370b5-c359-4d95-a466-6ff5c8a6e1e9" name="retrieve-contacts" />
+		<ee:transform doc:name="response payload" doc:id="748bfba8-d3ca-46cf-b988-c02f2492344e" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/nsmpSuppliersInbound/contacts_response.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end fetching contacts from cvent" doc:id="1cc48995-6ff3-4f78-a6a8-94af6efbcc61" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End fetching contacts from CVENT&quot;&#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="0d4b57d8-d29d-44af-a64f-81944a4aed8b">
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1048] [NSMP Suppliers Inbound] ERROR&quot;]" doc:name="email subject" doc:id="9f7ba375-713b-4049-94b3-8d238c907ed4" variableName="emailSubject" />
+				<set-variable value="${email.nsmpSuppliersInbound.fromAddress}" doc:name="from address" doc:id="460e9d1d-1c5a-4294-b008-38cb9d32e063" variableName="fromAddress" />
+				<set-variable value='#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.nsmpSuppliersInboundCventToAddress splitBy ";")&#10;++&#10;(vars.globalconfigvariable.Notifications.CVENT.nsmpSuppliersInboundMuleToAddress splitBy ";")&#10;) distinctBy $]' doc:name="to address" doc:id="92644423-9faf-4cea-b9ed-4e4588113ed6" variableName="toAddress" />
+				<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "1048",&#10;	integrationAction: "NSMP Suppliers fetch from CVENT",&#10;	messageInfo: error.description default "",&#10;	messageDetails: "Error occurred while fetching the records from Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/nsmpSuppliersInbound/nsmpSuppliersInbound.xml",&#10;	messageUniqueId: "c84c8417-98f5-498f-a8fe-a8357e93aa72"&#10;	}]' doc:name="email content details" doc:id="0268ab31-bb8c-4149-ad76-c62e24014abd" variableName="emailContentdetails" />
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Failure",&#10;	"message": (error.description default "Error occured while fetching contacts from CVENT")&#10;}]' doc:name="response payload" doc:id="eef4c435-5c7d-452a-ab22-ed86478f6f42" />
+				<ee:transform doc:name="email body" doc:id="f2529cb4-9ce6-4a58-b363-dea8854add7b">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="137eb82a-8d87-4e3f-9638-e77282d46026" name="sendEmail" target="emailResponse" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="update-nsmp-suppliers-status-to-cvent" doc:id="ba0e63b0-45f9-474a-af71-9260e43b46da" >
+		<logger level="INFO" doc:name="start posting nsmp suppliers to cvent" doc:id="85891e1d-dc23-4497-a390-8a000d47f880" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start posting NSMP Suppliers to CVENT&quot;&#10;}]" />
+		<set-variable value='${integrationIds.1048}' doc:name="int id" doc:id="95f1c6a0-9888-455f-90ff-18a1cac692ae" variableName="intId" />
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;action&quot;: Mule::p('objecstoretypes.cvent.targetSystem'),&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.cvent.type')&#10;}]" doc:name="query params to invoke object store" doc:id="48a0ce42-6352-4936-959a-763d74b0810a" variableName="queryParams" />
+		<flow-ref doc:name="fetch access token " doc:id="1086d8a3-19cb-4789-ad5d-e615a841e3ac" name="get-token-from-object-store" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]" />
+		<flow-ref doc:name="fetch contacts from cvent" doc:id="07d12dc0-3046-48d2-b61d-2d08fa8a4c0e" name="invoke-cvent-bulk-job" />
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Success",&#10;	"message": "NSMP Suppliers update statuses were posted to CVENT"&#10;}]' doc:name="success response" doc:id="c68db8db-b625-4a37-8570-6f8b6b324400" />
+		<logger level="INFO" doc:name="end posting nsmp suppliers to cvent" doc:id="cdfcaeff-dec3-47c9-b739-c41bc1c0d931" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End posting NSMP Suppliers to CVENT&quot;&#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="fa24e678-dc69-4995-b778-23725371d356" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1048] [NSMP Suppliers Inbound] ERROR&quot;]" doc:name="email subject" doc:id="e53e2442-2470-40aa-ba38-7a22a6ef2e20" variableName="emailSubject" />
+				<set-variable value="${email.nsmpSuppliersInbound.fromAddress}" doc:name="from address" doc:id="c1368751-c90e-4be7-ac94-557846957eff" variableName="fromAddress" />
+				<choice doc:name="partial success?" doc:id="c5264621-34cf-4255-8864-9cc2e633bbd2" >
+					<when expression='#[((error.errorType.namespace) ++ ":" ++ (error.errorType.identifier default "")) == "CVENT_CUSTOM:PARTIAL_FAILURE"]' >
+						<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "1048",&#10;	integrationAction: "NSMP Suppliers status update to CVENT",&#10;	messageInfo: (error.description default ""),&#10;	messageDetails: "Partial failure occurred while updating the statuses to Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default "") ++&#10;	"&lt;br&gt;Job Ids: " ++ ((vars.errorBulkJobIds joinBy ", ") default ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/nsmpSuppliersInbound/nsmpSuppliersInbound.xml",&#10;	messageUniqueId: "882384dc-6600-4923-8e79-af27fd91542e"&#10;}]' doc:name="email content details" doc:id="3d628552-b889-4562-92c6-d9f72a349aec" variableName="emailContentDetails" />
+						<set-variable value='#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.nsmpSuppliersInboundCventToAddress splitBy ";")&#10;++&#10;(vars.globalconfigvariable.Notifications.CVENT.nsmpSuppliersInboundMuleToAddress splitBy ";")&#10;) distinctBy $]' doc:name="to address" doc:id="4d266a00-ff03-4177-a99f-673330da1d15" variableName="toAddress" />
+					</when>
+					<otherwise >
+						<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "1048",&#10;	integrationAction: "NSMP Suppliers status update to CVENT",&#10;	messageInfo: if(!isEmpty(vars.actualError)) vars.actualError.description else (error.description default ""),&#10;	messageDetails: "Error occurred while updating the statuses to Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default "") ++&#10;	(if(!isEmpty(vars.errorBulkJobIds))("&lt;br&gt;Job Ids: " ++ (vars.errorBulkJobIds joinBy ", ")) else ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/nsmpSuppliersInbound/nsmpSuppliersInbound.xml",&#10;	messageUniqueId: "7de047e0-2329-44ba-811a-dde9c4539719"&#10;	}]' doc:name="email content details" doc:id="c1b1e991-9d4f-450c-a300-c28b5157c3e1" variableName="emailContentdetails" />
+						<set-variable value='#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.nsmpSuppliersInboundCventToAddress splitBy ";")&#10;++&#10;(vars.globalconfigvariable.Notifications.CVENT.nsmpSuppliersInboundMuleToAddress splitBy ";")&#10;) distinctBy $]' doc:name="to address" doc:id="47b2d13b-49d7-40c8-9cce-9531dd0fc902" variableName="toAddress" />
+					</otherwise>
+				</choice>
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Failure",&#10;	"message": "NSMP Suppliers update statuses were not posted to CVENT."&#10;}]' doc:name="failure response" doc:id="b247828d-9316-4a88-a6ac-75e673336114" />
+				<ee:transform doc:name="email body" doc:id="74cbdc7a-a0da-4f6c-a1c9-13e53f0091e1" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="b504c3a5-e661-4404-87cd-b38a4f94318e" name="sendEmail" target="emailResponse" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

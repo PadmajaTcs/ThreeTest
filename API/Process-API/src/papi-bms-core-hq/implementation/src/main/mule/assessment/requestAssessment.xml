@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	
+	<!--
+	    ========================================================================================
+		=== Request Assessment from PAPI-BMS-CORE ===
+		========================================================================================
+    -->
+	<sub-flow name="requestAssessmentSub_Flow.eSkill" doc:id="36103e5c-47a2-4fc3-99ba-05397ba7b89d" >
+		<logger level="INFO" doc:name="Start Request Assessment Invoke - POST /eSkill" doc:id="df93ef79-dd90-4d04-ab5a-42aea71201b7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Request Assessment Invoke https://${sapi.extsys.config.host}:${sapi.extsys.config.port}${sapi.extsys.config.basePath}${sapi.extsys.resources.requestAssessment.path}&quot; &#10;}]" />
+		<ee:transform doc:name="Update Packageid IdValue value with assessment id" doc:id="ffe26dc4-e4aa-4796-88e0-14f3e7032e70" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20241106 - Aurelia Cadar - LastName is not a mandatory field. Please default empty LastName to "-"
+ */
+output application/json
+---
+vars.requestPayload update {
+    case value at .PackageId.IdValue[0].value -> payload.data[0].id
+    case value at .AssessmentSubject.PersonName.FamilyName[0].value -> if(isEmpty(vars.requestPayload.AssessmentSubject.PersonName.FamilyName[0].value)) "-" else vars.requestPayload.AssessmentSubject.PersonName.FamilyName[0].value
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="POST SAPI EXTSYS /eSkill" doc:id="d4c25968-2924-4507-85eb-356b512fc7c9" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.requestAssessment.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End Request Assessment" doc:id="a69a5a0e-c1df-4561-9df8-48bd464255f3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Request Assessment&quot; &#10;}]" />
+	</sub-flow>
+	
+</mule>

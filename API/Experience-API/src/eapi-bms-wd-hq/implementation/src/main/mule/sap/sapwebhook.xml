@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="sapwebhookFlow" doc:id="b6b31c7b-2019-4d13-90ba-aaa2dbbecb92" >
+		<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="3a77f9e3-30c5-4d87-9557-f7c0add8f6cd" variableName="emailAttachment" />
+		<ee:transform doc:name="Build info to be loged in Azure Table SAPCONCURTEST" doc:id="8d6bfe49-5942-4a27-af53-c13e9edef661" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "SAPCONCURTEST",
+	"action": "SAPCONCURTEST",
+	"status": "Call from SAP Concur",
+	"logpayload": true,
+	"file": "\API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\sap\sapwebhook.xml",
+	"message": ""
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="70ad3c0d-a348-4b71-b251-6c7cacb73826" name="azurestorageFlow" />
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SAP WEBHOOK] [Test SAP Event] [Informative]&quot;]" doc:name="emailSubject" doc:id="e2f3b350-edfe-4404-9a4c-bdd7b7cb32da" variableName="emailSubject" />
+		<set-variable value='#["noreply@bms.who.int"]' doc:name="emailFromAddress" doc:id="12d24c6c-1e7a-4052-a72b-0aa3ca549d0b" variableName="fromAddress" />
+		<set-variable value="#[&quot;cartonj@who.int;sankarakrishnans@who.int;ibarbosa@aragoconsulting.com&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="99b3a72c-58a4-4c66-bf20-0f7f29994791" variableName="toAddress" />
+		<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="03f518ce-9a4a-4a9d-a146-a020df94472c" variableName="attachmentName" />
+		<ee:transform doc:name="Prepare email body" doc:id="772b3bbc-e963-4e1c-874f-d7710c0b004e" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240404 - jerome carton
+ */
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "n/a",
+	IntegrationAction: "",
+	Messageinfo: "",
+	MessageDetails: "",
+	TransactionDetails: "",
+	filename: "/eapi-bms-wd-hq/implementation/src/main/mule/sap/sapwebhook.xml",
+	MessageUniqueId: "70527ae3-1afc-4f49-a3b2-837e383b8ae5"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="2404cc41-d7de-498a-9bd5-4fdb76c7b304" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="be726725-0989-4d17-b626-63c9eb09cddb" name="sendEmail"/>
+	</flow>
+</mule>

@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:tls="http://www.mulesoft.org/schema/mule/tls"  xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<!-- [STUDIO:"sync-deductionsreferencedata-flow"]<flow name="sync-deductionsreferencedata-flow" doc:id="2dd58a37-da4f-4987-829d-c2bbedbf7626" >
+		<sftp:listener doc:name="Pick new and updated files from sftp" doc:id="64fa6a9b-cbde-4d5f-bec3-bbd4f66178ca" config-ref="genericDeductions_SFTP_Config" directory="${sftp.genericDeductions.inputPath}" renameTo="#[vars.renameFile&#93;" recursive="false" watermarkEnabled="true" timeBetweenSizeCheck="10" timeBetweenSizeCheckUnit="SECONDS">
+			<scheduling-strategy >
+				<fixed-frequency frequency="63" timeUnit="SECONDS"/>
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern="${sftp.genericDeductions.filePattern}${sftp.listener.onoff}csv" regularFiles="REQUIRE"/>
+		</sftp:listener>
+		<logger level="INFO" doc:name="INT41 is out of scope in the tracker, it should be decom" doc:id="6ef6eac1-09a2-4101-a4a6-62e8beef5923" />
+		<ee:transform doc:name="Read Global property and set a variable1" doc:id="8c031976-7b27-4c77-a250-fb911be3454e">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT41" doc:id="b0d3734f-2d0d-48e7-bad3-667f46c657df">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20241007 - jerome carton - added INT41
+ */
+&#45;&#45;-
+{
+	"intid": "INT41",
+	"action": "Generic deductions",
+	"status": "File detected on sFTP",
+	"logpayload": false,
+	"file": "/sapi-workday-core-hq/implementation/src/main/mule/deductions/sync-deductionsreferencedata.xml",
+	"message": "Start Event on file detected on sftp://${sftp.hostname}/${sftp.genericDeductions.inputPath}, file is " ++ (attributes.fileName default "")
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="41030870-4e95-4682-bf19-f2bd1512d8e2" name="azurestorageFlow" />
+		<set-variable value="#[attributes.fileName&#93;" doc:name="Set fileName" doc:id="98bef815-548e-40b9-adff-4a04e3cfee0e" variableName="fileName" />
+		<set-variable value="#[payload&#93;" doc:name="Set csvfilecontent" doc:id="3fdee74c-3f4b-4d81-8e33-3ff8c9a171fa" variableName="csvfilecontent"/>
+		<set-variable value='#[Mule::p("integrationname.deductions")&#93;' doc:name="Set integrationid" doc:id="36fe0e17-da33-4033-9232-0b932e44bed5" variableName="integrationid" />
+		<set-variable value="#[vars.fileName&#93;" doc:name="Set attachmentName" doc:id="e1b473c5-0e6f-4af1-8d03-42bca2a57b94" variableName="attachmentName"/>
+		<logger level="INFO" doc:name="After picking the file from SFTP" doc:id="3fc50b50-50a6-49b9-9831-5e2d5f47f23b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After reading the file from sftp - hostname:&quot; ++ Mule::p(&quot;sftp.hostname&quot;) ++ &quot; username:&quot; ++ Mule::p(&quot;sftp.genericDeductions.username&quot;) ++ &quot; filename-&quot; ++ vars.fileName &#10;}&#93;" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="d3a4d6ef-c5b0-4322-b6aa-6e89a6f86633" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="post-data-to-workday" doc:id="392e3005-a070-48a3-a01f-c6d47ca22ec9" name="post-data-to-workday" />
+		<logger level="INFO" doc:name="As I commented the sFTP for deduction, I have commented the 2 next actions" doc:id="78cb7e39-5a80-400f-83fb-f92e5b9a7e6a" />
+		<sftp:write doc:name="Write" doc:id="26b67c62-e7fd-42c3-b984-6d1daffb8fb4" config-ref="genericDeductions_SFTP_Config" path='#[p("sftp.genericDeductions.outputPath") ++ "/" ++ vars.renameFile&#93;' >
+			<sftp:content ><![CDATA[#[vars.outputcontentfile&#93;&#93;&#93;></sftp:content>
+		</sftp:write>
+		<sftp:rename doc:name="Rename" doc:id="72dea545-6622-4490-b7e2-b79a9158f532" config-ref="genericDeductions_SFTP_Config" path='#[p("sftp.genericDeductions.inputPath") ++ "/" ++ vars.fileName&#93;' to='#[vars.renameFile&#93;' overwrite="true"/>
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"post-data-to-workday"]<sub-flow name="post-data-to-workday" doc:id="d7fd9d75-fa3a-4958-97bb-73f704801a36">
+		<try doc:name="Try" doc:id="ffa87808-6422-4a4a-abc7-095becaa0d62" >
+			<logger level="INFO" doc:name="Before transform data" doc:id="333f49ac-d97d-44e6-9d3b-38e6f53ecd57" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before transfom the data from csv to xml as per the fileType - &quot; ++ vars.fileName ++ &quot;@ PIA Batch Id:&quot; ++ ((payload.&quot;Batch_ID&quot;)[0&#93; default &quot;&quot;) &#10;}&#93;" />
+			<ee:transform doc:name="group by header_id" doc:id="7d579830-00df-4126-ae8e-e85e38779870">
+			<ee:message>
+					<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240522 - jerome carton - group by Header_ID
+ */
+&#45;&#45;-
+payload groupBy ((item) -> item.Header_ID) pluck ((value, key, index) -> 
+{
+    "Header_ID": key,
+    "lines": value
+}
+)
+&#93;&#93;></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+			</ee:variables>
+		</ee:transform>
+			<ee:transform doc:name="Workday Request Message" doc:id="85832236-b556-4777-b8bf-481f4177e219">
+				<ee:message>
+					<ee:set-payload resource="dwl/mapping/deductions/workdayPostRequestDeductions.dwl" />
+				</ee:message>
+				<ee:variables>
+				</ee:variables>
+			</ee:transform>
+			<ee:transform doc:name="Workday Request Message1" doc:id="d95d4eb9-36fe-4ddb-a1e9-71346f43ab4c">
+				<ee:message>
+					<ee:set-payload resource="dwl/mapping/deductions/workdayPostRequestDeductions.dwl" />
+				</ee:message>
+				<ee:variables />
+			</ee:transform>
+			<logger level="INFO" doc:name="After transfrom deduction data" doc:id="5387f8cc-43e4-4bec-a275-0f346dc18497" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After transform the &quot; ++ vars.fileName ++ &quot; file from csv to xml format&quot; ++ &quot; @ PIA Batch Id:&quot; ++ (payload.Envelope.Body.Submit_Payroll_Input_Request.Payroll_Input_Data.Batch_ID default &quot;&quot;) &#10;}&#93;" />
+			<flow-ref doc:name="flow ref to workday call" doc:id="a59500b7-dbce-4aea-8a50-b28bd8705da5" name="post-workday-call-flow" />
+			<set-variable value="#[vars.fileName ++ Mule::p('sftp.genericDeductions.extension.success')&#93;" doc:name="Set renameFile variable" doc:id="2b13edde-989f-48be-a796-33ab2eca40f8" variableName="renameFile" />
+			<set-variable value="#[vars.csvfilecontent&#93;" doc:name="emailAttachment" doc:id="d7348818-778d-43f8-9612-5f283cc8dc1f" variableName="emailAttachment" />
+			<flow-ref doc:name="successful-end-of-flow" doc:id="791497b3-3d6f-4171-824f-5ac79290ee29" name="successful-end-of-flow" />
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="afea6cbd-9cf5-450a-801b-ca6bb120b70d" >
+					<set-variable value="#[vars.fileName ++ Mule::p('sftp.genericDeductions.extension.error')&#93;" doc:name="Set rename variable" doc:id="8748fe27-611b-477c-9e38-b2f8e585e7f3" variableName="renameFile" />
+					<ee:transform doc:name="ErrorMessage" doc:id="4b1773d4-e7d6-40cf-99d5-e70a55dbe7b4">
+							<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+import * from utilities::errorMessages
+output application/json
+&#45;&#45;-
+{
+	error: errorResponse(error.errorMessage.payload), 
+	payload: payload
+}&#93;&#93;></ee:set-payload>
+							</ee:message>
+						<ee:variables>
+						</ee:variables>
+						</ee:transform>
+					<set-variable value="#[vars.csvfilecontent&#93;" doc:name="emailAttachment" doc:id="b85896c6-3987-4317-8aab-80cad5f7ced5" variableName="emailAttachment" />
+					<flow-ref doc:name="end-of-flow-with-errors" doc:id="5b9c2650-2b23-4ce7-a6c2-f9f0d4d4ce60" name="end-of-flow-with-errors" />
+				</on-error-continue>
+			</error-handler>
+		</try>
+		
+	</sub-flow> [STUDIO] -->
+	<!-- [STUDIO:"post-workday-call-flow"]<sub-flow name="post-workday-call-flow" doc:id="0a556639-bda6-475e-bf48-12c8ebcce5ad" >
+	<logger level="INFO" doc:name="Before deductions workday call" doc:id="20a2969e-2f1d-46f2-9737-88832c1e5879" message="#[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+'correlationId': correlationId, 
+'payload': &quot;&quot;, 
+'message': &quot;Before processing the &quot; ++ vars.fileName ++ &quot; file to workday call-&quot; ++ &quot;. Url: https://${workday.host}. Parameters: basePath - ${workday.genericDeductions.path}, username - ${workday.genericDeductions.username}&quot; ++ &quot; @ PIA Batch Id:&quot; ++ (payload.Envelope.Body.Submit_Payroll_Input_Request.Payroll_Input_Data.Batch_ID default &quot;&quot;) 
+}&#93;" />
+		<http:request method="POST" doc:name="Call Workday" doc:id="605c7df0-f49c-4e73-a0a3-89567c6408ea" config-ref="HTTP_Request_Workday_genericDeductions" path="${workday.genericDeductions.path}">
+			<reconnect count="3" />
+		</http:request>
+		<logger level="INFO" doc:name="After deduction workday call" doc:id="6ce3984b-256d-4a15-bac1-3748f86f51d8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;After posting the &quot; ++ vars.fileName ++ &quot; file to workday call -&quot; ++ &quot; WID:&quot; ++ (payload.Envelope.Body.Submit_Payroll_Input_Response.Payroll_Input_Reference.ID default &quot;&quot;) &#10;}&#93;" />
+	
+</sub-flow> [STUDIO] -->
+	<!-- [STUDIO:"successful-end-of-flow"]<flow name="successful-end-of-flow" doc:id="d0187015-bb94-4541-832d-f1bc48345b7e" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;&#93; [Success&#93;&quot;&#93;" doc:name="emailSubject" doc:id="dcebef2f-7f3e-4d59-bb3a-4e7abb2c769e" variableName="emailSubject" />
+		<set-variable value="${email.deductions.fromaddress}" doc:name="emailFromAddress" doc:id="ef519110-92d8-4ce6-89a6-8caeb409a7c8" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.DeductionsNotificationsToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="ef4b025d-c139-4bb7-b71a-005419405c8c" variableName="toAddress"/>
+		<set-variable value="#[%dw 2.0&#10;output application/xml&#10;&#45;&#45;-&#10;payload&#93;" doc:name="outputcontentfile" doc:id="1535c5b1-2b9e-4f84-b086-fcbcd6d7c81a" variableName="outputcontentfile" />
+		<ee:transform doc:name="Prepare email body" doc:id="6d366ace-711c-4b50-a18e-2bd646efd4ad">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+/*
+ * 20240909 - Paraschiv Marius - Update the message details in conformity with the requirement
+ */
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Info",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Process completed",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+File name:  <strong>" ++ (vars.filename default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-workday-core-hq/implementation/src/main/mule/deductions/sync-deductionsreferencedata.xml",
+	MessageUniqueId: "4f31e790-c6de-4340-b30f-a5bb43805935"
+	                  
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="dfbc8fa8-7814-4036-8e87-0475dc3e3e95">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/CreateEmail.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="46907746-24ba-4374-a6bd-9f3b6fa16016" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended successfully" doc:id="4d0fbc91-711b-41ca-be51-d28065698d20" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended successfully&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"end-of-flow-with-errors"]<flow name="end-of-flow-with-errors" doc:id="687928d4-c939-4550-99e5-eba5bcc0a541" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;&#93; [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="fcf0d081-3856-437e-a6f4-38d9c07d2a99" variableName="emailSubject" />
+		<set-variable value="${email.deductions.fromaddress}" doc:name="emailFromAddress" doc:id="361aa249-1016-4613-9c3c-55148682045a" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.DeductionsNotificationsToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="cde4db96-aa2c-4204-b128-c1f04d9cc3e7" variableName="toAddress"/>
+		<set-variable value="#[%dw 2.0&#10;output application/xml&#10;&#45;&#45;-&#10;payload.error.Envelope.Body&#93;" doc:name="outputcontentfile" doc:id="33051dd0-bf9d-482c-9f11-9279aa1dda2b" variableName="outputcontentfile"/>
+		<ee:transform doc:name="Prepare email body" doc:id="46df635d-2118-4945-a7ef-5b697a6c5478" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240523 - jerome carton - changed the MessageDetails to include payload.error.Envelope.Body.Fault instead of payload
+ */
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Process completed with errors",
+	MessageDetails: write(payload.error.Envelope.Body.Fault default {},'application/json'),
+	TransactionDetails:"<strong><u>Transaction details</u>: </strong><br>
+File name:  <strong>" ++ (vars.filename default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-workday-core-hq/implementation/src/main/mule/deductions/sync-deductionsreferencedata.xml",
+	MessageUniqueId: "fc1f359c-9d85-4437-a4dd-49ecc2f52893"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="d35a7e08-fa24-4108-b0d9-4eb420f0699a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/CreateEmail.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="2732e3ac-8ae4-488b-8360-23665683f814" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="feabf8ee-1153-452f-bbf1-30a88fce4da2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+</mule>

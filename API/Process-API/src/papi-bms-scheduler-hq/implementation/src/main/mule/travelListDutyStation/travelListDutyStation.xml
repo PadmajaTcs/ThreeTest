@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:batch="http://www.mulesoft.org/schema/mule/batch" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd">
+  <flow name="travelListDutyStation-flow" doc:id="c08abaf8-11ca-4b50-9b16-eca1c67aaced" maxConcurrency="1">
+    <scheduler doc:name="Scheduler to run every day once" doc:id="ee36ca72-e327-454f-964e-02aaf32e2aa5">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2sap.travelListDutyStation}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="ed9658b7-eda7-4176-bb37-7f3d67b3ef5f">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="e512026c-d7b6-4bd6-bcd5-ed40d43abb29">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.travelListDutyStation as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled workday to sap concur" doc:id="aba2a4e7-a755-4e1c-bb57-c5566676159b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start scheduled workday to sap concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT345" doc:id="942424c2-00f9-493e-a597-e912f9eb1adc">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT345",
+	"action": "Sync traveler list of duty stations from WD to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/travelListDutyStation/travelListDutyStation.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="0fa3616d-cd68-4e64-b139-29b1facabfa7" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="40b5e1d2-821c-4bdd-9ba0-12da07226ad8" name="azurestorageFlow"/>
+        <flow-ref doc:name="Flow ref to travel list duty station" doc:id="ab1b4075-c632-4dbf-bc3d-e11c41ca3a77" name="TravelListDutyStaion-flow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled workday to sap concur" doc:id="ca8e1a44-a251-4f88-87e9-05432a7c314a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;scheduled workday to sap concur&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="TravelListDutyStaion-flow" doc:id="7881bff2-74fc-41a3-9564-d0efc3939b95">
+    <ee:transform doc:name="read global property and set a variable" doc:id="ea1eb1eb-9749-40f2-93d0-626af0480858">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Get last run time" doc:id="4eea1ab1-c70d-4107-b791-7dee8de3c23c" name="retrieveLastRuntimeTravelListDutyStationFlow"/>
+    <logger level="INFO" doc:name="start of fetch Travel List Duty Stations from I-175" doc:id="1722beb8-ac4e-44ae-aef5-29ac97a57e3c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of fetch Travel List Duty Stations from I-175 @queryParams lastFunctionallyUpdatedTime-&quot; ++ vars.lastruntime default &quot;&quot; &#10;}]"/>
+    <flow-ref doc:name="Get Duty Station" doc:id="6028c2da-7294-4913-84e3-542c5419ccd1" name="aggregate-dutystation-data"/>
+    <logger level="INFO" doc:name="End of Travel List Duty Stations from I-175" doc:id="080cbdfd-db85-4a7f-96a0-ef3b903be149" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieve Travel List Duty Stations from I-175 @ Number of records-&quot; ++ (sizeOf(payload.data) default 0) &#10;}]"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;now() as DateTime]" doc:name="WD execution time" doc:id="e83327a7-90a1-426b-9c60-3d6a213b5b5c" variableName="WD_execution_time"/>
+    <choice doc:name="Choice to check data" doc:id="d4096e1d-afdd-42af-b327-8adbdba1707e">
+      <when expression="#[!isEmpty(payload)]">
+        <ee:transform doc:name="Acc messages" doc:id="4f0830fb-c99f-49b9-9e81-498514ecb41a">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="acc"><![CDATA[%dw 2.0
+output application/csv
+---
+[]]]></ee:set-variable>
+            <ee:set-variable variableName="accumulator"><![CDATA[[]]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <foreach doc:name="For Each" doc:id="2a04d517-3216-4654-95f9-9b0aa4d90ee5" collection="#[payload]">
+          <choice doc:name="Choice" doc:id="8586e499-f5e8-473a-8002-6f5ad3e6f995">
+            <when expression="#[payload.inactive == false]">
+              <ee:transform doc:name="Transform to json data" doc:id="2f771432-0cce-4d42-9f75-cca53beb39e3">
+                <ee:message>
+                  <ee:set-payload resource="dwl/mapping/travelListDutyStation/travelListUpsert.dwl"/>
+                </ee:message>
+              </ee:transform>
+              <logger level="INFO" doc:name="Before Travel List Upsert 1" doc:id="911aa03d-f26e-4335-9878-386a29ded130" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Travel List Upsert&quot; &#10;}]"/>
+              <http:request method="POST" doc:name="Request to travel list sap" doc:id="5372a35f-b742-41c8-9b99-ee81b63e27e9" path="${papi.bmsCore.resources.travelList.postRecord.path}" config-ref="HTTP_Request_configuration_PAPI_BMS" target="targetId" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+                <reconnect count="3"/>
+                <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+              </http:request>
+            </when>
+            <otherwise>
+              <ee:transform doc:name="Transform to json data" doc:id="f47f92dc-dbdb-41af-b530-568172c4c5de">
+                <ee:message>
+                  <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+* Transform the SAP Concur JSON Delete Output
+* 20250328 - Aurelia Cadar - Delete input mapping
+*/
+---
+{
+   sourceId: payload.organizationByID default "",
+   typeObject: Mule::p('travelList.typeObject')
+}]]></ee:set-payload>
+                </ee:message>
+              </ee:transform>
+              <logger level="INFO" doc:name="Before Travel List Delete " doc:id="707d4758-9585-4d9a-8035-9bf8995ab45d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Travel List Delete&quot; &#10;}]"/>
+              <http:request method="POST" doc:name="Delete record from sap" doc:id="c477624d-52c0-4a27-8a6a-a0ab233464f8" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.travelList.deleteRecord.path}" target="targetId" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+                <reconnect count="3"/>
+                <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+              </http:request>
+            </otherwise>
+          </choice>
+          <ee:transform doc:name="Transform Message Resp" doc:id="813075f5-7f51-4de0-938e-519ddfecc8a9">
+            <ee:message>
+								</ee:message>
+            <ee:variables>
+              <ee:set-variable variableName="acc"><![CDATA[%dw 2.0
+output application/csv
+---
+vars.acc ++ [vars.targetId]]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+          <logger level="INFO" doc:name="After Travel List Upsert" doc:id="59485e91-82d0-4380-89c8-090f3abacffb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Travel List Upsert Request. status-&quot; ++ (vars.targetId.status default &quot;&quot;) ++ &quot;. targetId&quot; ++ (vars.targetId.targetId default &quot;&quot;)&#10;}]"/>
+        </foreach>
+        <ee:transform doc:name="Transform Message Total" doc:id="c2e67b40-92d9-48c9-8bdb-c5ea67fc2de4">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="totalRecords"><![CDATA[%dw 2.0
+output application/csv quoteValues=true,escape="",header=true,separator=","
+---
+vars.acc]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Default Logger" doc:id="72de1ba0-4c3e-4793-a218-beb155cd8882" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Not Getting the travel list duty stations&quot; &#10;}]"/>
+        <ee:transform doc:name="Message Data Response" doc:id="f05ed0d4-cd9e-4767-a840-e90124396d5a">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="message"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "Data returned by workday for the date: " ++ vars.lastruntime as String ++ " is empty"
+}
+]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </otherwise>
+    </choice>
+    <flow-ref doc:name="Flow ref to update time in obj" doc:id="6c3bcc2e-6219-4ed4-849c-02cf00d73b0a" name="insertLastRuntimeTravelListDutyStationFlow"/>
+    <flow-ref doc:name="Flow Reference mail" doc:id="140fe1d9-afdd-47dd-a055-d99703f940f2" name="successful-end-of-flow-duty-station"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="91d001fd-6398-4ea2-896b-f6b0c964df55">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [INT-345 Travel List Duty Station] [Error]&quot;]" doc:name="emailSubject" doc:id="802fac3e-82e3-4c85-8fbe-2891565c8d6b" variableName="emailSubject"/>
+        <set-variable value="${email.travelList.fromaddress}" doc:name="emailFromAddress" doc:id="9922d57f-29b4-46f0-8319-c46556a43a06" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.WD.travelListDutyStationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="62e0f7d9-f200-4642-8ed8-dde13503d972" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="44bc1026-8964-454c-9ffb-cc280a764728">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "I-327",
+	IntegrationAction: "n/a",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/travelListDutyStation/travelListDutyStation.xml",
+	MessageUniqueId: "744b7528-823e-4223-a783-e0d4320e9d75"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="71251572-c8e0-4c61-8028-2a7b008a0162">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="ca87d102-4b47-426b-8657-41e5552fff15" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="retrieveLastRuntimeTravelListDutyStationFlow" doc:id="45ab29a1-12be-45bf-a971-5efa0fdfe38d">
+    <logger level="INFO" doc:name="start of retrieve last execution time from object store" doc:id="63c1092b-9c19-4388-8232-66a297689fc8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of retrieve last execution time from object store&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Request to object store to retrieve last run time" doc:id="a0fed1c6-18ba-424d-a793-0a13e84d7b4c" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.travelList.getTime.action'),
+	"objecttype": p('objecstoretypes.travelList.getTime.type')
+}]]]></http:query-params>
+    </http:request>
+    <ee:transform doc:name="objectStore response" doc:id="9f95523e-1084-4a0c-9241-07ae19ee3a84">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/lastUpdateRun.dwl" variableName="lastruntime"/>
+      </ee:variables>
+    </ee:transform>
+    <logger level="INFO" doc:name="end of retrieving last execution time" doc:id="faa180e4-1bfd-460d-9ea7-d5a834e91161" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end of retrieving last execution time&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="insertLastRuntimeTravelListDutyStationFlow" doc:id="ee3b4e36-9ce1-4b1f-b69a-9705d38322dc">
+    <logger level="INFO" doc:name="start of inserting last runtime in object store" doc:id="6421da2e-4a82-4e18-b970-ddb034b81df9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of inserting last runtime in object store&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Request to object store to update the last runtime" doc:id="289f9373-76b8-46ff-97cf-890a17fa130c" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="status">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[output application/json
+---
+{
+    "typeobject": p('objecstoretypes.travelList.postTime.typeobject'),
+    "uniquekey":  p('objecstoretypes.travelList.postTime.uniquekey'),
+    "objectproperties":
+    {
+        "integrationid":  p('objecstoretypes.travelList.postTime.integrationid'),
+        "lastdatetimerun": vars.'WD_execution_time'
+    } 
+}]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End of inserting last runtime in object store" doc:id="fab0ed16-fc65-4c32-8539-4a0e5a2b5834" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of inserting last runtime in object store&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="aggregate-dutystation-data" doc:id="3b414e5f-607a-4328-b191-620f7ba852e8">
+    <set-variable value="1" doc:name="page" doc:id="1f85fe4d-5bae-43f0-a8ec-44fa9e76a02d" variableName="page"/>
+    <ee:transform doc:name="Set sql params" doc:id="9033dd04-8183-4f99-a02f-0e6f466947c9">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="params"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: "int367",
+    page: vars.page,
+    pageSize: p("travelList.sql.pageSize"),
+	lastFunctionallyUpdated: vars.lastruntime
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <logger level="INFO" doc:name="Before first sql call" doc:id="991eb366-288b-4c28-a85c-c20192d7bf51" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before first get organization daily call&quot;&#10;}]"/>
+    <flow-ref doc:name="Get Sql" doc:id="f5fb392d-0858-4a5f-be75-34d4724f3b46" name="get-sql-call" target="sqlData"/>
+    <set-variable value="#[vars.sqlData.totalPages as Number]" doc:name="np" doc:id="eac814b2-0f77-4caa-a26e-3ca557317e2a" variableName="np"/>
+    <ee:transform doc:name="Set result variable" doc:id="e6b2c56c-811c-48b3-9174-ee128c345082">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="result"><![CDATA[%dw 2.0
+output application/java
+---
+vars.sqlData.data]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <foreach doc:name="For Each" doc:id="3648084e-566d-46f1-8018-af4972e7c67d" collection="#[if (vars.np - 1 &gt; 0) (1 to (vars.np - 1)) else []]">
+      <set-variable value="#[(vars.page as Number) + 1]" doc:name="page" doc:id="7a38b85d-8d34-4b69-bd73-73d1be3f77d5" variableName="page"/>
+      <ee:transform doc:name="Set sql params" doc:id="5c4c2d0c-89cb-4901-b146-83ccf747f03c">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="params"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: "int367",
+    page: vars.page,
+    pageSize: p("travelList.sql.pageSize"),
+	lastFunctionallyUpdated: vars.lastruntime
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <flow-ref doc:name="Get Sql" doc:id="3f18ab89-c022-4a0c-935c-80b0a1de4955" name="get-sql-call" target="sqlData"/>
+      <ee:transform doc:name="Set result variable" doc:id="bee3c528-259d-490d-82c8-50e9c4ae1fe2">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="result"><![CDATA[%dw 2.0
+output application/java
+---
+vars.result ++ vars.sqlData.data]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+    </foreach>
+    <ee:transform doc:name="Set final payload" doc:id="29d85af4-7a82-43ba-a1d9-38d850e731a8">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+vars.result]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <remove-variable doc:name="Remove Result Variable" doc:id="caecef25-9c92-4ef2-bbbc-d37c1e957f81" variableName="result"/>
+  </sub-flow>
+  <flow name="successful-end-of-flow-duty-station" doc:id="135854be-89a0-4d06-b149-193956a59cd6">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [INT-345 Travel List Duty Station] [Success]&quot;]" doc:name="emailSubject" doc:id="3a338017-22fc-405d-a86a-609c25a1773c" variableName="emailSubject"/>
+    <set-variable value="${email.travelList.fromaddress}" doc:name="emailFromAddress" doc:id="5ae5d6ee-0747-4cb0-ad13-bc4c2fc44f35" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.WD.travelListDutyStationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="80afabb1-c433-41fc-b111-89239858ece4" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="a28e822d-17d8-4aa2-b21a-2e2bbe059b09">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="emailAttachment"><![CDATA[vars.acc]]></ee:set-variable>
+        <ee:set-variable variableName="attachmentName"><![CDATA["INT-345-report.csv"]]></ee:set-variable>
+        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+/*
+ * 20240821 - Paraschiv Marius - Update message details in conformity with requirement
+ */
+output application/json
+---
+{
+	notificationcategory: "Info",
+	IntegrationID: "INT-345 Travel List Duty Station",
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Process completed",
+	MessageDetails: if(vars.totalRecords != null) "Number of processed records: " ++ sizeOf(vars.totalRecords) ++ " " ++ "Successful Records: " ++ sizeOf(vars.totalRecords filter ($.status == 'success')) else vars.message.message,
+	TransactionDetails: "",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/travelListDutyStation/travelListDutyStation.xml",
+	MessageUniqueId: "55f11fae-db2f-4820-ae0c-17bf28a3bc75"	                  
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="f3b1086d-cfa2-4b7b-8a01-cf05b6c9a034">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="d6fcd786-c230-41f4-bc65-c912ba492949" name="sendEmail"/>
+    <logger level="INFO" doc:name="Flow ended successfully" doc:id="f5ae2b95-f508-45ff-8313-a51c7e637067" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended successfully&quot; &#10;}]"/>
+  </flow>
+</mule>

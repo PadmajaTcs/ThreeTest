@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<!-- [STUDIO:"financial-budgetFlow"]<sub-flow name="financial-budgetFlow" doc:id="666313ef-8ae1-4d6c-8a81-cf97a8850bd1" >
+		<logger level="INFO" doc:name="Start Financial Budget PAPI" doc:id="fdebf4e3-e4fe-4d69-a7a3-f10ccaed54f1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Financial Budget PAPI&quot; &#10;}&#93;" />
+		<set-variable value='#["26 (financial Budget)"&#93;' doc:name="Set integrationid Variable" doc:id="81d92c08-e900-4c04-a40a-0df5c40a6bd7" variableName="integrationid"/>
+		<set-variable value="#[payload.fundingSourceID&#93;" doc:name="Set Funding Source Id Variable" doc:id="72aac28a-0ce5-4cc5-9341-8b5275c8e650" variableName="fundingSourceId"/>
+		<logger level="INFO" doc:name="Before Fetching budget data from salesforce" doc:id="d447814f-0061-4c61-90c5-57e434f128e1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Fetching budget data from salesforce. @uriParams-&quot; ++ vars.fundingSourceId default &quot;&quot; &#10;}&#93;" />
+		<ee:transform doc:name="SPM Query" doc:id="4bc59172-9dff-4f80-a1b5-e33b49e64ad0" >
+			<ee:message >
+				<ee:set-payload resource="dwl/query/financialBudget.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Flow Ref to Fetch data from salesforce" doc:id="74949dee-28c5-4f6d-8dd5-febe88bbb3cd" name="request-sapi-salesforce-fetch-financialbudget"/>
+		<choice doc:name="Choice" doc:id="d33f8e00-e317-4ad2-9d88-9222c4790f4a" >
+			<when expression="#[!isEmpty(payload)&#93;">
+				<set-variable value="#[payload.Id[0&#93;&#93;" doc:name="Set Id Variable" doc:id="cc11ef14-f8a4-42d0-a8c3-b1b3c6bdf62c" variableName="Id" />
+				<logger level="INFO" doc:name="Before Posting Budget Data to workday" doc:id="88879171-0277-4acd-b2d1-e9ec4f2e45ff" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Posting Budget Data to workday&quot; &#10;}&#93;" />
+				<try doc:name="Try" doc:id="b7a71b17-eefa-43e8-9ee2-2fefabeca881">
+			<flow-ref doc:name="Flow Ref to post budget workday " doc:id="4b2edf4b-f904-44dd-a3ca-d44138a5d6ef" name="request-sapi-workday-financialbudget" />
+			<logger level="INFO" doc:name="Before Update the Status in Salesforce" doc:id="51480a41-7055-46bc-9c1d-9dddab2f2831" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Update the Status in Salesforce @uriParams-&quot; ++ vars.fundingSourceId default &quot;&quot; &#10;}&#93;" />
+			<error-handler>
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="402a4246-509e-40b4-a1fa-f5f09d2919d2">
+					<ee:transform doc:name="Status Update" doc:id="36c21edf-7003-49dc-8527-b95553560347">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"objectName": "SPM_FundingSource__c",
+	"details": [{
+		"SPM_IntegrationStatus__c" : "Error",
+		"SPM_ExternalID__c": vars.Id
+	}&#93;
+}&#93;&#93;></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+					<flow-ref doc:name="Flow Ref to update status SPM " doc:id="ebcad1c8-79cd-4804-8da3-0478cf94358d" name="request-sapi-salesforce-update-financialbudget" target="emailFlow" />
+				</on-error-propagate>
+			</error-handler>
+		</try>
+				<flow-ref doc:name="Flow Ref to email flow" doc:id="5918cc74-6759-422f-aac1-cadd743b7aad" name="successful-end-of-flow" />
+				<ee:transform doc:name="Status update" doc:id="7c31338f-ff89-4f96-8c28-774030e77d1f">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"objectName": "SPM_FundingSource__c",
+	"details": [{
+		"SPM_IntegrationStatus__c" : "Successful",
+		"SPM_ExternalID__c": vars.Id
+	}&#93;
+}
+&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+				<flow-ref doc:name="Flow Ref to update SPM " doc:id="77781bc7-e533-4a8e-8375-091507122c4c" name="request-sapi-salesforce-update-financialbudget" />
+				<ee:transform doc:name="Transform Message" doc:id="1b720fd9-27b2-4f6e-8629-772dbb4be8a4">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	Status: "Succussful"
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name=" Default Logger" doc:id="fb9904f4-15b9-4b33-896f-383f9d2be0d1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Data is not available in salesforce for the fundingSourceID-&quot; ++ vars.fundingSourceId &#10;}&#93;" />
+				<ee:transform doc:name="Transform Message" doc:id="4b4badd0-12a8-4ef9-85ad-5afdf319ac3c" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	status: "Data is not available in salesforce for this fundingSourceID" ++ vars.fundingSourceId
+ }&#93;&#93;></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow> [STUDIO] -->
+	<!-- [STUDIO:"end-email-flow-with-errors"]<flow name="end-email-flow-with-errors" doc:id="eba1017a-1a84-494d-bf91-1338af566a34" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [SUP&#93; [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;&#93; [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="6985e930-bce7-45c8-82f0-b23c977ce83f" variableName="emailSubject" />
+		<set-variable value="${email.financialBudget.fromaddress}" doc:name="emailFromAddress" doc:id="9bdbaaba-8cca-41d7-a495-a9c74b2d0ad4" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.financialBudget default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="a4a9503a-8cad-4c42-82f1-7c9980932f6a" variableName="toAddress"/>
+		<ee:transform doc:name="Prepare email body" doc:id="21ca4cd9-04c7-458d-afa7-f50197ba1bf4" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Error",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+
+<br>
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/financialBudget/financial-budget.xml",
+	MessageUniqueId: "38125921-9619-4cea-b429-82e8ecf9d4cd"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="b738868e-3c5d-4e4c-a2cd-3df8c04ac4b2" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="60829db1-9404-40e3-86b6-ec7f55923153" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="88e57f44-ecf9-44c5-8d6f-30a204a839c9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"successful-end-of-flow"]<flow name="successful-end-of-flow" doc:id="463fdbb7-8f34-4742-90e4-c048bbb617da" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [SUP&#93; [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;&#93; [Success&#93;&quot;&#93;" doc:name="emailSubject" doc:id="e9ffaa83-7023-497f-afc9-bb0e214743af" variableName="emailSubject" />
+		<set-variable value="${email.financialBudget.fromaddress}" doc:name="emailFromAddress" doc:id="310e0617-e8d1-411a-a79d-ba4c05838ae4" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.financialBudget default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="15a6004e-f539-4f79-9352-11a9f17ef698" variableName="toAddress"/>
+		<ee:transform doc:name="Prepare email body" doc:id="f97927c1-f9e8-47e0-b15b-4e7b39766960">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Info",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo:  "Process completed",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+File name:  <strong>" ++ (vars.filename default "") ++ "</strong><br>
+<br>
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/financialBudget/financial-budget.xml",
+	MessageUniqueId: "96e5b885-eb41-4319-9030-f0f7065b5272"
+	                  
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="d310facb-5fe0-4b77-8713-86c79bfe22bd">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="9e6ba23c-ae81-46d4-b0c6-a9d09e306752" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended successfully" doc:id="56204f90-966d-4c13-b28f-2a82c0d7f982" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended successfully&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+</mule>

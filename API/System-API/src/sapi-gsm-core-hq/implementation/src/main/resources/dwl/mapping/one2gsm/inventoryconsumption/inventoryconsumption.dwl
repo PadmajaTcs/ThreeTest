@@ -1,0 +1,70 @@
+%dw 2.0
+output application/java
+---
+/*
+ * File: /sapi-gsm-core-hq/src/main/resources/dwl/mapping/one2gsm/inventoryconsumption/inventoryconsumption.dwl
+ * Action: Inventory Consumption 
+ * Description: This is the mapping from ONENETWORK to GSM
+ * Query: /sapi-gsm-core-hq/src/main/resources/queries/inventoryconsumption/inventoryconsumption-insert.sql
+ * 2023-03-27 Adri
+ * 20250804 - Aurelia Cadar - update mapping
+ */
+payload.payload map {
+"enterprise_name": $."#EnterpriseName",
+"organization_name": $."OrganizationName",
+"site_name": $."SiteName",
+"location_name": $."LocationName",
+"item_ent_name": $."ItemEnterpriseName",
+"item_name": $."ItemName",
+"ext_item_name": $."ExtItemName",
+"ship_line_creat_ent_name": $."ShipmentLineCreationEnterpriseName",
+"ship_line_creat_org_name": $."ShipmentLineCreationOrganizationName",
+"ship_line_shipment_num": $."ShipmentLineShipmentNumber",
+"ship_line_num": $."ShipmentLineNumber",
+"ship_line_content_no": $."N/A",
+"ord_del_sched_own_org_ent_name": $."OrderDeliveryScheduleOwningOrgEnterpriseName",
+"ord_del_sched_own_org_name": $."OrderDeliveryScheduleOwningOrgName",
+"ord_del_sched_ord_num": $."OrderDeliveryScheduleOrderNumber",
+"ord_del_sched_line_num": $."OrderDeliveryScheduleLineNumber",
+"ord_del_sched_req_sched_num": $."OrderDeliveryScheduleRequestScheduleNumber",
+"ord_del_sched_del_sched_num": $."OrderDeliveryScheduleDeliveryScheduleNumber",
+"ord_del_sched_aux_key": $."OrderDeliveryScheduleAuxiliaryKey",
+"prog_ent_name": $."ProgramEnterpriseName",
+"prog_name": $."ProgramName",
+"lot_num": $."LotNumber",
+"lot_owner": $."LotOwner",
+"singleton_ent_name": $."SingletonEnterpriseName",
+"serial_num": $."SerialNo",
+"ext_serial_num": $."ExtSerialNo",
+"qty_amount": $."QtyAmount",
+"qty_uom": $."QtyUOM",
+"operation_date": $."OperationDate",
+"is_internal": $."N/A",
+"reason_code_name": $."ReasonCodeName",
+"comments": $."Comments",
+"expiry_date": $."ExpiryDate" as DateTime {format: "yyyy-MM-dd'T'HH:mm:ssZ"} as Date {format: "yyyy-MM-dd"} default null,
+"receipt_date": $."ReceiptDate",
+"status": $."Status",
+"off_network_ord_num": $."OffNetworkOrderNo",
+"off_network_ref_num": $."OffNetworkRefNo",
+"off_network_ship_num": $."OffNetworkShipmentNo",
+"condition_code": $."ConditionCode",
+"owner_code": $."OwnerCode",
+"purpose_code": $."PurposeCode",
+"ext_doc_num": $."ExternalDocNumber",
+"singleton_num": $."SingletonNumber",
+"posting_date": $."WMS.PostingDate",
+"vendor_ent_name": $."VendorEnterpriseName",
+"vendor_org_name": $."VendorOrganizationName",
+"vendor_name": $."VendorName",
+"customer_ent_name": $."CustomerEnterpriseName",
+"customer_org_name": $."CustomerOrganizationName",
+"customer_name": $."CustomerName",
+"person_id": $."PersonId",
+"lot_inst_ent_name": $."LotInstanceEnterpriseName",
+"lot_inst_num": $."LotInstanceNumber",
+"extra_attributes": $."ExtraAttributes",
+"sublocation": $."Sublocation",
+"run_id_one": payload.runId,
+"process_flag": "N", 
+}

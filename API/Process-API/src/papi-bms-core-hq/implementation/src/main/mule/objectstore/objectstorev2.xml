@@ -1,0 +1,535 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd  ">
+	<sub-flow name="objectstore-getItem" doc:id="68637bf8-bcc1-4c31-a0e0-d10559491157" >
+		<logger level="INFO" doc:name="start get object from OS" doc:id="abb8bca9-8843-4e1d-9166-40db64fb0310" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] get object from store&quot; &#10;}]" />
+		<ee:transform doc:name="set Key" doc:id="db302cd5-9540-4129-98a0-1d71aa1f6454">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="key"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.objecttype default "" ++ ";" 
+++ vars.eventQueryParams.action default ""]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="get all/get all tokens/get all lastrun/get all others/get token/get lastrun/get others" doc:id="22ecd8ae-71d0-465f-8cbb-f736a19afcfc">
+			<when expression="#[!isEmpty(vars.eventQueryParams.propertyname) or !isEmpty(vars.eventQueryParams.propertyvalue)]">
+				<raise-error doc:name="Raise error propertyName/propertyValue" doc:id="612a1a3d-c907-4c12-a965-0a245f4d77e6" type="APP:PROPERTY_NAME" description="propertyname and propertyvalue should not be used"/>
+			</when>
+					<when expression='#[vars.eventQueryParams.objecttype == "${objecstoretypes.token}" and !isEmpty(vars.eventQueryParams.action)]'>
+				<flow-ref doc:name="getToken" doc:id="cd2f12e0-8fb1-47ed-9984-b175238d9edb" name="getToken"/>
+					</when>
+					<when expression='#[vars.eventQueryParams.objecttype == "${objecstoretypes.lastrun}" and !isEmpty(vars.eventQueryParams.action)]'>
+						<os:retrieve doc:name="lastrun" doc:id="f0e7b381-f99b-4f0e-a39a-d94e44223478" key="#[vars.key]" objectStore="Object_store_lastrun">
+						<os:default-value><![CDATA[#[output application/json
+---
+[]]]]></os:default-value>
+						</os:retrieve>
+					</when>
+					<when expression='#[isEmpty(vars.eventQueryParams.objecttype) and isEmpty(vars.eventQueryParams.action)]'>
+				<flow-ref doc:name="return all" doc:id="67294ec0-37d4-4a08-b038-3d56736ff605" name="return-all"/>
+			</when>
+			<when expression='#[vars.eventQueryParams.objecttype == "${objecstoretypes.token}" and isEmpty(vars.eventQueryParams.action)]'>
+				<flow-ref doc:name="all-token" doc:id="d0643282-73e4-4864-bdcf-937b287563c3" name="all-token"/>
+			</when>
+			<when expression='#[vars.eventQueryParams.objecttype == "${objecstoretypes.lastrun}" and isEmpty(vars.eventQueryParams.action)]'>
+				<flow-ref doc:name="all-lastrun" doc:id="b1b40de3-2605-4542-bb67-facb0a95fe9d" name="all-lastrun"/>
+			</when>
+			<when expression='#[!isEmpty(vars.eventQueryParams.objecttype) and isEmpty(vars.eventQueryParams.action)]'>
+				<flow-ref doc:name="all-others" doc:id="2a61d880-407d-499f-86d3-0740a922a62c" name="all-others"/>
+				<ee:transform doc:name="response" doc:id="910a4f5d-99ce-40b1-aac4-c77cf5ba93a3" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var groupByUid = (payload groupBy ($.uid startsWith (vars.eventQueryParams.objecttype default "")))["true"]
+---
+groupByUid default []]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise>
+						<os:retrieve doc:name="others" doc:id="47628787-2c13-41af-bdb6-75595ea6ed4d" key="#[vars.key]" objectStore="Object_store_others">
+						<os:default-value><![CDATA[#[output application/json
+---
+[]]]]></os:default-value>
+						</os:retrieve>
+					</otherwise>
+				</choice>
+		<logger level="INFO" doc:name="end get object from OS" doc:id="13b86f65-f883-466b-9b15-26acd793b4b3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] end get object from store&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="return-all" doc:id="148dc207-5539-40dc-8992-5353bd37fbea" >
+		<scatter-gather doc:name="Scatter-Gather" doc:id="7d85a490-e87f-458b-9008-32fcc4ca6f32" >
+			<route >
+				<flow-ref doc:name="all-token" doc:id="651ef72b-6c4e-4b74-997c-9963186cff2b" name="all-token"/>
+			</route>
+			<route >
+				<flow-ref doc:name="all-lastrun" doc:id="44479a4c-5913-41e4-bfe0-63b7a9bcfb6c" name="all-lastrun"/>
+			</route>
+			<route >
+				<flow-ref doc:name="all-others" doc:id="e3e9e3b9-d998-4235-af1f-56108fea2fcd" name="all-others"/>
+			</route>
+		</scatter-gather>
+		<ee:transform doc:name="response" doc:id="07832806-c02a-45f5-bda8-6f387e579933" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json indent=false
+---
+flatten(payload..payload)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="all-token" doc:id="79b04799-a012-45c4-8ca3-df6e425639ee" >
+		<os:retrieve-all doc:name="token" doc:id="9abd5632-26a5-4108-9800-7c1af728d887" objectStore="Object_store_token" />
+		<ee:transform doc:name="response" doc:id="181ab5b2-26c2-44cc-9184-1d817f151f9e" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json indent=false
+---
+if (isEmpty(payload)) [] else 
+(payload pluck $) map (read($) reduce $)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="all-lastrun" doc:id="c011c5e8-4bb6-4032-8544-4940eb42087b" >
+		<os:retrieve-all doc:name="Retrieve all" doc:id="6dc5c654-78fc-46ae-81b8-820e8ed79090" objectStore="Object_store_lastrun" />
+		<ee:transform doc:name="response" doc:id="df96bd2f-e4cd-478a-a9fa-3c3308c1a83b" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json indent=false
+---
+if (isEmpty(payload)) [] else 
+(payload pluck $) map (read($) reduce $)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="all-others" doc:id="d8e7c020-2706-477d-93c0-0234306062d3" >
+		<os:retrieve-all doc:name="Retrieve all" doc:id="df0975f9-1162-4923-af38-c57ec3430133" objectStore="Object_store_others" />
+		<ee:transform doc:name="response" doc:id="b3a580a9-3af0-4708-9c5b-1c6728b95b91" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json indent=false
+---
+if (isEmpty(payload)) [] else 
+(payload pluck $) map (read($) reduce $)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="getToken" doc:id="807ea93e-83da-4abd-a1a6-41bc2c38c790">
+		<os:retrieve doc:name="token" doc:id="48a06539-1a00-4737-996c-90bc2db16ccf" objectStore="Object_store_token" key="#[vars.key]">
+							<os:default-value><![CDATA[#[output application/json
+---
+[]]]]></os:default-value>
+			</os:retrieve>
+		<ee:transform doc:name="Calculate expiration date of a token" doc:id="44928ade-41fe-4e21-951d-2b09e3747144">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json indent=false
+---
+if (isEmpty(payload)) [] else 
+[payload[0] ++ {
+     "tokenexpired":
+     if (now() > payload[0].calculatedexpirationdate) 
+		"expired"
+	 else
+		"not expired"   
+}]
+]]></ee:set-payload>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="update"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	isUpdate: !isEmpty(payload),
+	debugInfoAtCreationTime: payload.debugInfoAtCreationTime reduce $
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+		<choice doc:name="is expired?" doc:id="63701e26-8173-4034-a21d-81e37ab7b6e3">
+							<when expression='#[payload[0].tokenexpired == "expired" or isEmpty(payload)]'>
+								<ee:transform doc:name="tokenmgtTargetSystem" doc:id="c8817339-ff5b-48d0-894a-42c6e38e19f4">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="tokenmgtTargetSystem"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.action]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<try doc:name="Try" doc:id="7d0ef4e5-e26e-4b70-89d8-598fdfd3a92c">
+			<flow-ref doc:name="add token in OS" doc:id="25fa5ebb-0a5f-43ed-89af-a73b3f190f6d" name="addtoken" />
+							<ee:transform doc:name="Transform Message" doc:id="930bdf90-c303-4168-892b-5e92f58dd70f" >
+						<ee:message >
+							<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+[payload]]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+					<error-handler>
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="f72caa9d-7f42-4698-8c3b-bc4a12929ba6">
+					<ee:transform doc:name="Token Management Error" doc:id="aa49b913-a630-4443-a5d4-aaa40fbc44a2">
+										<ee:message>
+											<ee:set-payload><![CDATA[%dw 2.0
+output application/json indent=false
+---
+{
+        "scope": "",
+        "token_type": "",
+        "expires_in": 0,
+        "refresh_token": "",
+        "access_token": "",
+        "error": (error.description default "")
+      }]]></ee:set-payload>
+										</ee:message>
+									</ee:transform>
+					<logger level="ERROR" doc:name="Logger" doc:id="5145d0b7-3e5c-472a-89ec-e88adf2bfc7b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Token Management] Error&quot; ++ (error.description default &quot;&quot;) &#10;}]" />
+				</on-error-continue>
+			</error-handler>
+		</try>
+							</when>
+						</choice>
+	</sub-flow>
+	<sub-flow name="addtoken" doc:id="f55e4fd0-83c5-4330-85da-b075291a8684" >
+		<flow-ref doc:name="Get token" doc:id="8be42154-1da0-43b9-b275-8323731f772a" name="tokenmgtFlow_gettoken" />
+		<choice doc:name="token found?" doc:id="13219e0b-65d6-4a53-989b-c029951358c8" >
+			<when expression="#[isEmpty(payload) or (payload == null)]" >
+				<logger level="INFO" doc:name="Empty token" doc:id="919e6125-677d-479f-b321-6760dfd7736b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Token is empty. vars.tokenmgtTargetSystem=&quot; ++ (vars.tokenmgtTargetSystem default &quot;&quot;) &#10;}]" />
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Get token issue&quot;]" doc:name="emailSubject" doc:id="f507f390-a9d9-4c51-ab0e-b109e3062456" variableName="emailSubject" />
+				<ee:transform doc:name="Prepare email body" doc:id="2a68cdf0-91d6-4249-b781-f180519e7e4b" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "n/a",
+	IntegrationAction: "n/a",
+	Messageinfo: "Cannot generate the token",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Target System=" ++ (vars.tokenmgtTargetSystem default "") ++ "
+<br>
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/objectstore/tokenmgt.xml",
+	MessageUniqueId: "72de3353-01f7-41a3-be85-410bec2ac4cf"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="call tokenmgtSendEmail" doc:id="c703bd50-2ef1-4f51-b7bb-df4112c1bd43" name="tokenmgtSendEmail" />
+				<raise-error doc:name="Raise error" doc:id="ca5648eb-86ca-4249-9a06-dadeb3ebb5de" type="ANY" description="Token is empty - check the logs" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="get token success" doc:id="56f3bc5a-7fe1-42da-ab6a-915cf3e5beaf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Got token successfully for vars.tokenmgtTargetSystem=&quot; ++ (vars.tokenmgtTargetSystem default &quot;&quot;) &#10;}]" />
+				<choice doc:name="calculcate expires_in" doc:id="b862a71c-b137-47e3-9266-9bca00ef31ac" >
+					<when expression='#[vars.tokenmgtTargetSystem startsWith("wd")]' >
+						<ee:transform doc:name="check expires_in" doc:id="5f060d63-8fa3-4a81-a55c-4a3ccabffe3d" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20240219 - jerome carton - in case expires_in is not specified, we decode the token and extract iat and exp,
+		iat is the timestamp for issue date.
+		exp is the timestamp for expiry date.
+		Both are seconds since Jan 01 1970.
+		https://www.unixtimestamp.com/
+ */
+import fromBase64 from dw::core::Binaries
+import * from dw::core::Strings
+output application/json
+var token = payload.access_token default ".eyAgImV4cCI6IDAsCiAgImlhdCI6IDAKfQ=="
+var splitPayload = (token splitBy ".")
+var xyz = read(fromBase64(splitPayload[1] default "eyAgImV4cCI6IDAsCiAgImlhdCI6IDAKfQ=="),"application/json")
+var iat = xyz.iat default 0
+var exp = xyz.exp default 0
+var duration = exp - iat
+---
+if (payload.expires_in?)
+    payload
+else
+    payload ++  {"expires_in": duration}
+]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<when expression="#[(vars.globalconfigvariable.tokenManagement.onehrClearcheckExpireForceInSeconds default &quot;&quot;) != &quot;&quot; and (vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.clearcheck') or vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.onehr'))]" >
+						<ee:transform doc:name="force expires_in to 1s" doc:id="5d2bf6fb-4dce-4835-87d2-5af4fb16169f" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20240219 - jerome carton - because of a bug with onegr/clearcheck, we will define the expiration time at 1s
+ */
+output application/json
+---
+payload update
+{
+    case .expires_in ->  vars.globalconfigvariable.tokenManagement.onehrClearcheckExpireForceInSeconds as Number
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="no calculate" doc:id="d90c1c84-3622-444f-8426-1ccd7105851e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No needs to calculate expires_in&quot; &#10;}]" />
+					</otherwise>
+				</choice>
+			</otherwise>
+		</choice>
+		<flow-ref doc:name="add object in store" doc:id="51239e7f-7b62-4970-83fd-dd2d8e68b8d4" name="objectstore-addItem" />
+	</sub-flow>
+	<sub-flow name="objectstore-addItem" doc:id="489bacd7-18f1-4e12-99e0-f043702cb854" >
+		<logger level="INFO" doc:name="start add object in OS" doc:id="a64e7db3-6554-4d57-85d5-e173aa26accc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] adding object into store&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="5463cfcd-be99-425d-b060-83db39804b3a" >
+			<when expression='#[vars.eventQueryParams.objecttype != "${objecstoretypes.token}"]'>
+				<ee:transform doc:name="set Key" doc:id="97f97880-9f0b-42e2-934a-9fb130c6f3b2">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json indent=false
+---
+(if(isEmpty(payload.uid))
+{
+	uid: payload.typeobject ++ ";" ++ payload.uniquekey
+} else {})
+++ payload]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="key"><![CDATA[%dw 2.0
+output application/java
+---
+payload.typeobject ++ ";" ++ payload.uniquekey]]></ee:set-variable>
+				<ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams ++ {
+	objecttype: payload.typeobject
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			</when>
+		</choice>
+		<choice doc:name="add item in token/lastrun/others" doc:id="6951ce9e-1e35-4308-aee1-aaf93bdfb23e" >
+			<when expression='#[vars.eventQueryParams.objecttype == "${objecstoretypes.token}"]'>
+				<ee:transform doc:name="Set payload" doc:id="0a7ab7f2-88db-41bb-92f9-926fa1185c45">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Periods
+var varnow = now()
+var buffer = 120
+var duration=(payload.expires_in default 0)
+var bufferc = if (buffer<duration) buffer else 0
+var calculatedexpirationdate = varnow as DateTime {format: "yyyy-MM-dd'T'HH:mm:ssxxx"} 
+    + seconds((duration as Number)) - seconds(bufferc)
+---
+[{
+	"uid": vars.key,
+	"dateadded": vars.update.debugInfoAtCreationTime.creationTime default now(),	
+    "typeobject": "token",
+    "uniquekey": vars.tokenmgtTargetSystem,
+    "objectproperties":
+    {
+        "scope": "default",
+        "token_type": payload.token_type,
+        "expires_in": payload.expires_in,
+        "refresh_token": payload.refresh_token,
+        "access_token": payload.access_token,
+        "created_on": now()
+    },
+    "calculatedexpirationdate": calculatedexpirationdate, 
+    ("debugInfoAtCreationTime": vars.update.debugInfoAtCreationTime) if (vars.update.isUpdate default false),
+    ( 
+      "debugInfoAtUpdateTime":
+		{
+		"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+		"X-CORRELATION-ID" : correlationId,
+		"client_id" : p("secure::papi.bmsCore.config.clientId"),
+		"UpdateTime": now()
+		}	
+    )if (vars.update.isUpdate default false),
+	("debugInfoAtCreationTime":
+		{
+		"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+		"X-CORRELATION-ID" : correlationId,
+		"client_id" : p("secure::papi.bmsCore.config.clientId"),
+		"creationTime": now()
+		}) if (isEmpty(vars.update.isUpdate) or !vars.update.isUpdate)
+    
+}]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<os:store doc:name="Add job into Store token" doc:id="a8569d7f-6c37-4592-967f-f16dfec9ff45" key="#[vars.key]" objectStore="Object_store_token">
+			<os:value><![CDATA[#[output application/json indent=false
+---
+payload]]]></os:value>
+		</os:store>
+			</when>
+			<when expression='#[vars.eventQueryParams.objecttype == "${objecstoretypes.lastrun}"]'>
+				<os:retrieve doc:name="get Item from OS" doc:id="eefa08a0-0fe5-423d-93e4-325a261a4fe3" key="#[vars.key]" objectStore="Object_store_lastrun" target="item">
+					<os:default-value ><![CDATA[#[[]]]]></os:default-value>
+				</os:retrieve>
+				<ee:transform doc:name="Set payload" doc:id="1fc2cf01-d431-4735-ab90-bb8d74d95a98">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json indent=false
+var event = if (isEmpty(vars.item)) 
+	{
+		dateadded: now()	
+	} ++ payload
+		else 
+	{
+		dateadded: vars.item[0].dateadded
+	} ++ payload
+---
+[
+	event ++ {
+    ("debugInfoAtCreationTime": vars.item[0].debugInfoAtCreationTime) if (!isEmpty(vars.item)),
+    ( 
+      "debugInfoAtUpdateTime":
+		{
+		"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+		"X-CORRELATION-ID" : correlationId,
+		"client_id" : p("secure::papi.bmsCore.config.clientId"),
+		"UpdateTime": now()
+		}	
+    )if (!isEmpty(vars.item)),
+	("debugInfoAtCreationTime":
+		{
+		"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+		"X-CORRELATION-ID" : correlationId,
+		"client_id" : p("secure::papi.bmsCore.config.clientId"),
+		"creationTime": now()
+		}) if (isEmpty(vars.item))
+	}
+]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<os:store doc:name="Add job into Store lastrun" doc:id="bfe540fd-7681-4cca-8f8f-13acc3984534" key="#[vars.key]" objectStore="Object_store_lastrun">
+					<os:value><![CDATA[#[output application/json indent=false
+---
+payload]]]></os:value>
+				</os:store>
+			</when>
+			<otherwise >
+				<os:retrieve doc:name="get Item from OS" doc:id="43f5032c-d67c-4f0b-b2cf-7dadbe2f9e3f" key="#[vars.key]" objectStore="Object_store_others" target="item">
+					<os:default-value ><![CDATA[#[[]]]]></os:default-value>
+				</os:retrieve>
+				<ee:transform doc:name="Set payload" doc:id="5ea3f53a-1220-4764-ae9c-e4ba2617c42e">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json indent=false
+var event = if (isEmpty(vars.item)) 
+	{
+		dateadded: now()	
+	} ++ payload
+		else 
+	{
+		dateadded: vars.item[0].dateadded
+	} ++ payload
+---
+[
+	event ++ {
+    ("debugInfoAtCreationTime": vars.item[0].debugInfoAtCreationTime) if (!isEmpty(vars.item)),
+    ( 
+      "debugInfoAtUpdateTime":
+		{
+		"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+		"X-CORRELATION-ID" : correlationId,
+		"client_id" : p("secure::papi.bmsCore.config.clientId"),
+		"UpdateTime": now()
+		}	
+    )if (!isEmpty(vars.item)),
+	("debugInfoAtCreationTime":
+		{
+		"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+		"X-CORRELATION-ID" : correlationId,
+		"client_id" : p("secure::papi.bmsCore.config.clientId"),
+		"creationTime": now()
+		}) if (isEmpty(vars.item))
+	}
+]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<os:store doc:name="Add job into Store others" doc:id="5ac6a923-939b-4d54-8a2d-12dd391834d3" key="#[vars.key]" objectStore="Object_store_others">
+					<os:value><![CDATA[#[output application/json indent=false
+---
+payload]]]></os:value>
+				</os:store>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="add status" doc:id="dd15577e-a6d3-4a93-8971-a169c0f74bc8" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+(payload[0] default {}) ++ 
+{ "status": if ((vars.update.isUpdate default false) or (!isEmpty(vars.item)))  
+	"Object replaced in the store" else 
+	"Object added into the store" }]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end add object in OS" doc:id="5130ef82-36ad-4ca3-a55a-3b0273e5306c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] end adding object into store&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="objectstore-deleteItem" doc:id="4111c08e-d2dd-4324-8f40-3ccb7ea2dfe9" >
+		<logger level="INFO" doc:name="start delete items" doc:id="9574c5ba-7527-47db-b3bd-44b5569399a4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Start flow objectstore_deleteitemfromqueue, Delete items from store where typeobject=&quot; ++ (vars.eventQueryParams.propertyvalue default &quot;&quot;) &#10;}]" />
+		<choice doc:name="clear tokens/lastrun/all/unique key from others/keys for tokens + lastrun + others" doc:id="bac9f383-5073-4959-a4e3-578fdf8a6b3a" >
+			<when expression='#[vars.eventQueryParams.propertyvalue == "${objecstoretypes.token}"]'>
+				<os:clear doc:name="Clear token" doc:id="786c1166-c37c-43a9-9443-5d55156191c9" objectStore="Object_store_token"/>
+			</when>
+			<when expression='#[vars.eventQueryParams.propertyvalue == "${objecstoretypes.lastrun}"]'>
+				<os:clear doc:name="Clear lastrun" doc:id="f5446c5e-3034-4967-aa02-b23a00739326" objectStore="Object_store_lastrun"/>
+			</when>
+			<when expression='#[vars.eventQueryParams.propertyvalue == "allofthemwithconfirmation"]'>
+				<os:clear doc:name="Clear lastrun" doc:id="21e9dc98-ff84-4263-95cf-b8ec50347e76" objectStore="Object_store_lastrun"/>
+				<os:clear doc:name="Clear token" doc:id="0a5ac0cb-58ca-4329-8069-d85056c4a3fd" objectStore="Object_store_token"/>
+				<os:clear doc:name="Clear others" doc:id="98fce654-5f56-4b2b-bb20-013ef0537aa4" objectStore="Object_store_others"/>
+			</when>
+			<when expression="#[[ p('objecstoretypes.azurefactoryfiles'), p('objecstoretypes.assessmentKey'), p('objecstoretypes.backgroundCheck'), p('objecstoretypes.orchestration') , p('objecstoretypes.salesforceFailedRequests'), p('objecstoretypes.batchId')] contains vars.eventQueryParams.propertyvalue]">
+				<os:retrieve-all-keys doc:name="Retrieve all keys for Others" doc:id="c7f88036-0f04-4415-bd5c-0bb2c2483bbd" objectStore="Object_store_others" />
+				<ee:transform doc:name="filter on propertyValue" doc:id="f82e8cdc-a4ca-4b50-828d-40ee6222a858">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+(payload groupBy ($ startsWith(vars.eventQueryParams.propertyvalue)))[true]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<foreach doc:name="For Each" doc:id="d057117d-415f-4714-a0e2-3fe9fa796863" collection="#[payload]">
+					<os:remove doc:name="Remove" doc:id="bd6507eb-3963-434b-8a1b-7086ce2db7cf" key="#[payload]" objectStore="Object_store_others" />
+				</foreach>
+			</when>
+			<otherwise>
+				<choice doc:name="Choice" doc:id="9d42812d-754d-4272-92cf-a897e251ff46">
+					<when expression='#[vars.eventQueryParams.propertyvalue startsWith("${objecstoretypes.token}")]'>
+						<os:remove doc:name="Remove token" doc:id="5cd99713-2c6f-49a8-a49a-4f6881bb8457" key="#[vars.eventQueryParams.propertyvalue]" objectStore="Object_store_token" />
+					</when>
+					<when expression='#[vars.eventQueryParams.propertyvalue startsWith("${objecstoretypes.lastrun}")]'>
+						<os:remove doc:name="Remove lastrun" doc:id="b49f5da1-f5e7-4e54-8c6b-b2e50a069d57" key="#[vars.eventQueryParams.propertyvalue]" objectStore="Object_store_lastrun" />
+					</when>
+					<otherwise>
+						<os:remove doc:name="Remove others" doc:id="e507deef-488a-43c6-a051-1d36737966b7" key="#[vars.eventQueryParams.propertyvalue]" objectStore="Object_store_others" />
+					</otherwise>
+				</choice>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="response" doc:id="0f3ce4ff-9882-4141-8b7a-c8dc07f851e7" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[output application/json
+---
+{
+ message: "deletion success of all types " ++ vars.eventQueryParams.propertyvalue default ""
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Deletion completed" doc:id="728feff5-603b-4aed-af00-91d46fa44886" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Deletion completed. Results in payload&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="remove-vars" doc:id="8551ff86-c9e9-4775-bb3e-11e2cbddee4c" >
+		<foreach doc:name="For Each" doc:id="d61dfb0f-3734-43a8-a7c8-69c3585a50e2" collection="#[vars]" >
+			<choice doc:name="Choice" doc:id="81470bc9-0fb7-4e80-a4e4-b9e47b64272f" >
+				<when expression='#[!contains(["HTTPSTATUS"], upper((payload pluck $$)[0]))]' >
+					<remove-variable doc:name="remove variable" doc:id="24816871-e9f3-4918-8705-271333785b50" variableName="#[(payload pluck $$)[0]]" />
+				</when>
+			</choice>
+		</foreach>
+	</sub-flow>
+</mule>

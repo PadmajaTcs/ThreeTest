@@ -1,0 +1,505 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="traveltieback-flow1" doc:id="89604bbc-5973-4280-9f0e-8ac496b53d48" >
+		<ee:transform doc:name="Retrieve os query params" doc:id="b53e1fa4-8c7d-4357-b750-f15f82c71bc1">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"action": p('objecstoretypes.traveltieback.flow1.getTime.action'),
+	"objecttype": p('objecstoretypes.traveltieback.flow1.getTime.lastrun')
+}]]></ee:set-variable>
+				<ee:set-variable variableName="lastUpdateParam" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.lastupdate default null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Retrieve last run date" doc:id="285ff2e4-dc6a-4302-98df-22ec1ea85da2" name="retrieve-last-rundateTime-from-os" />
+		<ee:transform doc:name="Object Store Response" doc:id="d21b4c10-ba9a-4240-9fcd-277b6fe9bff9" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/traveltieback/osLastRunResponse.dwl" variableName="valueRun" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Get Azure Travel Tieback" doc:id="587129ac-1c5a-473c-b0b1-f8d7843d0d80" name="get-azure-travel-tieback-flow1"/>
+		<ee:transform doc:name="Initial variable" doc:id="985c1e91-709d-4dce-89a6-cf7df887934e" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="sapResponse" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="507af85f-8797-48af-97f9-e36d2a784f80" >
+			<try doc:name="Try" doc:id="2e0ca710-ade0-4090-a29a-d0bab08c1e7a" >
+				<choice doc:name="Choice" doc:id="f512341d-5b0b-45f4-92b9-fb7269dcb1cf">
+				<when expression="#[!isEmpty(payload.budgetItemTaskCode) and !isEmpty(payload.budgetItemProjectId)]">
+					<http:request method="GET" doc:name="request sapi sap for task" doc:id="df4743a6-9f4c-4ded-a781-d1bd57e097b0" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.resources.itemchildren.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="concurTask">
+				<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret")
+}]]]></http:headers>
+				<http:uri-params><![CDATA[#[output application/java
+---
+{
+	itemId : payload.budgetItemProjectId
+}]]]></http:uri-params>
+				<http:query-params><![CDATA[#[output application/java
+---
+{
+	listId : p("traveltieback.lists.listId"),
+	shortCode : payload.budgetItemTaskCode
+}]]]></http:query-params>
+			</http:request>
+				</when>
+				<otherwise>
+					<logger level="INFO" doc:name="No records retrieved" doc:id="896edce2-97b4-4ed2-9878-dac63d9aa549" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records retrieved for sap concur task.&quot;&#10;}]" />
+				</otherwise>
+			</choice>
+				<choice doc:name="Choice" doc:id="9e36d9e6-83da-45d0-b3b7-75132aafd8c9">
+				<when expression="#[!isEmpty(payload.budgetItemGrantCode) and !isEmpty(vars.concurTask.content[0].id)]">
+					<http:request method="GET" doc:name="request sapi sap for grant" doc:id="21ddaf04-7ac1-41c8-bd00-000f0cad3bb3" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.resources.itemchildren.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="concurGrant">
+				<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret")
+}]]]></http:headers>
+				<http:uri-params><![CDATA[#[output application/java
+---
+{
+	itemId : vars.concurTask.content[0].id
+}]]]></http:uri-params>
+				<http:query-params><![CDATA[#[output application/java
+---
+{
+	listId : p("traveltieback.lists.listId"),
+	shortCode : payload.budgetItemGrantCode
+}]]]></http:query-params>
+			</http:request>
+				</when>
+				<otherwise>
+					<logger level="INFO" doc:name="No records retrieved" doc:id="d84cf8be-6006-4c64-b283-163d92a23ffe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records retrieved for sap concur grant.&quot;&#10;}]" />
+				</otherwise>
+			</choice>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="68b5edd0-5396-40ba-9894-0e916cec955b" >
+						<ee:transform doc:name="Aggregate Sap Response" doc:id="f8bca51f-2596-4007-8128-cd0a8677a8b0" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable variableName="sapResponse" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.sapResponse << {
+	eventId: payload.eventId,
+	budgetItemId: payload.budgetItemId,
+	budgetItemTravelRequestNumber: payload.budgetItemTravelRequestNumber,
+	error: "Unable to find the CPTG in Concur"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+			<choice doc:name="Choice" doc:id="25d6d091-fc33-4192-a725-c6dbbbb46200" >
+				<when expression="#[!isEmpty(vars.concurTask.content[0].id) and !isEmpty(vars.concurGrant.content[0].id)]">
+					<ee:transform doc:name="Concur TR Mapping" doc:id="37243d5a-769e-470e-af28-61ccfe635bb9">
+				<ee:message>
+					<ee:set-payload resource="dwl/mapping/traveltieback/sapCreateTrMapping.dwl" />
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="userId"><![CDATA[%dw 2.0
+output application/java
+---
+payload.userId]]></ee:set-variable>
+					<ee:set-variable variableName="initialPayload"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+					<try doc:name="Try" doc:id="03906bef-e2d2-4d24-a3ae-4591285f20bf">
+				<http:request method="POST" doc:name="request sapi sap for post travel request by user id" doc:id="a436c39b-523b-4ab3-9346-050331b79be1" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.travelrequestsbyuser.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+					<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret")
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+{
+	userId : vars.userId
+}]]]></http:query-params>
+				</http:request>
+				<ee:transform doc:name="Aggregate Sap Response" doc:id="45aeef9c-8782-42e1-8640-626eca8ae58d">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="sapResponse"><![CDATA[%dw 2.0
+output application/json
+---
+vars.sapResponse << {
+	eventId: vars.initialPayload.eventId,
+	budgetItemId: vars.initialPayload.budgetItemId,
+	budgetItemTravelRequestNumber: vars.initialPayload.budgetItemTravelRequestNumber,
+	requestId: payload.requestId
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Concur Expenses Mapping" doc:id="5e80b5af-3015-48b1-9497-cc9114ca3bbd">
+				<ee:message>
+						<ee:set-payload resource="dwl/mapping/traveltieback/sapCreateExpensesMapping.dwl" />
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="requestUuid"><![CDATA[%dw 2.0
+output application/java
+---
+payload.id]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+				<try doc:name="Try" doc:id="1459879c-fb74-4628-ae40-59ab0b0350d8">
+				<http:request method="POST" doc:name="request sapi sap for post travel expenses" doc:id="ca5debbf-fc43-486a-b880-8fdeb21be81f" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.travelExpenses.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+						<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret")
+}]]]></http:headers>
+						<http:uri-params><![CDATA[#[output application/java
+---
+{
+	id : vars.requestUuid
+}]]]></http:uri-params>
+					</http:request>
+					<error-handler>
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="16e4a1e7-e1cd-4014-adde-baa747c45474">
+						<logger level="INFO" doc:name="Expenses error" doc:id="e2778f1d-c914-410a-b0c0-eeb5f59aa254" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Error from sap concur expenses.&quot;&#10;}]" />
+					</on-error-continue>
+				</error-handler>
+			</try>
+				<error-handler>
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="09683adb-946d-4588-98d8-affe76f64980">
+						<ee:transform doc:name="Aggregate Sap Response" doc:id="b08a189e-3806-4a81-8411-dba556b2d60f">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="sapResponse"><![CDATA[%dw 2.0
+output application/json
+---
+vars.sapResponse << {
+	eventId: vars.initialPayload.eventId,
+	budgetItemId: vars.initialPayload.budgetItemId,
+	budgetItemTravelRequestNumber: vars.initialPayload.budgetItemTravelRequestNumber,
+	error: if(error.errorMessage.payload.previousErrors.errors[0].errorCode == "listValidationError") error.errorMessage.payload.previousErrors.errors[0].errorMessage else if(error.errorMessage.payload.detail contains "403") "Unable to find UserLogin in Concur" else "There was error with creation with TR in Concur"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+				</when>
+				<otherwise >
+					<ee:transform doc:name="Aggregate Sap Response" doc:id="d586a730-4dce-4b0e-8d8d-1a822a8c0db6" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="sapResponse" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.sapResponse << {
+	eventId: payload.eventId,
+	budgetItemId: payload.budgetItemId,
+	budgetItemTravelRequestNumber: payload.budgetItemTravelRequestNumber,
+	error: "INVALID CPTG in Concur"
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</otherwise>
+			</choice>
+		</foreach>
+		<choice doc:name="Choice" doc:id="5e0644b3-d45d-4516-b6c6-ee16a7203a93" >
+			<when expression="#[!isEmpty(payload)]">
+				<choice doc:name="Choice" doc:id="78067d53-e693-4ffa-b115-4af21ceb34fc">
+					<when expression="#[!isEmpty(vars.sapResponse filter !isEmpty($.error))]">
+						<ee:transform doc:name="emailAttachment" doc:id="908e34bd-46d5-4064-91f0-62e75e2d509e">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="emailAttachment"><![CDATA[%dw 2.0
+/*
+* INT 498 - Mapping file for attachment report
+* 20250731 - Aurelia Cadar + Mapping the errors to csv output
+*/
+output application/csv
+---
+(vars.sapResponse filter !isEmpty($.error)) map ((item, index) -> {
+    "Event Id": item.eventId,
+    "Budget Item Id": item.budgetItemId,
+    "Travel Request Number": item.budgetItemTravelRequestNumber default "NA",
+    "Error": item.error
+})]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value='#["498-report.csv"]' doc:name="attachmentName" doc:id="26c2bedd-cff9-42a6-b44d-6eea548ac8f1" variableName="attachmentName" />
+						<flow-ref doc:name="Send Error Email Report" doc:id="9311c710-c3a9-4720-a12f-80253e705449" name="traveltieback-send-error-email"/>
+					</when>
+				</choice>
+				<flow-ref doc:name="Get Cvent Token" doc:id="5e670f7d-ce23-4f67-ab7a-dac2c1c95e20" name="get-cvent-token" target="cventToken" />
+				<set-variable value="#[&quot;category eq 'Budget Item'&quot;]" doc:name="Budget Item filter" doc:id="69ef2474-b9bc-4e2f-b68b-46c3a72ed535" variableName="filter" />
+				<flow-ref doc:name="Get Budget Item Cvent" doc:id="065917a6-acde-4313-85ec-b22aae01d91c" name="get-custom-field-cvent" />
+				<ee:transform doc:name="Cvent Bulk Mapping" doc:id="f8a05283-9eb5-464f-ade9-ae7ed7df24a6">
+			<ee:message>
+						<ee:set-payload resource="dwl/mapping/traveltieback/cventFlow1BulkMapping.dwl" />
+			</ee:message>
+		</ee:transform>
+				<flow-ref doc:name="Cvent Bulk Update" doc:id="52f25a80-3ae9-49c5-a828-45aa08b2e90c" name="request-sapi-extsys-cvent-bulk-insert" />
+				<ee:transform doc:name="Storing data payload" doc:id="caf22af0-8ede-4137-b785-a47bdada19e5">
+			<ee:message>
+						<ee:set-payload resource="dwl/mapping/traveltieback/osFlow1StoreInput.dwl" />
+			</ee:message>
+		</ee:transform>
+				<flow-ref doc:name="Store Cvent Bulk Id in os" doc:id="8fc6407a-7c7e-4f4a-a5c2-14693e6f864b" name="store-last-rundateTime-to-os" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="No records retrieved" doc:id="0d7209d1-9d3d-453a-b978-081cfa4bf5d1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records retrieved from Azure.&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End of flow1" doc:id="384a046b-0fc6-494a-8df3-80881dfee127" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End of travel tieback flow1&quot;&#10;}]" />
+	</sub-flow>
+	<sub-flow name="get-azure-travel-tieback-flow1" doc:id="dd81e087-d6f9-4912-98ab-88c1aed3b857" >
+		<ee:transform doc:name="Set sql params" doc:id="e52bddf2-1870-45fb-b0e2-a702a7339d30" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="params" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: p("traveltieback.azure.integrationId"),
+    flow: 1,
+    budgetItemTravelRequestStatus: p("traveltieback.azure.trStatusFlow1"),
+    budgetItemLastModifiedDate: vars.valueRun
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Start sql call" doc:id="c2182189-8b4a-468e-b641-93914e449910" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start get travel tieback flow1 from azure db&quot;&#10;}]" />
+		<flow-ref doc:name="Get Sql" doc:id="fd3d7d67-af8c-464f-babb-385619794b10" name="get-sql-call" />
+		<logger level="INFO" doc:name="End sql call" doc:id="37828ba0-1d69-4ba3-b630-020e4087ab17" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End get travel tieback flow1 from azure db. Size of payload: &quot; ++ sizeOf(payload)&#10;}]" />
+	</sub-flow>
+	<sub-flow name="traveltieback-flow2" doc:id="eeae78c9-29cd-4170-b3f4-06389eb3cfc2" >
+		<ee:transform doc:name="Retrieve os query params" doc:id="a656a066-3780-470d-81b2-66499563e3b0">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"action": p('objecstoretypes.traveltieback.flow2.getTime.action'),
+	"objecttype": p('objecstoretypes.traveltieback.flow2.getTime.lastrun')
+}]]></ee:set-variable>
+				<ee:set-variable variableName="lastUpdateParam" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.lastupdate default null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Retrieve last run date" doc:id="2d0c0dcb-90ed-4754-8793-02da47cd1e2c" name="retrieve-last-rundateTime-from-os" />
+		<ee:transform doc:name="Object Store Response" doc:id="03aba136-a5c1-4ff7-9aec-f400efb09917">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/mapping/traveltieback/osLastRunResponse.dwl" variableName="valueRun" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Get Azure Travel Tieback" doc:id="477563c8-b4e6-404c-8711-b58d977381b2" name="get-azure-travel-tieback-flow2"/>
+		<flow-ref doc:name="Get Cvent Token" doc:id="ce74b968-bdee-4d5b-93f4-6f68d2e1d00a" name="get-cvent-token" target="cventToken" />
+		<set-variable value="#[&quot;category eq 'Budget Item'&quot;]" doc:name="Budget Item filter" doc:id="176f0e14-d814-4a21-8b15-3d7e90199e4a" variableName="filter" />
+		<flow-ref doc:name="Get Budget Item Cvent" doc:id="4daabdd3-046a-4636-9330-a18ef78e7c29" name="get-custom-field-cvent" target="budgetItem"/>
+		<ee:transform doc:name="Cvent Bulk Mapping" doc:id="4abc8bf4-f3ec-47ad-a923-e001cff38630" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/traveltieback/cventFlow2BulkMapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Cvent Bulk Insert" doc:id="cacea59e-79fb-4660-96b1-38cc940cc35e" name="request-sapi-extsys-cvent-bulk-insert" />
+		<ee:transform doc:name="Storing data payload" doc:id="98f68dd3-f560-4b33-936f-e92afa0c1890" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/traveltieback/osFlow2StoreInput.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Store Cvent Bulk Id in os" doc:id="8086bd8c-c629-488d-a7fa-d3383a3ebaaa" name="store-last-rundateTime-to-os" />
+		<logger level="INFO" doc:name="End of flow2" doc:id="837b2403-43dd-4063-9386-7d13ab33587f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End of travel tieback flow2&quot;&#10;}]" />
+	</sub-flow>
+	<sub-flow name="get-azure-travel-tieback-flow2" doc:id="a5c670e3-8dae-4018-9586-b01390756d54" >
+		<ee:transform doc:name="Set sql params" doc:id="942019c6-476d-45f5-8017-50e2e7da3d07" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="params" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: p("traveltieback.azure.integrationId"),
+    flow: 2,
+    budgetItemTravelRequestStatus: p("traveltieback.azure.trStatusFlow2"),
+    budgetItemLastModifiedDate: vars.valueRun
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Start sql call" doc:id="c6e14740-19f7-47eb-aaed-75f936f9a15c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start get travel tieback flow2 from azure db&quot;&#10;}]" />
+		<flow-ref doc:name="Get Sql" doc:id="a2a89f3a-ab82-4276-9de4-97dbf307987a" name="get-sql-call" />
+		<logger level="INFO" doc:name="End sql call" doc:id="1727f5ce-9a37-4c5c-8619-6edd591d36d1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End get travel tieback flow2 from azure db. Size of payload: &quot; ++ sizeOf(payload)&#10;}]" />
+	</sub-flow>
+	<sub-flow name="traveltieback-cvent-job-status" doc:id="6e90e5a0-4e3b-485e-9929-35cd01f04e1e" >
+		<ee:transform doc:name="Retrieve os query params" doc:id="20c7cd9e-1729-42e4-a529-8f535982da7c" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"objecttype": p('objecstoretypes.traveltieback.flow1.getTime.type')
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Retrieve cvent job ids from os" doc:id="ab9c83cf-c0f5-4e6a-994b-2bec569d41ed" name="retrieve-last-rundateTime-from-os"/>
+		<foreach doc:name="For Each" doc:id="70300b50-8ee9-463c-9db8-a57873f66dae" >
+			<ee:transform doc:name="Input variables" doc:id="623175b3-73a4-4cd3-b028-f95acf803f7a" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="osEntry" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+					<ee:set-variable variableName="jobId" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.objectproperties.cventjobid]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<flow-ref doc:name="Get Cvent Bulk Status" doc:id="c5ce60d3-ee60-45f7-9e71-6ea2ebf1a5aa" name="request-sapi-extsys-cvent-bulk-status"/>
+			<choice doc:name="Choice" doc:id="19255337-b44c-4bbc-8e6e-7ee053cdcbe5" >
+				<when expression='#[payload.status == "COMPLETED"]'>
+					<ee:transform doc:name="Email variable" doc:id="5669751b-cbea-4061-85a0-ff3079350b3a">
+								<ee:message>
+								</ee:message>
+								<ee:variables>
+							<ee:set-variable variableName="cventJobDetails" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	id: payload.id,
+	totalRecords: payload.totalRecords,
+	successful: payload.successful,
+	failed: payload.failed
+}]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+					<flow-ref doc:name="Send Notification Email" doc:id="b7d80db7-1092-47ed-a8fa-ab5173cb6e86" name="traveltieback-send-informative-email" />
+					<ee:transform doc:name="Retrieve os query params" doc:id="aa8f63ab-bd4a-479e-8a8e-77b9049be698" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"action": "delete",
+	"propertyvalue": vars.osEntry.uid
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="Remove id entry from os" doc:id="2d74985a-aff5-42e3-94fe-2e86c266fc1c" name="retrieve-last-rundateTime-from-os" />
+					<ee:transform doc:name="Storing data payload" doc:id="d7040175-d7e5-450a-b988-3e1f7f9245dd" >
+						<ee:message >
+							<ee:set-payload resource="dwl/mapping/traveltieback/osStatusStoreInput.dwl" />
+						</ee:message>
+					</ee:transform>
+					<flow-ref doc:name="Store Last Update Date" doc:id="ed117223-9875-44d9-94b5-16b1bb5b767d" name="store-last-rundateTime-to-os" />
+				</when>
+			</choice>
+		</foreach>
+		<logger level="INFO" doc:name="End of status flow" doc:id="4a56059e-2b10-4ecf-acca-e92c41a105e9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End of travel tieback cvent job status&quot;&#10;}]" />
+	</sub-flow>
+	<sub-flow name="traveltieback-send-error-email" doc:id="196e382f-b912-422f-8e2c-8cb66425f5a6" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [498] [Travel Tieback CVENT and Concur] [Error]&quot;]" doc:name="emailSubject" doc:id="f9d14b0a-ff0c-4410-9d61-e474ad419134" variableName="emailSubject" />
+		<set-variable value="${email.traveltieback.fromAddress}" doc:name="emailFromAddress" doc:id="b1926184-b0b6-4053-8435-4ad433a6a2a2" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.SAP.travelTiebackToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="f1170013-6b3f-4c8d-b52a-70ec0a6de004" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="97bd8f10-8832-46b8-8e2a-5dbfdfa19e0c" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/traveltieback/errorEmailContent.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="5e49a684-a5e8-4c7f-b8d7-eeb105578eb4" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="60ac6cc0-665f-4512-91b9-5a5987d056d2" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="traveltieback-send-informative-email" doc:id="73dd9e6a-c6fb-4ea6-89a2-66492222f961" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [498] [Travel Tieback CVENT and Concur] [Informative]&quot;]" doc:name="emailSubject" doc:id="cbfc4009-cb25-4f7e-89ea-c65af68f4a82" variableName="emailSubject" />
+		<set-variable value="${email.traveltieback.fromAddress}" doc:name="emailFromAddress" doc:id="be1cb0f3-8a1a-4b8e-9243-0210210f829c" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.SAP.travelTiebackToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="fc75c7fa-9abe-4101-a557-2d8587fb4864" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="a06dc759-a6ef-42ee-8e9b-e80afd4f87d5" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID:  "498",
+	IntegrationAction: "n/a",
+	Messageinfo: "Cvent Bulk Job Completed",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Cvent Bulk Job ID: " ++ (vars.cventJobDetails.id default "") ++ "<br>
+Total Records: " ++ (vars.cventJobDetails.totalRecords default "") ++ "<br>
+Successful: " ++ (vars.cventJobDetails.successful default "") ++ "<br>
+Failed: " ++ (vars.cventJobDetails.failed default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/traveltieback/traveltieback.xml",
+	MessageUniqueId: "b7f15f9b-c298-450e-8213-53923737b888"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="00e014f1-aead-4743-8e18-7772a56e7f4a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="b5dd3ddd-13cf-45a7-807f-219730bbe311" name="sendEmail" />
+	</sub-flow>
+</mule>

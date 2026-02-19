@@ -1,0 +1,559 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.15">
+        <cc:send-error id="global-error-handler" rethrow-error="false" routes-to="Note-Error"/>
+        <cc:local-out id="Note-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:workday-in id="StartHere" routes-to="Parameters">
+            <cc:integration-system name="INT264 BEN Workday Update Entry to Fund Date Boomerang Studio">
+        <cloud:param name="Debug Mode">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Call APIs">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Employee Contract Business Process">
+          <cloud:type>
+            <cloud:class-report-field description="Business Process Transaction for Trending" type="WID" singular="true">28098eabbff3100005709b5660d80014</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT264-Attribute">
+          <cloud:attribute name="Percentage">
+            <cloud:type>
+              <cloud:simple-type>number</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Benefit Plan">
+            <cloud:type>
+              <cloud:class-report-field description="Retirement Savings Plan" type="WID" singular="true">148e2d4ed0ea4d81afb003055d16ccfb</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Benefit Event Type">
+            <cloud:type>
+              <cloud:class-report-field description="Benefit Event Type" type="WID" singular="false">3d182bd3866a1000135194b6abf7001d</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT264-RaaS">
+          <cloud:report-alias description="RaaS for worker data for the integration." name="INT264-Raas1"/>
+          <cloud:report-alias name="INT264-Raas2"/>
+        </cloud:report-service>
+        <cloud:custom-object-service name="INT264-CustomObject">
+          <cloud:custom-object-alias description="1.0b Pension UID" name="INT264-Participation">
+            <cloud:custom-object-reference description="1.0a Participation" type="WID">328c557978d51001a55d802e268e0000</cloud:custom-object-reference>
+          </cloud:custom-object-alias>
+          <cloud:custom-object-alias description="1.0c Entry To Fund Date Integration" name="INT264-ETFD">
+            <cloud:custom-object-reference description="1.0c Entry To Fund Date Integration" type="WID">71ae72ac86e91001ebe4b8d163aa0000</cloud:custom-object-reference>
+          </cloud:custom-object-alias>
+        </cloud:custom-object-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:async-mediation id="Parameters" routes-to="CallRaaS">
+            <cc:steps>
+                <cc:eval id="InitialParam">
+                    <cc:expression>props['p.Percentage'] = intsys.getAttribute('Percentage')</cc:expression>
+                    <cc:expression>props['p.BenefitPlan'] = intsys.getAttributeReferenceData('Benefit Plan', 'Benefit_Plan_ID')</cc:expression>
+                    <cc:expression>props['p.Employee.Contract.Business.Process'] = lp.getReferenceData('Employee Contract Business Process', 'WID')</cc:expression>
+                    <cc:expression>props['p.reportPath'] = intsys.reportService.getExtrapath('INT264-Raas1') # '?Business_Process_Transaction!WID=' # props['p.Employee.Contract.Business.Process'] </cc:expression>
+                    <cc:expression>props['p.debug.mode'] = lp.getSimpleData('Debug Mode')</cc:expression>
+                    <cc:expression>props['p.callAPIs'] = lp.getSimpleData('Call APIs')</cc:expression>
+                    <cc:expression>props['p.BenefitEventType'] = intsys.getAttributeReferenceData('Benefit Event Type', 'Benefit_Event_Type_ID')</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Initialize Attributes ******************&#xD;
+props['p.Percentage']: @{props['p.Percentage']}&#xD;
+props['p.BenefitPlan']: @{props['p.BenefitPlan']}&#xD;
+props['p.Employee.Contract.Business.Process']: @{props['p.Employee.Contract.Business.Process']}&#xD;
+props['p.reportPath']: @{props['p.reportPath']}&#xD;props['p.debug.mode']: @{props['p.debug.mode']}&#xD;
+props['p.callAPIs']: @{props['p.callAPIs']}&#xD;
+**********************************************************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallRaaS" store-message="none" execute-when="props['p.debug.mode'] == false" routes-response-to="CallUpdateFirstContractDate" endpoint="vm://INT264-BEN-Workday-Update-Entry-to-Fund-Date-Boomerang-Studio/ProcessCallRaaS"/>
+        <cc:local-in id="ProcessCallRaaS" routes-to="MainRaas"/>
+        <cc:local-out id="CallXsltWWS" store-message="none" routes-response-to="CreateLogFile" endpoint="vm://INT264-BEN-Workday-Update-Entry-to-Fund-Date-Boomerang-Studio/ProcessXsltWWS"/>
+        <cc:local-in id="ProcessXsltWWS" routes-to="Route"/>
+        <cc:local-out id="IntegrationCompleted" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Integration run is completed. Please check the log file for more details.'"/><cc:set name="is.message.storage.enabled" value="false"/></cc:local-out>
+        <cc:async-mediation id="EnrollBEN" routes-to="BenefitEnrollment">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Enrolling Benefits ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Change_Benefits_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;v42.0&quot;>&#xD;
+            &lt;wd:Business_Process_Parameters>&#xD;
+                &lt;wd:Auto_Complete>true&lt;/wd:Auto_Complete>&#xD;
+                &lt;wd:Run_Now>true&lt;/wd:Run_Now>&#xD;
+                &lt;wd:Discard_On_Exit_Validation_Error>true&lt;/wd:Discard_On_Exit_Validation_Error>&#xD;
+                &lt;wd:Comment_Data>&#xD;
+                    &lt;wd:Comment>Enrolled in pension by integration INT264&lt;/wd:Comment>&#xD;
+                &lt;/wd:Comment_Data>&#xD;
+            &lt;/wd:Business_Process_Parameters>&#xD;
+            &lt;wd:Change_Benefits_Data>&#xD;
+                &lt;wd:Employee_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{props['p.worker.wid']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Employee_Reference>&#xD;
+                &lt;wd:Benefit_Event_Type_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;Benefit_Event_Type_ID&quot;>@{props['p.BenefitEventType']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Benefit_Event_Type_Reference>&#xD;
+                &lt;wd:Event_Date>@{props['p.ben.enroll.date']}&lt;/wd:Event_Date>&#xD;
+                &lt;wd:Benefit_Election_Data>&#xD;
+                    &lt;wd:Coverage_Begin_Date>@{props['p.ben.enroll.date']}&lt;/wd:Coverage_Begin_Date>&#xD;
+                    &lt;wd:Retirement_Savings_Election_Data>&#xD;
+                        &lt;wd:Retirement_Savings_Plan_Reference>&#xD;
+                            &lt;wd:ID wd:type=&quot;Benefit_Plan_ID&quot;>@{props['p.BenefitPlan']}&lt;/wd:ID>&#xD;
+                        &lt;/wd:Retirement_Savings_Plan_Reference>&#xD;
+                        &lt;wd:Election_Percentage>@{props['p.Percentage']}&lt;/wd:Election_Percentage>&#xD;
+                    &lt;/wd:Retirement_Savings_Election_Data>&#xD;
+                &lt;/wd:Benefit_Election_Data>&#xD;
+            &lt;/wd:Change_Benefits_Data>&#xD;
+        &lt;/wd:Change_Benefits_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope>&#xD;
+</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="AsyncMediation0"/>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="MainRaas" routes-response-to="rptProps" extra-path="@{props['p.reportPath']}"/>
+        <cc:route id="Route">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['p.main.logic.condition'] == 0 || props['p.main.logic.condition'] == 1 || props['p.main.logic.condition'] == 3 || props['p.main.logic.condition'] == 6" route="endIntegration"/>
+                <cc:choose-route expression="props['p.main.logic.condition'] == 4" route="updateAllenrollBen"/>
+                <cc:choose-route expression="props['p.main.logic.condition'] == 5" route="updateBISD"/>
+                <cc:choose-route expression="props['p.main.logic.condition'] == 2 || props['p.main.logic.condition'] == 7" route="updateETFenrollBen"/>
+                <cc:choose-route expression="props['p.main.logic.condition'] == 8" route="enrollBen"/>
+                <cc:choose-route expression="true" route="true"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="endIntegration" routes-to="PIM-END"/>
+            <cc:sub-route name="enrollBen" routes-to="EnrollBEN"/>
+            <cc:sub-route name="updateAllenrollBen" routes-to="JSONforETFDcustomObject"/>
+            <cc:sub-route name="updateBISD" routes-to="JSON-BISD"/>
+            <cc:sub-route name="updateETFenrollBen" routes-to="JSONforParticipationCO0"/>
+            <cc:sub-route name="true" routes-to="AsyncMediation1"/>
+        </cc:route>
+        <cc:workday-out-soap id="BenefitEnrollment" execute-when="props['p.callAPIs'] == true" application="Benefits_Administration" version="v40.2"/>
+        <cc:async-mediation id="rptProps">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>====== Raas contents ======</cc:text>
+                        <cc:message-content/>
+                        <cc:text>&#xD;
+===== End of raas contents =====</cc:text>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Props">
+                    <cc:expression>props['p.main.logic.condition'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Main_Logic')</cc:expression>
+                    <cc:expression>props['p.worker.wid'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:workdayID')</cc:expression>
+                    <cc:expression>props['p.employee.id'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Employee_ID')</cc:expression>
+                    <cc:expression>props['p.ben.enroll.date'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Open_Contract_Start_Date')</cc:expression>
+                    <cc:expression>props['p.first.contract.date.flag'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Update_First_Contract_Date')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="AsyncMediation"/>
+        </cc:async-mediation>
+        <cc:local-out id="PIM-END" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'The integration is completed and no updates were required/made.'"/></cc:local-out>
+        <cc:async-mediation id="DebugFile" routes-to="CallXsltWWS" execute-steps-when="props['p.debug.mode'] == true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;wd:Report_Data xmlns:wd=&quot;urn:com.workday/bsvc&quot;>&#xD;
+&lt;wd:Report_Entry>&#xD;
+&lt;wd:Worker wd:Descriptor=&quot;Maria Lang (S400465)&quot;>&#xD;
+&lt;wd:ID wd:type=&quot;WID&quot;>daec6185d1321018e8428f2c2fd10000&lt;/wd:ID>&#xD;
+&lt;wd:ID wd:type=&quot;Employee_ID&quot;>S400465&lt;/wd:ID>&#xD;
+&lt;/wd:Worker>&#xD;
+&lt;wd:Worker_group>&#xD;
+&lt;wd:workdayID>daec6185d1321018e8428f2c2fd10000&lt;/wd:workdayID>&#xD;
+&lt;wd:Employee_ID>S400465&lt;/wd:Employee_ID>&#xD;
+&lt;wd:Full_Name>Maria Lang&lt;/wd:Full_Name>&#xD;
+&lt;wd:Pension_Flag>0&lt;/wd:Pension_Flag>&#xD;
+&lt;wd:Open_Contract wd:Descriptor=&quot;&quot;>&#xD;
+&lt;wd:ID wd:type=&quot;WID&quot;>daec6185d1321018e842982dbc6f0000&lt;/wd:ID>&#xD;
+&lt;wd:ID wd:type=&quot;Employee_Contract_ID&quot;>EMPLOYEE_CONTRACT-6-21621&lt;/wd:ID>&#xD;
+&lt;/wd:Open_Contract>&#xD;
+&lt;wd:Update_First_Contract_Date>0&lt;/wd:Update_First_Contract_Date>&#xD;
+&lt;wd:Open_Contract_Start_Date>2024-06-01&lt;/wd:Open_Contract_Start_Date>&#xD;
+&lt;wd:Open_Contract_End_Date>2025-05-31-07:00&lt;/wd:Open_Contract_End_Date>&#xD;
+&lt;wd:Contract_Duration>11&lt;/wd:Contract_Duration>&#xD;
+&lt;wd:Main_Logic>2&lt;/wd:Main_Logic>&#xD;
+&lt;wd:Old_New_Duration>0&lt;/wd:Old_New_Duration>&#xD;
+&lt;wd:Break_in_Service_Days>0&lt;/wd:Break_in_Service_Days>&#xD;
+&lt;/wd:Worker_group>&#xD;
+&lt;/wd:Report_Entry>&#xD;
+&lt;/wd:Report_Data></cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:eval id="Props">
+                    <cc:expression>props['p.main.logic.condition'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Main_Logic')</cc:expression>
+                    <cc:expression>props['p.worker.wid'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:workdayID')</cc:expression>
+                    <cc:expression>props['p.employee.id'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Employee_ID')</cc:expression>
+                    <cc:expression>props['p.ben.enroll.date'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Open_Contract_Start_Date')</cc:expression>
+                    <cc:expression>props['p.first.contract.date.flag'] = parts[0].xpath('/wd:Report_Data/wd:Report_Entry/wd:Worker_group/wd:Update_First_Contract_Date')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="WriteServiceDate" routes-to="UpdateServiceDate">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Edit_Service_Dates_Request&#xD;
+            xmlns:wd=&quot;urn:com.workday/bsvc&quot;&#xD;
+            wd:version=&quot;v42.0&quot;>&#xD;
+            &lt;wd:Business_Process_Parameters>&#xD;
+                &lt;wd:Auto_Complete>true&lt;/wd:Auto_Complete>&#xD;
+                &lt;wd:Run_Now>true&lt;/wd:Run_Now>&#xD;
+                &lt;wd:Discard_On_Exit_Validation_Error>true&lt;/wd:Discard_On_Exit_Validation_Error>&#xD;
+                &lt;wd:Comment_Data>&#xD;
+                    &lt;wd:Comment>Updated by integration INT264.&lt;/wd:Comment>&#xD;
+                &lt;/wd:Comment_Data>&#xD;
+            &lt;/wd:Business_Process_Parameters>&#xD;
+            &lt;wd:Edit_Service_Dates_Data>&#xD;
+                &lt;wd:Worker_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{props['p.worker.wid']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Worker_Reference>&#xD;
+                &lt;wd:Edit_Service_Dates_Event_Data>&#xD;
+                    &lt;wd:Benefits_Service_Date>@{props['p.etfd']}&lt;/wd:Benefits_Service_Date>&#xD;
+                &lt;/wd:Edit_Service_Dates_Event_Data>&#xD;
+            &lt;/wd:Edit_Service_Dates_Data>&#xD;
+        &lt;/wd:Edit_Service_Dates_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored" title="UpdateETF.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="UpdateServiceDate" execute-when="props['p.callAPIs'] == true" application="Staffing" version="v40.2"/>
+        <cc:async-mediation id="EnrollBen" routes-to="BenefitEnrollment1">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Change_Benefits_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;v42.0&quot;>&#xD;
+            &lt;wd:Business_Process_Parameters>&#xD;
+                &lt;wd:Auto_Complete>true&lt;/wd:Auto_Complete>&#xD;
+                &lt;wd:Run_Now>true&lt;/wd:Run_Now>&#xD;
+                &lt;wd:Discard_On_Exit_Validation_Error>true&lt;/wd:Discard_On_Exit_Validation_Error>&#xD;
+                &lt;wd:Comment_Data>&#xD;
+                    &lt;wd:Comment>Enrolled in pension by integration INT264&lt;/wd:Comment>&#xD;
+                &lt;/wd:Comment_Data>&#xD;
+            &lt;/wd:Business_Process_Parameters>&#xD;
+            &lt;wd:Change_Benefits_Data>&#xD;
+                &lt;wd:Employee_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{props['p.worker.wid']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Employee_Reference>&#xD;
+                &lt;wd:Benefit_Event_Type_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;Benefit_Event_Type_ID&quot;>@{props['p.BenefitEventType']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Benefit_Event_Type_Reference>&#xD;
+                &lt;wd:Event_Date>@{props['p.ben.enroll.date']}&lt;/wd:Event_Date>&#xD;
+                &lt;wd:Benefit_Election_Data>&#xD;
+                    &lt;wd:Coverage_Begin_Date>@{props['p.ben.enroll.date']}&lt;/wd:Coverage_Begin_Date>&#xD;
+                    &lt;wd:Retirement_Savings_Election_Data>&#xD;
+                        &lt;wd:Retirement_Savings_Plan_Reference>&#xD;
+                            &lt;wd:ID wd:type=&quot;Benefit_Plan_ID&quot;>@{props['p.BenefitPlan']}&lt;/wd:ID>&#xD;
+                        &lt;/wd:Retirement_Savings_Plan_Reference>&#xD;
+                        &lt;wd:Election_Percentage>@{props['p.Percentage']}&lt;/wd:Election_Percentage>&#xD;
+                    &lt;/wd:Retirement_Savings_Election_Data>&#xD;
+                &lt;/wd:Benefit_Election_Data>&#xD;
+            &lt;/wd:Change_Benefits_Data>&#xD;
+        &lt;/wd:Change_Benefits_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope>&#xD;
+</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored" title="EnrollBenefit.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="JSONforETFDcustomObject" routes-to="ETFDCO">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Update All Enrolling Benefits ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>{&#xD;
+      &quot;firstContractDateForEtfdPurpose&quot;:&quot;@{props['p.ben.enroll.date']}&quot;,&#xD;
+      &quot;worker&quot;:{&quot;id&quot;:&quot;@{props['p.worker.wid']}&quot;}&#xD;
+}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored" title="UpdateCustomObject.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="JSON-BISD" routes-to="UpdateBreakinServiceDate">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* UpdateBISD ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>{&#xD;
+      &quot;breakInServiceDays&quot;:&quot;10&quot;,&#xD;
+      &quot;worker&quot;:{&quot;id&quot;:&quot;@{props['p.worker.wid']}&quot;}&#xD;
+}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored" title="BISD.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="WriteServiceDate2" routes-to="UpdateServiceDate2">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* UpdateETF ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Edit_Service_Dates_Request&#xD;
+            xmlns:wd=&quot;urn:com.workday/bsvc&quot;&#xD;
+            wd:version=&quot;v42.0&quot;>&#xD;
+            &lt;wd:Business_Process_Parameters>&#xD;
+                &lt;wd:Auto_Complete>true&lt;/wd:Auto_Complete>&#xD;
+                &lt;wd:Run_Now>true&lt;/wd:Run_Now>&#xD;
+                &lt;wd:Discard_On_Exit_Validation_Error>true&lt;/wd:Discard_On_Exit_Validation_Error>&#xD;
+                &lt;wd:Comment_Data>&#xD;
+                    &lt;wd:Comment>Updated by integration INT264.&lt;/wd:Comment>&#xD;
+                &lt;/wd:Comment_Data>&#xD;
+            &lt;/wd:Business_Process_Parameters>&#xD;
+            &lt;wd:Edit_Service_Dates_Data>&#xD;
+                &lt;wd:Worker_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{props['p.worker.wid']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Worker_Reference>&#xD;
+                &lt;wd:Edit_Service_Dates_Event_Data>&#xD;
+                    &lt;wd:Benefits_Service_Date>@{props['p.ben.enroll.date']}&lt;/wd:Benefits_Service_Date>&#xD;
+                &lt;/wd:Edit_Service_Dates_Event_Data>&#xD;
+            &lt;/wd:Edit_Service_Dates_Data>&#xD;
+        &lt;/wd:Edit_Service_Dates_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored" title="UpdateETF.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="UpdateServiceDate2" execute-when="props['p.callAPIs'] == true" application="Staffing" version="ServiceDate"/>
+        <cc:local-out id="CallUpdateFirstContractDate" store-message="none" execute-when="props['p.first.contract.date.flag'] == 0" routes-response-to="DebugFile" endpoint="vm://INT264-BEN-Workday-Update-Entry-to-Fund-Date-Boomerang-Studio/ProcessFirstContractDate"/>
+        <cc:local-in id="ProcessFirstContractDate" routes-to="JSON"/>
+        <cc:async-mediation id="JSON" routes-to="UpdateFirstContractDate">
+            <cc:steps>
+                <cc:write id="Write" output-mimetype="text/xml">
+                    <cc:message>
+                        <cc:text>{&#xD;
+      &quot;firstContractDateForEtfdPurpose&quot;:&quot;@{props['p.ben.enroll.date']}&quot;,&#xD;
+      &quot;worker&quot;:{&quot;id&quot;:&quot;@{props['p.worker.wid']}&quot;}&#xD;
+}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>&#xD;
+===== JSON for Update First Contract Date =====</cc:text>
+                        <cc:message-content/>
+                        <cc:text>&#xD;
+===== End JSON for Update First Contract Date =====</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="ErrorLog"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="CreateLogFile" routes-to="IntegrationCompleted" execute-steps-when="vars['cloud-log-content'] > 0">
+            <cc:steps>
+                <cc:store id="Store" input="variable" input-variable="cloud-log-content" createDocumentReference="true" expiresIn="P30D" title="INT264_Process_Log.xslx"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="ErrorLog">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="Error with updating first contract date custom object." output-file-type="HTML" reference-id="props['p.employee.id']" variable-name="cloud-log-content"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="BenefitEnrollment1" execute-when="props['p.callAPIs'] == true" application="Benefits_Administration" version="v40.2"/>
+        <cc:async-mediation id="AsyncMediation">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="'Error with calling raas.'" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation0">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="'Error with beenfit enrollment.'" message-details="context.message" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation1">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>===== Router is true =====</cc:text>
+                        <cc:message-content/>
+                        <cc:text>&#xD;
+===== End of router is true =====</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="JSONforParticipationCO" routes-to="ParticipationCO">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Update All Enrolling Benefits ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>{&#xD;
+      &quot;entryToFundDateEtfd&quot;:&quot;@{props['p.ben.enroll.date']}&quot;,&#xD;
+      &quot;worker&quot;:{&quot;id&quot;:&quot;@{props['p.worker.wid']}&quot;}&#xD;
+}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored" title="UpdateCustomObject.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="JSONforParticipationCO0" routes-to="ParticipationCO0">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Update All Enrolling Benefits ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>{&#xD;
+      &quot;entryToFundDateEtfd&quot;:&quot;@{props['p.ben.enroll.date']}&quot;,&#xD;
+      &quot;worker&quot;:{&quot;id&quot;:&quot;@{props['p.worker.wid']}&quot;}&#xD;
+}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored" title="UpdateCustomObject.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="EnrollBEN0" routes-to="BenefitEnrollment0">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Enrolling Benefits ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Change_Benefits_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;v42.0&quot;>&#xD;
+            &lt;wd:Business_Process_Parameters>&#xD;
+                &lt;wd:Auto_Complete>true&lt;/wd:Auto_Complete>&#xD;
+                &lt;wd:Run_Now>true&lt;/wd:Run_Now>&#xD;
+                &lt;wd:Discard_On_Exit_Validation_Error>true&lt;/wd:Discard_On_Exit_Validation_Error>&#xD;
+                &lt;wd:Comment_Data>&#xD;
+                    &lt;wd:Comment>Enrolled in pension by integration INT264&lt;/wd:Comment>&#xD;
+                &lt;/wd:Comment_Data>&#xD;
+            &lt;/wd:Business_Process_Parameters>&#xD;
+            &lt;wd:Change_Benefits_Data>&#xD;
+                &lt;wd:Employee_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{props['p.worker.wid']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Employee_Reference>&#xD;
+                &lt;wd:Benefit_Event_Type_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;Benefit_Event_Type_ID&quot;>@{props['p.BenefitEventType']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Benefit_Event_Type_Reference>&#xD;
+                &lt;wd:Event_Date>@{props['p.ben.enroll.date']}&lt;/wd:Event_Date>&#xD;
+                &lt;wd:Benefit_Election_Data>&#xD;
+                    &lt;wd:Coverage_Begin_Date>@{props['p.ben.enroll.date']}&lt;/wd:Coverage_Begin_Date>&#xD;
+                    &lt;wd:Retirement_Savings_Election_Data>&#xD;
+                        &lt;wd:Retirement_Savings_Plan_Reference>&#xD;
+                            &lt;wd:ID wd:type=&quot;Benefit_Plan_ID&quot;>@{props['p.BenefitPlan']}&lt;/wd:ID>&#xD;
+                        &lt;/wd:Retirement_Savings_Plan_Reference>&#xD;
+                        &lt;wd:Election_Percentage>@{props['p.Percentage']}&lt;/wd:Election_Percentage>&#xD;
+                    &lt;/wd:Retirement_Savings_Election_Data>&#xD;
+                &lt;/wd:Benefit_Election_Data>&#xD;
+            &lt;/wd:Change_Benefits_Data>&#xD;
+        &lt;/wd:Change_Benefits_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope>&#xD;
+</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:store execute-when="props['p.debug.mode'] == true" id="Store" output="variable" output-variable="v.stored"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="AsyncMediation00"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation00">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="'Error with beenfit enrollment.'" message-details="context.message" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="BenefitEnrollment0" execute-when="props['p.callAPIs'] == true" application="Benefits_Administration" version="v40.2"/>
+        <cc:workday-out-rest id="UpdateFirstContractDate" extra-path="@{intsys.customObjectService.getExtrapath('INT264-ETFD')}?updateIfExists=true" method="POST"/>
+        <cc:workday-out-rest id="ETFDCO" execute-when="props['p.callAPIs'] == true" routes-response-to="JSONforParticipationCO" extra-path="@{intsys.customObjectService.getExtrapath('INT264-ETFD')}?updateIfExists=true" method="POST"/>
+        <cc:workday-out-rest id="ParticipationCO" execute-when="props['p.callAPIs'] == true" routes-response-to="EnrollBen" extra-path="@{intsys.customObjectService.getExtrapath('INT264-Participation')}?updateIfExists=true" method="POST"/>
+        <cc:workday-out-rest id="UpdateBreakinServiceDate" execute-when="props['p.callAPIs'] == true" extra-path="@{intsys.customObjectService.getExtrapath('INT264-ETFD')}?updateIfExists=true" method="POST"/>
+        <cc:workday-out-rest id="ParticipationCO0" execute-when="props['p.callAPIs'] == true" routes-response-to="EnrollBEN0" extra-path="@{intsys.customObjectService.getExtrapath('INT264-Participation')}?updateIfExists=true" method="POST"/>
+    </cc:assembly>
+
+</beans>

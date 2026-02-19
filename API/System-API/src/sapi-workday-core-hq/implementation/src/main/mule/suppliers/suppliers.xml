@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="gsm-workday-suppliers" doc:id="5713e820-da0a-4cca-98b5-4726bd0bea77" >
+		<logger level="INFO" doc:name="sync supplier sapi flow start" doc:id="cc5125bf-f213-4524-acfd-444d6ff2eec3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sync Supplier SAPI Flow start&quot; &#10;}]"/>
+		<set-variable value="#[output application/json&#10;---&#10;payload]" doc:name="request payload" doc:id="9ddddaaa-1e6b-4ae8-ab6a-95ce7d6ecc83" variableName="requestPayload"/>
+		<ee:transform doc:name="submit supplier request payload" doc:id="4c1071ef-5d1f-48e0-bdbc-d79274022dd6" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/syncSuppliers/1041_submit_supplier_request.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="Submit_Supplier" doc:name="workday operation" doc:id="d485ba1f-c0f9-4732-b1cc-bee8b69d0834" variableName="workdayOperation"/>
+		<flow-ref doc:name="submit supplier request" doc:id="2dbe1f67-eae7-40d5-a19c-9fb710a640fe" name="submit-suppliers-workday"/>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;payload.Envelope.Body.Submit_Supplier_Response.Exceptions_Response_Data.Exceptions_Data.Exception_Data.Message default ""]' doc:name="partial success flag" doc:id="30f3fdfd-4ded-4b8a-87e1-65c61c1bc5e6" variableName="partialSuccessFlag"/>
+		<ee:transform doc:name="remit supplier connection request payload" doc:id="97921f76-8a54-4d42-bc9e-49fb8ae7a3b5">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/syncSuppliers/1041_remit_supplier_connection_request.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="Submit_Remit_To_Supplier_Connection" doc:name="workday operation" doc:id="4b08b414-2cf6-4741-8c3b-d33708ce5a8a" variableName="workdayOperation" />
+		<flow-ref doc:name="submit remit to supplier connection request" doc:id="13375c63-d46a-468d-b176-bf868a99c2ce" name="submit-remit-supplier-connection-workday" />
+		<ee:transform doc:name="order from connection request payload" doc:id="e4d74f9f-d20f-4d55-9f87-6506e80f9049" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/syncSuppliers/1041_order_from_connection_request.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="Submit_Order_From_Supplier_Connection" doc:name="workday operation" doc:id="b6d08967-a355-48f3-b786-07b9360cecd1" variableName="workdayOperation"/>
+		<flow-ref doc:name="submit order from supplier connection request " doc:id="e0c15ae3-da18-4279-8a81-1eda2fa090cf" name="submit-order-from-supplier-connection-workday"/>
+		<set-variable value="Put_Business_Entity_Contact" doc:name="workday operation" doc:id="747c7788-1516-4cf7-94bf-9853ac4dcd5e" variableName="workdayOperation"/>
+		<set-variable value='#[""]' doc:name="contact error response" doc:id="63db9153-11be-45cc-90ce-ecc13f6013b3" variableName="contactErrorResponse" />
+		<foreach doc:name="For Each" doc:id="2bf0ea33-3cef-40a7-b445-b053888a898c" collection="#[%dw 2.0&#10;output application/json  &#10;---&#10;((flatten(vars.requestPayload.address.contacts) filter (!isEmpty($.contactIdRef))) groupBy ($.contactIdRef)) pluck (value) -&gt; value]">
+			<try doc:name="Try" doc:id="7aff14d5-a366-47d7-bdfe-618131ef54bd" >
+				<ee:transform doc:name="business entity contact request payload" doc:id="20044099-966f-433a-8ab8-2fe522dbde6b">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/syncSuppliers/1041_put_business_entity_contact_request.dwl" />
+			</ee:message>
+		</ee:transform>
+				<flow-ref doc:name="put business entity contact request" doc:id="a12f0386-1977-49eb-9a53-b68e6c930d1f" name="put-business-entity-contact-workday" />
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="0bbb66c2-2b88-41c3-97de-113db4c5946a" >
+						<ee:transform doc:name="error response" doc:id="52046651-60c5-4d46-a06a-da2e24ae72fd" >
+							<ee:message >
+							</ee:message>
+							<ee:variables >
+								<ee:set-variable variableName="contactErrorResponse" ><![CDATA[%dw 2.0
+output application/json
+---
+if(isEmpty(vars.contactErrorResponse))(payload.Envelope.Body.Put_Business_Entity_Contact_Request.Business_Entity_Contact_Data.Business_Entity_Contact_ID ++ ": " ++ (error.errorMessage.payload.Envelope.Body.Fault.faultstring default (error.description default ""))) else (vars.contactErrorResponse ++ "; " ++ (payload.Envelope.Body.Put_Business_Entity_Contact_Request.Business_Entity_Contact_Data.Business_Entity_Contact_ID ++ ": " ++ (error.errorMessage.payload.Envelope.Body.Fault.faultstring default (error.description default ""))))]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</foreach>
+		<ee:transform doc:name="response payload" doc:id="c715a036-cf0a-453e-8fd9-464b22eb7b78">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "status": if(!isEmpty(vars.contactErrorResponse)) "failed" else if(!isEmpty(vars.partialSuccessFlag)) "partialSuccess" else "success",
+    "errorMessage": if(!isEmpty(vars.contactErrorResponse) and !isEmpty(vars.partialSuccessFlag)) ("Submit_Supplier_Partial_Success: " ++ vars.partialSuccessFlag) ++ ("; Put_Business_Entity_Contact: " ++ vars.contactErrorResponse) else if(!isEmpty(vars.contactErrorResponse)) "Put_Business_Entity_Contact: " ++ vars.contactErrorResponse else if(!isEmpty(vars.partialSuccessFlag)) "Submit_Supplier_Partial_Success: " ++ vars.partialSuccessFlag else ""
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+		<logger level="INFO" doc:name="sync supplier sapi flow end" doc:id="70b4a775-bb46-41e1-b127-d3a563000c50" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sync Supplier SAPI Flow End&quot; &#10;}]"/>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="711be14b-ed07-456d-b9f7-9c98e180cbf3" type="HTTP:INTERNAL_SERVER_ERROR">
+				<logger level="INFO" doc:name="failed to process supplier to workday" doc:id="e6290fa7-7067-40df-a764-5ad50cd6558d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed to process &quot; ++ (vars.workdayOperation default &quot;&quot;) ++ &quot; with Error Message: &quot; ++ (error.description default &quot;&quot;)&#10;}]" />
+				<ee:transform doc:name="response payload" doc:id="ddd4fa97-28c4-4c8b-bb56-8b6c10cbfd7f">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "status": "failed",
+    "errorMessage": (if(!isEmpty(vars.partialSuccessFlag)) ("Submit_Supplier_Partial_Success: " ++ vars.partialSuccessFlag ++ "; ") else "") ++  (if(!isEmpty(error.errorMessage.payload.Envelope.Body.Fault.faultstring)) (vars.workdayOperation default "") ++ ": " ++ error.errorMessage.payload.Envelope.Body.Fault.faultstring else (error.description default "")) 
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-continue>
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ebd65579-3fbb-42d0-846b-60e787e4d02c" >
+				<logger level="INFO" doc:name="failed to process supplier to workday" doc:id="0a815412-73d8-42b2-be97-8d09210ae773" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed to process &quot; ++ (vars.workdayOperation default &quot;&quot;) ++ &quot; with Error Message: &quot; ++ (error.description default &quot;&quot;)&#10;}]" />
+				</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="submit-suppliers-workday" doc:id="8973d092-c12d-47fa-b189-2156b60ea661" >
+		<logger level="INFO" doc:name="submit supplier to workday sapi flow start" doc:id="1a257bc9-afe1-4612-b73d-2864eda1708c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Submit Supplier to Workday SAPI Flow Start&quot; &#10;}]"/>
+		<ee:transform doc:name="transform request payload" doc:id="cc8fe09e-19b7-43c4-830a-b65f857ab959" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="submit supplier request to workday" doc:id="3cab8ef8-7e91-463e-8525-3ac1b3c6c495" config-ref="HTTP_Request_Workday_WebService" path="${workday.submitSuppliers.path}">
+			<reconnect count="3"/>
+			<http:body ><![CDATA[#[%dw 2.0
+import * from dw::util::Values
+output application/xml
+---
+payload  update {
+    case .Envelope.Header.Security.UsernameToken.Password -> Mule::p("secure::workday.suppliers.password")
+}]]]></http:body>
+		</http:request>
+		<ee:transform doc:name="transform response payload" doc:id="0a2230ae-4756-440b-89be-921a401be49c" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="submit supplier to workday sapi flow end" doc:id="0edd35d4-04bf-4fc5-9550-53c26a62c3da" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Submit Supplier to Workday SAPI Flow End&quot; &#10;}]"/>
+	</sub-flow>
+	<sub-flow name="submit-order-from-supplier-connection-workday" doc:id="fdc59e27-90e9-4467-acfa-356fbc8d75ea" >
+		<logger level="INFO" doc:name="submit order from supplier connection workday sapi flow start" doc:id="94d3f747-330c-4b37-be13-8310d9accb38" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Submit Order From Supplier Connection to Workday SAPI Flow Start&quot; &#10;}]"/>
+		<ee:transform doc:name="transform request payload" doc:id="df893242-09e1-4408-903b-f3c79704ef32" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="submit order from supplier request to workday" doc:id="be21a9e0-11d1-44d2-9557-9ef481bed66f" config-ref="HTTP_Request_Workday_WebService" path="${workday.orderFromConnection.path}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+import * from dw::util::Values
+output application/xml
+---
+payload  update {
+    case .Envelope.Header.Security.UsernameToken.Password -> Mule::p("secure::workday.suppliers.password")
+}]]]></http:body>
+		</http:request>
+		<ee:transform doc:name="transform response payload" doc:id="1972fe94-7d8d-45e4-a3c0-e38ca3406e27" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="submit order from supplier connection workday sapi flow end" doc:id="c946f4c1-8e4d-4aa2-bfc7-465495fbb4b7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Submit Order From Supplier Connection to Workday SAPI Flow End&quot; &#10;}]"/>
+	</sub-flow>
+	<sub-flow name="submit-remit-supplier-connection-workday" doc:id="0e75fbe2-9cd7-40bc-8749-5c6002b0e17c" >
+		<logger level="INFO" doc:name="submit remit supplier connection to workday sapi flow start" doc:id="fd3c8e02-2532-4967-a10a-d673d7ea8592" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Submit Remit Supplier Connection to Workday SAPI Flow Start&quot; &#10;}]"/>
+		<ee:transform doc:name="transform request payload" doc:id="2c28930b-a75b-46b2-a556-facbd7ad69a7" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="submit remit supplier connection request to workday" doc:id="467b9199-531d-458c-a517-141f1f2553c9" config-ref="HTTP_Request_Workday_WebService" path="${workday.remitSupplierConnection.path}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+import * from dw::util::Values
+output application/xml
+---
+payload  update {
+    case .Envelope.Header.Security.UsernameToken.Password -> Mule::p("secure::workday.suppliers.password")
+}]]]></http:body>
+		</http:request>
+		<ee:transform doc:name="transform response payload" doc:id="ea6d79ba-7369-433a-9b2a-a628d777a4d4" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="submit remit supplier connection to workday sapi flow end" doc:id="b4ead08d-3178-4417-bdf8-a92e2244c243" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Submit Remit Supplier Connection to Workday SAPI Flow End&quot; &#10;}]"/>
+	</sub-flow>
+	<sub-flow name="put-business-entity-contact-workday" doc:id="0e2189f1-2569-4da9-8b32-378f032210c1" >
+		<logger level="INFO" doc:name="put business entity contact to workday sapi flow start" doc:id="29ee5226-67e8-4e5a-be53-93b897fe56f3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Put Business Entity Contact to Workday SAPI Flow Start&quot; &#10;}]"/>
+		<ee:transform doc:name="transform request payload" doc:id="f68fed50-1603-4ede-839d-0f759049c3b1" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml skipNullOn="everywhere"
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="put business entity contact request to workday" doc:id="52abf9e4-06db-4b39-a72c-2e5989f4bf8f" config-ref="HTTP_Request_Workday_WebService" path="${workday.businessEntityContact.path}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+import * from dw::util::Values
+output application/xml
+---
+payload  update {
+    case .Envelope.Header.Security.UsernameToken.Password -> Mule::p("secure::workday.suppliers.password")
+}]]]></http:body>
+		</http:request>
+		<ee:transform doc:name="transform response payload" doc:id="1fc4baee-6268-4315-af1d-3a61af597f71" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="put business entity contact to workday sapi flow end" doc:id="17ba4ef2-54c4-41f1-9dfd-78677c21172b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Put Business Entity Contact to Workday SAPI Flow End&quot; &#10;}]"/>
+	</sub-flow>
+</mule>

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<!-- [STUDIO:"miscpayeestatus-get"]<sub-flow name="miscpayeestatus-get" doc:id="a5603066-8dd1-454d-987f-233b58172341" >
+		<logger level="INFO" doc:name="Start Request MPR Status" doc:id="7f77706a-71cf-4b22-a21a-3b7e2a7ddfc2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;The URL to get the data from Workday is HTTPS://${workday.host}:${workday.port}${workday.basePath}${workday.miscpayeestatus.path}&quot; &#10;}&#93;" />
+		<set-variable value="#[now()&#93;" doc:name="Calculate duration time - start" doc:id="4d7a913a-fef7-4af6-9013-4b46bc2f7ed4" variableName="calculateduration_startTime" />
+		<http:request method="GET" doc:name="Request Workday Get MPR Status" doc:id="5706112d-95a5-4670-8ef6-c439827a4f77" config-ref="MprStatus_Workday_HTTP_Request_configuration" path="${workday.miscpayeestatus.path}" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}&#93;&#93;&#93;></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+{	
+
+	("Company!Company_Reference_ID" : vars.eventQueryParams.companyReferenceId) if (vars.eventQueryParams.companyReferenceId != null),
+	("Last_Updated_Time" : vars.eventQueryParams.lastUpdatedTime) if (vars.eventQueryParams.lastUpdatedTime != null),
+	("Current_Moment" : vars.eventQueryParams.currentMoment) if (vars.eventQueryParams.currentMoment != null),
+	("Request_Express_Pay" : vars.eventQueryParams.requestExpressPay) if (vars.eventQueryParams.requestExpressPay != null),	
+	("Request_Number" : vars.eventQueryParams.requestNumber) if (vars.eventQueryParams.requestNumber != null),
+	("External_Reference" : vars.eventQueryParams.externalReference) if (vars.eventQueryParams.externalReference != null),
+	("referenceID" : vars.eventQueryParams.referenceId) if (vars.eventQueryParams.referenceId != null),	
+	("Miscellaneous_Payee!Miscellaneous_Payee_ID" : vars.eventQueryParams.miscellaneousPayeeId) if (vars.eventQueryParams.miscellaneousPayeeId != null),	
+	("Document_Status!Document_Status_ID" : vars.eventQueryParams.documentStatusId) if (vars.eventQueryParams.documentStatusId != null),
+	("Payment_Status!Document_Payment_Status_ID" : vars.eventQueryParams.documentPaymentStatusId) if (vars.eventQueryParams.documentPaymentStatusId != null)
+
+}&#93;&#93;&#93;></http:query-params>
+		</http:request>
+		<set-variable value="#[now()&#93;" doc:name="Calculate duration time - end" doc:id="462ad9dd-d0ff-4fde-885e-d4a359ca2ac7" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="End Request MPR Status" doc:id="32f2e4b9-8bbd-4f71-8cda-78821067895d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot; Workday returned &quot;++ (sizeOf(payload.Report_Data pluck $) default 0) ++ &quot; report entries inside of report data.&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Mapping MPR Status" doc:id="29c7f24e-7ce4-4d43-b619-3d8f63f87798" >
+			<ee:message >
+				<ee:set-payload resource="dwl/transform/workdayMprStatus.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="additional info to the output payload" doc:id="ec74e0a5-bf56-4b88-912c-d17b314c9417" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var data =Mule::p('workday.miscpayeestatus.path') splitBy('/')
+var regex = "who[0-9&#93;+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+&#45;&#45;-
+{
+	"records": sizeOf(payload.referenceId),
+	"tenant": (result default[&#93;)[0&#93;,
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": payload
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Send Results MPR Status" doc:id="f1a88a62-eba0-4d9e-8681-62a6a916067b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;MPR Status results&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+</mule>

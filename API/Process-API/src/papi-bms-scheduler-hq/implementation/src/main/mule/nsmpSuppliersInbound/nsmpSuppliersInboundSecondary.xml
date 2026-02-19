@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="nsmp-suppliers-inbound-secondary-scheduler-flow" doc:id="ad14c47d-749f-4dc7-9895-8f2ed6bdd0ce" maxConcurrency="1">
+    <scheduler doc:name="5 mins after primary scheduler" doc:id="5a90ddd6-8508-4857-945e-1135e3f4ccbf">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2cvent.nsmpSuppliersInboundSecondary}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="29b43908-47d2-4e79-b6c4-fa18d7a76c4c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="start sync?" doc:id="013897f1-a87e-44db-9020-a68db308c568">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.nsmpSuppliersInboundSecondary as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start nsmp suppliers sync status update from gsm to cvent" doc:id="abdcdc51-a275-40a3-b567-8b231e6fcf97" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync NSMP Suppliers status update from GSM to CVENT started&quot;&#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int1048" doc:id="78452075-4445-441b-b275-a559ba51fd86">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1048",
+	"action": "Sync NSMP Suppliers status update from GSM to CVENT",
+	"status": "Start secondary scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nsmpSuppliersInbound/nsmpSuppliersInboundSecondary.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="4d7bd9fb-06ce-426f-8a83-e3ee4d32fb2f" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="6f4f31c5-d56c-42bf-96ed-3ecb68604437" name="azurestorageFlow"/>
+        <flow-ref doc:name="implementation flow" doc:id="1d912b07-026e-41d1-a026-7057334283a1" name="nsmp-suppliers-inbound-secondary-flow-implementation"/>
+        <logger level="INFO" doc:name="end nsmp suppliers sync status update from gsm to cvent" doc:id="0a6ad41e-6eca-4329-85b4-07c5cab5ff5a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync NSMP Suppliers status update from GSM to CVENT ended&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="do not start scheduled nsmp suppliers inbound status update" doc:id="f7006e19-8e12-443f-adee-8ab3d0547a8e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not start scheduled NSMP Suppliers Inbound status update from GSM to CVENT&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="nsmp-suppliers-inbound-secondary-flow-implementation" doc:id="7546ef21-ef99-41a7-9a7b-df7728cbc306">
+    <set-variable value="${integrationId.1048}" doc:name="int id" doc:id="acec507a-4699-45dd-b294-c72dfceb2707" variableName="intId"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.nsmpSuppliersInbound.getTime.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.nsmpSuppliersInbound.getTime.action'),&#10;}]" doc:name="query params for object store invocation" doc:id="7f646e00-28b2-4133-8890-42d45c03f5f5" variableName="eventQueryParams"/>
+    <flow-ref doc:name="fetch object store properties" doc:id="ef0e824a-3b2a-447c-b33f-6c1d98837f25" name="retrieve-last-rundateTime-from-os" target="objectStoreProperties" targetValue="#[payload.objectproperties[0]]"/>
+    <choice doc:name="batch id exists?" doc:id="6e8a3faa-f15c-48fd-92f3-729f6f3dfc51">
+      <when expression="#[!isEmpty(vars.objectStoreProperties.batchId)]">
+        <set-variable value="#[output application/json&#10;---&#10;{&#10; batchId: vars.objectStoreProperties.batchId,&#10; intId: vars.intId,&#10; transactionName: Mule::p('sapi.gsm.properties.transactionName.1048')&#10;}]" doc:name="query params for gsm invocation" doc:id="caad09b1-0075-43e3-91ae-e4b615f7aeab" variableName="queryParams"/>
+        <try doc:name="Try" doc:id="8d9e2508-b20e-44cf-9cf7-b5a33ea9b345">
+          <flow-ref doc:name="fetch transaction status" doc:id="c622fb43-cb4c-4908-9191-b535ebfd7d81" name="request-sapi-gsm-genericoutbound"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ebdc8dc3-04e8-4077-be01-1b7c4ce524e2">
+              <set-variable value="#[&quot;FAIL&quot;]" doc:name="status flag" doc:id="19879086-d39c-4c9e-b539-739ce11a15f7" variableName="statusFlag"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <choice doc:name="transaction success?" doc:id="a6f96daf-fc74-4f45-81b2-da45b8e1e0f7">
+          <when expression="#[lower(payload.pStatus) == &quot;completed&quot;]">
+            <set-variable value="#[output application/json&#10;---&#10;{&#10; batchId: vars.objectStoreProperties.batchId,&#10; intId: vars.intId&#10;}]" doc:name="query params for gsm invocation" doc:id="5ef9821f-9600-4c03-95c6-f1f80dd4d6a9" variableName="queryParams"/>
+            <flow-ref doc:name="fetch inbound statuses" doc:id="2a3f73a5-6279-42ea-aade-069dde53027d" name="request-sapi-gsm-genericinboundstatus"/>
+            <ee:transform doc:name="request payload" doc:id="2f2be9da-f261-44e1-8bcb-237a09cb974e">
+              <ee:message>
+                <ee:set-payload resource="dwl/mapping/nsmpSuppliersInbound/update_status_request_payload.dwl"/>
+              </ee:message>
+            </ee:transform>
+            <logger level="INFO" doc:name="before calling sapi extsys core" doc:id="6a12ad7d-1d69-4cfe-be33-fadf1512090b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling sapi-extsys-core&quot;&#10;}]"/>
+            <http:request method="POST" doc:name="post statuses to sapi extsys core" doc:id="f3ff9871-6052-4c5e-a0b5-226ba2d0a6bb" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.nsmpSuppliersInbound.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+              <reconnect count="3"/>
+              <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+              <http:query-params><![CDATA[#[output application/json
+---
+{
+	batchId: vars.objectStoreProperties.batchId
+}]]]></http:query-params>
+            </http:request>
+            <logger level="INFO" doc:name="after calling sapi extsys core" doc:id="b17e70c4-987b-4b5a-973d-7d3aff4a916c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After calling sapi-extsys-core&quot;&#10;}]"/>
+            <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.nsmpSuppliersInbound.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.nsmpSuppliersInbound.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.nsmpSuppliersInbound.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.objectStoreProperties.lastdatetimerun,&#10;        &quot;batchId&quot;: &quot;&quot;&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="ee4bbdc1-8356-4afb-9731-895c23b079b8"/>
+            <flow-ref doc:name="update batch id to empty string" doc:id="9e19ad17-e3e2-4842-9fdc-c2cb47c16a54" name="store-last-rundateTime-to-os"/>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="status is running" doc:id="9f22da52-9e4f-4013-bb65-4d06f07106a7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;GSM Concurrent Program is still running. Batch Id will not be updated.&quot;&#10;}]"/>
+          </otherwise>
+        </choice>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort the job" doc:id="0d674392-8bff-4c85-a1a4-d837ec78549e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No batch id was found. So, the process is aborted.&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="on error propogate" doc:id="18161abf-b64d-47dc-b86f-d8f528b62fee">
+        <choice doc:name="update batch id" doc:id="625bff6f-471c-4cba-949b-12bc82f69866">
+          <when expression="#[vars.statusFlag == &quot;FAIL&quot;]">
+            <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.nsmpSuppliersInbound.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.nsmpSuppliersInbound.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.nsmpSuppliersInbound.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.objectStoreProperties.lastdatetimerun,&#10;        &quot;batchId&quot;: &quot;&quot;&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="eca88d4b-8ba7-4032-8e9d-c379bc0e0e9b"/>
+            <flow-ref doc:name="update batch id to empty string" doc:id="978371fe-8d2d-4ae1-bb4a-b6bba889b9ca" name="store-last-rundateTime-to-os"/>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="batch id not updated" doc:id="d9e9b638-1c8f-4487-844b-570d9f120498" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Batch Id will not be updated as the GSM stored procedure status is not FAIL&quot; &#10;}]"/>
+          </otherwise>
+        </choice>
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1048] [NSMP Suppliers Inbound] ERROR&quot;]" doc:name="email subject" doc:id="c9ece04a-e323-48da-a56e-766b076e71e0" variableName="emailSubject"/>
+        <set-variable value="${email.nsmpSuppliersInbound.fromAddress}" doc:name="from address" doc:id="684492e2-1ba8-4805-87fd-50f3036f2e86" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.nsmpSuppliersInboundMuleToAddress splitBy &quot;;&quot;]" doc:name="to address" doc:id="77bd5de4-6338-4177-a4b7-7c2a9b0ce4eb" variableName="toAddress"/>
+        <set-variable value="#[{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1048&quot;,&#10; integrationAction: &quot;NSMP Suppliers status update from GSM to CVENT&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;) ++ &quot; - &quot;  ++ (error.errorMessage.payload.previousErrors.errordescription default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred during the process.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: &quot; &#10; ++ (vars.batchId default &quot;&quot;),&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/nsmpSuppliersInbound/nsmpSuppliersInboundSecondary.xml&quot;,&#10; messageUniqueId: &quot;af5a2ee7-d412-44b3-b1ed-72b7024976d4&quot;&#10;}]" doc:name="email content details" doc:id="8e4e0e64-4c19-4232-8e11-db971547f445" variableName="emailContentDetails"/>
+        <ee:transform doc:name="email body" doc:id="fb37b5de-ba8d-41f5-aaac-7dee31ce55ed">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="send email" doc:id="41c4a1e1-bfc9-4fb4-bd4e-3a25855f76cb" name="sendEmail" target="emailResponse"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ ">
+	<http:listener-config name="HTTP_Listener_config" doc:name="HTTP Listener config" doc:id="b40cef71-7cb9-4223-a4a0-3db4be72c4fc" >
+		<http:listener-connection host="0.0.0.0" port="8098" />
+	</http:listener-config>
+	<flow name="ems2OneFlow_testdebug" doc:id="fcef9de1-bc30-47da-9911-14a77c3177fc" >
+<!-- [STUDIO:"Scheduler for debug only, remove me when not needed"]		<scheduler doc:name="Scheduler for debug only, remove me when not needed" doc:id="d4248760-9e5b-40c6-adb2-ace606b3224d" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="500" startDelay="500" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler> [STUDIO] -->
+		<set-payload value="#[payload]" doc:name="Set Payload" doc:id="d0fc81ff-d320-4977-9134-959af7e31173" />
+		<flow-ref doc:name="call ems2OneFlow1" doc:id="170a4a9b-6b6a-4115-99d7-0d720559bd11" name="ems2OneFlow1"/>
+	</flow>
+	<flow name="ems2OneFlow1" doc:id="b41daae2-15b7-4c8d-bef4-99d6d7fdb4bd">
+		<logger level="INFO" doc:name="Flow Start Logger" doc:id="17c7dee3-14a1-4125-bdf7-72dcebc0862d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow Start&quot; &#10;}]" />
+		<set-variable value="#[payload]" doc:name="Set nonEncryptedData Variable" doc:id="81f3358c-9570-4e63-85d7-21147c1d3b0b" variableName="nonEncryptedData" />
+		<logger level="INFO" doc:name="After writing the non encrypted data logger" doc:id="aa38c886-9f77-4eb3-8e7e-6a102ba6f4e9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After writing the non encrypted data in sftp&quot; &#10;}]" />
+		<set-variable value="#[uuid()]" doc:name="uniqueId" doc:id="36bdc364-95cb-42bd-a14c-eb42f0b39d43" variableName="uniqueId"/>
+		<logger level="INFO" doc:name="Before sftp extension logger" doc:id="053300c0-3dfb-4fb7-861b-def975b89a09" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before sftp extension-&quot; ++ vars.xmlFile default &quot;&quot; &#10;}]" />
+		<flow-ref doc:name="Flow Ref to write One Sftp" doc:id="d164ade7-4d67-4a05-9ff6-9992e2274226" name="ems2-To-Write-Files-One-SFTP"/>
+		<ee:transform doc:name="Transform to result data" doc:id="1f28e449-caba-4878-b7c5-8be42ca84dbf" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "xmldotreadyfilerequired": "no",
+  "intid": "335",
+  "notifyOnSuccess" : vars.globalconfigvariable.Notifications.emergencyGrades.notifyOnSuccess,
+  "notifyOnError" : vars.globalconfigvariable.Notifications.emergencyGrades.notifyOnError,
+  "notifyOnWarning" : vars.globalconfigvariable.Notifications.emergencyGrades.notifyOnWarning,
+  "isExpiredAfterMinutes": vars.globalconfigvariable.Notifications.emergencyGrades.isExpiredAfterMinutes,
+  "sendNotificationEveryMinutes": vars.globalconfigvariable.Notifications.emergencyGrades.sendNotificationEveryMinutes,
+  "files": [
+  {
+     "name": vars.emergencyFile
+  },
+  {
+     "name": vars.gradeFile
+  },
+  {
+     "name": vars.linkFile
+  }
+  ]
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<sftp:write doc:name="Write the results " doc:id="26597f41-f047-4095-b5fd-0571522c1242" config-ref="Workday_SFTP" path="#[p('onenetwork.directorypathazure') ++ vars.uniqueId ++ &quot;.json&quot;]"/>
+		<logger level="INFO" doc:name="Flow End Logger" doc:id="a7e35d78-b280-4506-bdc3-2ba85d4d84ed" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Logger&quot; &#10;}]" />
+	</flow>
+	<flow name="ems2-To-Write-Files-One-SFTP" doc:id="bffbd7e4-2b28-4c8c-b26a-4d42a6368477" >
+		<scatter-gather doc:name="Scatter-Gather" doc:id="5e358613-da5f-4220-990f-62ec3f8f8d07" >
+			<route >
+				<ee:transform doc:name="Transform to Emergency csv file" doc:id="71b6f745-954a-4258-aaca-44621fec1eb2" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20260105 - Aurelia Cadar - Updated mapping
+ */
+output application/csv quoteValues=true,escape="",header=true,separator=","
+---
+((vars.nonEncryptedData map{
+	"#Enterprise Name": "World Health Organization",
+	"* Name": $.occurrencename,
+	"* Target Model Level": "SCC.ReasonCode",
+	"Description": $.occurrencename,
+	"Model Level Description": "",
+	"* Active (true or false)": if($.iscurrent == 1) 1 else 0,
+	"Code Type (Return, Backorder, Emergency)": "Emergency"
+	
+})) distinctBy (value) -> { "unique" : value }]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value="#[&quot;SCC_ReasonCode_IBv2__&quot; ++ vars.uniqueId ++ &quot;__&quot; ++ (now() as String {format: &quot;yyyy-MM-dd'T'HH:mm:ss&quot;}) ++ &quot;.csv&quot; replace &quot;:&quot; with &quot;-&quot;]" doc:name="fileName" doc:id="2d6a3962-5dfc-4e6e-ba59-876525c6b793" variableName="emergencyFile" />
+				<logger level="INFO" doc:name="Before Writing Emergency file" doc:id="e6ac2a93-33eb-4294-911d-62e2108f7a97" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing the Emergency file in  One_SFTP-&quot; ++ vars.emergencyFile default &quot;&quot; &#10;}]" />
+				<sftp:write doc:name="Write Emergency File" doc:id="3957d6ff-61a1-4271-8e0c-bd3fce5753a1" config-ref="Workday_SFTP" path="#[p('onenetwork.directorypathazure') ++ vars.emergencyFile]" />
+				<logger level="INFO" doc:name="After Writing Emergency File" doc:id="e5ad59fd-98ef-4f7e-9230-2c53e3e834c0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Writing Emergency File&quot; &#10;}]" />
+			</route>
+			<route >
+				<ee:transform doc:name="Transform to Grade csv file" doc:id="7fff716c-479e-4e0b-8bef-9ae0798327e7" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20260105 - Aurelia Cadar - Updated mapping
+ */
+output application/csv quoteValues=true,escape="",header=true,separator=","
+---
+((vars.nonEncryptedData map{
+	"#* Enum Type": "HCPT.EmergencyGrade",
+	"* Enum Name": $.latestgradetext,
+	"Enterprise Name": "",
+	"Hidden": 0,
+    "Description": $.latestgradetext,
+    "Organization Name": ""
+})) distinctBy (value) -> { "unique" : value }]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value="#[&quot;PLT_DynamicEnumerations_IBv2__&quot; ++ vars.uniqueId ++ &quot;__&quot; ++ (now() as String {format: &quot;yyyy-MM-dd'T'HH:mm:ss&quot;}) ++ &quot;.csv&quot; replace &quot;:&quot; with &quot;-&quot;]" doc:name="fileName" doc:id="f51a0ca4-8233-46e6-bb8e-1c70f067cf5c" variableName="gradeFile" />
+				<logger level="INFO" doc:name="Before Writing Grade file" doc:id="7016ffd3-5791-4849-8344-439a1b09bb15" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing the Grade file in  One_SFTP-&quot; ++ vars.gradeFile default &quot;&quot; &#10;}]" />
+				<sftp:write doc:name="Write Grade File" doc:id="7e022934-92e9-41dc-b755-1db514b0aa83" config-ref="Workday_SFTP" path="#[p('onenetwork.directorypathazure') ++ vars.gradeFile]" />
+				<logger level="INFO" doc:name="After Writing Grade file" doc:id="38d70eec-30c8-4249-8ec6-f6e1e1231099" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing Grade file&quot; &#10;}]" />
+			</route>
+			<route >
+				<ee:transform doc:name="Transform to Link csv file" doc:id="04029c7d-37c0-473f-8a3d-a2b9457656b3">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/csv quoteValues=true,escape="",header=true,separator=","
+---
+((vars.nonEncryptedData map{
+	"#* Cross Reference External System": "EMS",
+	"Cross Reference External Field": "EmergencyEvent.Grade",
+	"Cross Reference Owning Enterprise Name": "World Health Organization",
+	"External Value": $.occurrencename,
+    "Internal Value": $.latestgradetext
+})) distinctBy (value) -> { "unique" : value }]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value="#[&quot;PLT_CrossReference_IBv1__&quot; ++ vars.uniqueId ++ &quot;__&quot; ++ (now() as String {format: &quot;yyyy-MM-dd'T'HH:mm:ss&quot;}) ++ &quot;.csv&quot; replace &quot;:&quot; with &quot;-&quot;]" doc:name="fileName" doc:id="918c8711-91f0-4a13-a461-95acd7ba5a76" variableName="linkFile" />
+				<logger level="INFO" doc:name="Before Writing Line file" doc:id="53322591-92c4-404d-becf-be5e179977b2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing Line Grade file in SFTP-&quot; ++ vars.linkFile default &quot;&quot; &#10;}]" />
+				<sftp:write doc:name="Write Links File" doc:id="4dee3ea6-468b-4a3a-954c-c7cee5f33b71" config-ref="Workday_SFTP" path="#[p('onenetwork.directorypathazure') ++ vars.linkFile]" />
+				<logger level="INFO" doc:name="After Writing Line file" doc:id="683ae350-3387-4fe5-8505-737d846a6a0e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Writing Line file&quot; &#10;}]" />
+			</route>
+		</scatter-gather>
+	</flow>
+</mule>

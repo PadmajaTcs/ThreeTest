@@ -1,0 +1,322 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:azure-storage="http://www.mulesoft.org/schema/mule/azure-storage" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/azure-storage http://www.mulesoft.org/schema/mule/azure-storage/current/mule-azure-storage.xsd">
+	<flow name="invoicedocumentFlow" doc:id="610b145d-6565-4f5b-9cbf-d8457b3fd104" >
+		<sftp:list doc:name="List PDF files" doc:id="6aba1070-3044-4d43-b820-0fa9fe064f3e" config-ref="KN_SFTP_Config" directoryPath="${kninvoice.filepath}">
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}pdf" />
+		</sftp:list>
+		<ee:transform doc:name="Set initial variables" doc:id="34a84716-65bc-40e4-a8b7-b0cc8b212860" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="fileNames" ><![CDATA[%dw 2.0
+output application/java
+---
+payload map $.attributes.name]]></ee:set-variable>
+				<ee:set-variable variableName="filesReport" ><![CDATA[%dw 2.0
+output application/java
+---
+if(isEmpty(payload)) [{
+	"message": "No file found on Azure for KN sFTP"
+}] else []]]></ee:set-variable>
+				<ee:set-variable variableName="emailErrors" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="161befc6-940d-4dab-87f6-09d0eb574e04" collection="#[vars.fileNames]">
+			<set-variable value="#[payload]" doc:name="Save filename" doc:id="ca4c0ae0-61d8-49eb-ad8c-85378e851d29" variableName="fileName"/>
+			<sftp:read doc:name="Read" doc:id="125f16b5-4921-4600-8aab-3ce20a8d2d08" config-ref="KN_SFTP_Config" path='#[p("kninvoice.filepath") ++ "/" ++ vars.fileName]' target="pdfFile"/>
+			<try doc:name="Try" doc:id="cabc8238-88ec-43e2-883d-ab6f4672f31a" >
+				<ee:transform doc:name="Convert to Base64" doc:id="b19b131d-67e5-4d26-913c-1047600b84d7">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="base64Content"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+---
+toBase64(vars.pdfFile as Binary)]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+				<ee:transform doc:name="One Network Request" doc:id="c1f348c7-86b0-48e3-b5f7-3c168d55dd2a">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+import * from dw::core::Strings
+var invoiceNo = substringBefore(substringAfter(vars.fileName, "__"), "__")
+output application/json
+---
+{
+	modelLevel: "Invoice",
+	owner: {
+		"InvoiceNumber": invoiceNo,
+		"InvoicerEnterpriseName": "Kuehne and Nagel Ltd",
+		"InvoicerOrganizationName": "Kuehne and Nagel Ltd"
+	},
+	fieldName: "Attachments",
+	attachments: {
+		(vars.fileName): vars.base64Content
+	},
+	documentInfo: {},
+	writeInfo: {
+		actionName: "FIN.UpdateWithNoWflw"
+	}
+}]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+				<http:request method="POST" doc:name="Sapi One Post invoice" doc:id="9df85d7e-0d6d-4df3-be60-6223eadda5b9" config-ref="HTTP_Request_configuration_SAPI_ONENetwork" path="${sapi.one.resources.invoicedocument.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+				<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			</http:request>
+				<choice doc:name="Choice" doc:id="7885c91c-0c8b-4c4b-8e41-695457a082e8">
+				<when expression="#[payload.success]">
+					<ee:transform doc:name="Add file details to report" doc:id="9c020704-3e7d-4720-ba17-0b7c4398c059">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+							<ee:set-variable variableName="azureStorageDetails"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+var invoiceNo = substringBefore(substringAfter(vars.fileName, "__"), "__")
+output application/java
+---
+{
+	"invoiceNo": invoiceNo,
+	"status": "Success",
+	"processTimestamp": now() as DateTime,
+	"responseMessage": "The file has been processed successfully"
+}]]></ee:set-variable>
+								<ee:set-variable variableName="filesReport" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.filesReport << {
+	"fileName": vars.fileName,
+	"message": "Success"
+}]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+					<sftp:move doc:name="Move success files" doc:id="528e466a-58f9-4b8f-914b-00966d12c4cc" sourcePath="#[Mule::p('kninvoice.filepath') ++ &quot;/&quot; ++ vars.fileName]" config-ref="KN_SFTP_Config" targetPath="#[Mule::p('kninvoice.filepathprocessed')]" renameTo="#[vars.fileName ++ Mule::p('kninvoice.extension.success')]" />
+				</when>
+				<otherwise>
+					<ee:transform doc:name="Add file details to report" doc:id="44b0a2cb-d6c3-4e0b-b0f3-efb5aa2a9f64">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="filesReport"><![CDATA[%dw 2.0
+output application/json
+---
+vars.filesReport << {
+	"fileName": vars.fileName,
+	"message":  payload.error
+}]]></ee:set-variable>
+							<ee:set-variable variableName="azureStorageDetails"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+var invoiceNo = substringBefore(substringAfter(vars.fileName, "__"), "__")
+output application/java
+---
+{
+	"invoiceNo": invoiceNo,
+	"status": "Error",
+	"processTimestamp": now() as DateTime,
+	"responseMessage": payload.error
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					<sftp:move doc:name="Move error files" doc:id="5929bb0d-74d2-4d60-af23-9b0a89c2c918" config-ref="KN_SFTP_Config" sourcePath="#[Mule::p('kninvoice.filepath') ++ &quot;/&quot; ++ vars.fileName]" targetPath="#[Mule::p('kninvoice.filepathprocessed')]" renameTo="#[vars.fileName ++ Mule::p('kninvoice.extension.error')]" />
+				</otherwise>
+			</choice>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="405ceca4-ee78-4586-8ea4-0e7c1e02206b" >
+						<ee:transform doc:name="Aggregate errors" doc:id="2691a2ca-58dc-4147-ac49-719309019ab5" >
+							<ee:message >
+							</ee:message>
+							<ee:variables >
+								<ee:set-variable variableName="emailErrors" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.emailErrors << {
+	"fileName": vars.fileName,
+	"message":  error.description default ""
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+			<ee:transform doc:name="Create azure table properties" doc:id="adaef4c0-e259-4960-b193-18be132e4c76">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="azureTableDetails"><![CDATA[%dw 2.0
+/*
+ * 2024-08-12 - Aurelia Cadar - created azure table properties mapping
+ */
+import * from dw::core::Binaries
+output application/java
+---
+{
+  "InvoiceNo": { value: (vars.azureStorageDetails.invoiceNo default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "Status": { value: (vars.azureStorageDetails.status default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "ProcessTimestamp": { value: (vars.azureStorageDetails.processTimestamp default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "ResponseMessage": { value: (vars.azureStorageDetails.responseMessage default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"}
+} as Object {class: "java.util.HashMap"}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<azure-storage:add-entity doc:name="Add entity" doc:id="37392d81-ad0d-474a-b522-0c26823892e2" config-ref="Azure_Storage_Config" target="azuretablemessagerestulinsert">
+			<azure-storage:table-entity partitionkey="#[Mule::p('mule.env')]" rowkey="#[uuid()]" tableName="INT483" properties="#[vars.azureTableDetails]" />
+		</azure-storage:add-entity>
+		</foreach>
+		<ee:transform doc:name="success, error files" doc:id="3f2ec6fc-ebd8-4e5a-8516-c9e008764b50" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="successFiles" ><![CDATA[%dw 2.0
+output application/java
+---
+sizeOf(vars.filesReport filter (item) -> item.message == "Success")]]></ee:set-variable>
+				<ee:set-variable variableName="errorFiles" ><![CDATA[%dw 2.0
+output application/java
+---
+sizeOf(vars.filesReport filter (item) -> item.message != "Success")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="6859a476-47b1-4999-92c6-412c6e666600" >
+			<when expression="#[!isEmpty(vars.fileNames) and isEmpty(vars.emailErrors) and (vars.successFiles == sizeOf(vars.fileNames))]">
+				<flow-ref doc:name="Send Success Email" doc:id="43ffe0b9-d3e4-470d-9b42-b48956bb51bf" name="invoicedocument-success-emailFlow" />
+			</when>
+			<when expression="#[(sizeOf(vars.fileNames) &gt; sizeOf(vars.emailErrors) and !isEmpty(vars.emailErrors)) or vars.successFiles &gt; 0]">
+				<flow-ref doc:name="Send Partial Success Email" doc:id="38f00516-2ac4-429a-b286-85901b754f90" name="invoicedocument-partial-success-emailFlow"/>
+			</when>
+			<when expression="#[!isEmpty(vars.emailErrors) or (vars.errorFiles == sizeOf(vars.fileNames))]">
+				<flow-ref doc:name="Send Error Email" doc:id="2b6711ff-1fa6-4373-86f7-e7d310eac57d" name="invoicedocument-failure-emailFlow" />
+			</when>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="1c55b085-f7d8-4fd9-ac1d-faeec70589de" >
+				<flow-ref doc:name="Send Error Email" doc:id="e57933f7-c140-4a75-b8a7-7dbf7d450a66" name="invoicedocument-failure-emailFlow"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="invoicedocument-success-emailFlow" doc:id="0896ffd8-9bfa-48c8-aa0a-76d9d9f859a5" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [KNToOne] [Int# 483] [Success]&quot;]" doc:name="emailSubject" doc:id="27ce82e1-f18d-4994-a172-eebbecb0ef24" variableName="emailSubject" />
+		<set-variable value="${email.invoicedocument.fromaddress}" doc:name="emailFromAddress" doc:id="56caf190-aec2-4701-81b0-b8096540a7d5" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.InvoiceDocumentToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="2c58c8ad-76fe-4852-a2b5-b3bb1d407734" variableName="toAddress" />
+		<set-variable value="INT-483 report.json" doc:name="attachmentName" doc:id="6dd8a3ea-c0d6-4317-aace-c6410fd55d86" variableName="attachmentName" />
+		<set-variable value="#[vars.filesReport]" doc:name="emailAttachment" doc:id="0575a15b-9fa4-470b-b1ec-d5946af98c5e" variableName="emailAttachment"/>
+		<ee:transform doc:name="Prepare email body" doc:id="7e123aac-66e5-46cb-99fa-db811e18401c" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "483",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job was completed successfully",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/kn2one/invoicedocument.xml",
+	MessageUniqueId: "03d3cdd5-6449-409b-8a20-6c5299f87e16"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="b5af426e-bd0b-4bd2-8ed7-3b2b632b9dc7" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="336d5377-d978-45b2-bb6f-fbce8d50ef1a" name="sendEmail" />
+	</flow>
+	<flow name="invoicedocument-partial-success-emailFlow" doc:id="6f17e469-75e1-4956-95c3-727ffa57ac13">
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [KNToOne] [Int# 483] [Partial Success]&quot;]" doc:name="emailSubject" doc:id="a5036406-d591-4971-af94-92303e0ea2b0" variableName="emailSubject" />
+		<set-variable value="${email.invoicedocument.fromaddress}" doc:name="emailFromAddress" doc:id="8cf12101-65d6-4245-a477-eca3e74282c2" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.InvoiceDocumentToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="c52448b7-07c9-4d23-974f-4093cacce114" variableName="toAddress" />
+		<set-variable value="INT-483 report.json" doc:name="attachmentName" doc:id="9d867fc0-a717-4852-b1d8-e301a7aad315" variableName="attachmentName" />
+		<set-variable value="#[vars.filesReport ++ vars.emailErrors]" doc:name="emailAttachment" doc:id="6b7da42c-59c5-4a24-9d59-b5f666625495" variableName="emailAttachment" />
+		<ee:transform doc:name="Prepare email body" doc:id="af632774-b12e-432a-ba0b-4dd555f6da79">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "483",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job was completed, but some of the files have failed. More details can be found in the report attachment.",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/kn2one/invoicedocument.xml",
+	MessageUniqueId: "deca1d3e-ba32-4001-9ff8-f900472bfa72"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="146b290d-2d92-445b-bb74-a31bba0d1518">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="71421a65-9b08-4ee8-9368-c374372b1861" name="sendEmail" />
+	</flow>
+	<flow name="invoicedocument-failure-emailFlow" doc:id="4720cbff-8afc-44ef-8d97-16ac56a7341d" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [KNToOne] [Int# 483] [ERROR]&quot;]" doc:name="emailSubject" doc:id="43d53547-9dff-4a05-856b-9a699bd83ec3" variableName="emailSubject" />
+		<set-variable value="${email.invoicedocument.fromaddress}" doc:name="emailFromAddress" doc:id="54c6ce14-3c38-4d6a-8b9a-88b143ed0be6" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.InvoiceDocumentToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="7df990d2-803b-48f8-afbf-1f316075148b" variableName="toAddress" />
+		<choice doc:name="Choice" doc:id="25eed342-9c7a-480e-baf6-d66533fee360" >
+			<when expression="#[!isEmpty(vars.emailErrors) or !isEmpty(vars.filesReport)]">
+				<set-variable value="INT-483 report.json" doc:name="attachmentName" doc:id="afda7b2f-5774-4370-8ca2-0be94544cda1" variableName="attachmentName" />
+				<set-variable value="#[vars.filesReport ++ vars.emailErrors]" doc:name="emailAttachment" doc:id="4f82e1f2-b699-41b3-ab30-03e3e3cdcd5d" variableName="emailAttachment" />
+			</when>
+		</choice>
+		<ee:transform doc:name="Prepare email body" doc:id="182e33cc-764d-4093-a729-9f4b59856171" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "483",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job has been failed with errors",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/kn2one/invoicedocument.xml",
+	MessageUniqueId: "122a2a8a-cbad-454c-b3ee-db79d235c674"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="012b44b5-03e2-471e-8891-3431e03d0985" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="c79530a6-bf7c-423a-b8fd-a2215fb47e39" name="sendEmail" />
+	</flow>
+</mule>

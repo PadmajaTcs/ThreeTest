@@ -1,0 +1,1 @@
+{call INT496ETL.usp_int496_refreshTaskMapping(':jsonArray')}

@@ -1,0 +1,373 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="syncOrderInvoice-flow" doc:id="7fccfca1-39b2-44dc-8c13-bbdfef8484b4" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="1355e8b6-88ee-470c-8dbd-d434a16392ce">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2workday.orderinvoice}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read global properties" doc:id="dd78901e-b3f3-4457-ac3f-65dc4c3d5384">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="499c9db7-9a0f-4465-9b82-6f2d2d51348f">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.orderinvoice as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start scheduled sync of workday to workday" doc:id="084a3d05-a868-4602-9f1d-bf92f5e40428" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled sync of workday to workday&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT329" doc:id="67ccc471-1a8e-4d08-99ad-09f1c54f539d">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT329",
+	"action": "Invoice creation for approved requests from SAP Concur to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2workday/orderinvoice.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="65cf9510-ee33-4f29-850d-a48d5ddf1872" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="00d5fd6e-4858-4e21-b3d5-8539cf6ef266" name="azurestorageFlow"/>
+        <flow-ref doc:name="Delta call to orderinvoiceFlow" doc:id="d425440b-4c2a-477e-b1d7-9eb744fbb96c" name="orderinvoiceFlow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start sync of workday to workday" doc:id="3a08c5d7-df75-4086-b1ca-7ebdbb2797b5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled sync of orderinvoice because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d1ade3a5-84fe-4797-91f2-57e579b301cd">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Int#329 (Order Invoice)] [Error]&quot;]" doc:name="emailSubject" doc:id="71d1ab10-ae9f-44c1-936a-ee60b5569a0e" variableName="emailSubject"/>
+        <set-variable value="${email.orderinvoice.fromaddress}" doc:name="emailFromAddress" doc:id="be94478e-6f09-472a-a1cf-1dc0674fa01c" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.WD.orderinvoiceNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="024bbe15-a44b-4d3d-80ef-62eb49c57608" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="cbd984ec-af0c-4258-a97e-219382d2c860">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/workday2workday/orderinvoice/prepareFailureEmail.dwl" variableName="emailContentdetails"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="0a7ab9bf-88bf-4fcb-aef2-fba67886600f">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="bd58eaf1-f164-4b30-9550-e8322c4b6bd8" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="orderinvoiceFlow" doc:id="30dc10a8-933b-4bb5-bda2-1f6dff4e8d51">
+    <logger level="INFO" doc:name="Start of orderinvoice-flow" doc:id="25ba643a-70bf-4c5a-9cbc-ba983d23b5fa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of orderinvoice-flow&quot; &#10;}]"/>
+    <flow-ref doc:name="Flow Reference Purchase Order" doc:id="ec76f029-976e-48c3-9e02-8666f94cd05d" name="getPurchaseOrder"/>
+    <choice doc:name="Choice" doc:id="2ee38407-7dba-46d0-abe1-1a31b3dc66e9">
+      <when expression="#[vars.purchaseOrder.Purchase_Order_Data.Invoice_Status_Reference == null]">
+        <flow-ref doc:name="Flow Reference Supplier Invoice" doc:id="9e04e3d1-4dcd-406c-88c7-2cb77f46f01f" name="insertSupplierInvoice"/>
+      </when>
+      <otherwise>
+        <set-variable value="#['Invoice exists. No needed to create it.']" doc:name="Set Variable message" doc:id="4d2d5ed9-15fc-4fb1-be81-4693b0f46f70" variableName="message"/>
+        <flow-ref doc:name="Flow Reference error message" doc:id="023d6632-a3ea-439a-a119-1ad0fbf3a40e" name="sync-orderinvoice-error-emailFlow"/>
+      </otherwise>
+    </choice>
+    <set-variable value="#[payload]" doc:name="emailAttachment" doc:id="79b096df-eeb9-4f06-aa55-eb6fc2c1d3bd" variableName="emailAttachment"/>
+    <set-variable value="#[&quot;INT-329-report.txt&quot;]" doc:name="attachmentName" doc:id="cba9c199-7829-4a9e-8f9f-81d887215462" variableName="attachmentName"/>
+    <flow-ref doc:name="sendEmailFlow" doc:id="d2f965f2-c86e-4fc9-960a-bbc49c0c0176" name="sync-orderinvoice-emailFlow"/>
+    <logger level="INFO" doc:name="End of orderinvoice-flow" doc:id="0d861562-22d4-4cbb-ba05-b0476a477720" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of orderinvoice-flow&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="getPurchaseOrder" doc:id="49dda196-e58f-48fd-9c39-f6236755f93c">
+    <logger level="INFO" doc:name="Start of calling purchase order" doc:id="3fb195aa-2617-43f2-89c0-491851cbbc2c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of calling purchase order&quot; &#10;}]"/>
+    <set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="c1a71d0a-a706-42a8-a09a-b1aaac420e9d" variableName="calculateduration_startTime"/>
+    <http:request method="GET" doc:name="Request to purchase order" doc:id="afd4d625-b9de-436d-88ac-a2cfc1f781b6" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.purchaseorder.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[%dw 2.0
+import * from dw::core::Periods
+output application/json
+---
+{
+	purchaseOrderDateOnOrAfter: now() as String { format: "yyyy-MM-dd'T'HH:mm:ss"},
+	purchaseOrderDateOnOrBefore: (now() + days(vars.globalconfigvariable.orderInvoice.timeDays as Number)) as String { format: "yyyy-MM-dd'T'HH:mm:ss"}
+}]]]></http:query-params>
+    </http:request>
+    <ee:transform doc:name="Set lastexecutiontime" doc:id="f7272790-9cd0-4a5c-b869-3055954990bd">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="lastexecutiontime"><![CDATA[now()]]></ee:set-variable>
+        <ee:set-variable variableName="purchaseOrder"><![CDATA[payload]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <logger level="INFO" doc:name="End of calling purchase order" doc:id="aca7f9dc-861f-4c14-a5f8-a6403e635d96" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of calling purchase order&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="travelRequest" doc:id="bf1ed351-0892-4063-9b01-51fe93c90ede">
+    <logger level="INFO" doc:name="Start of travel requests" doc:id="884f4f45-5e08-4cbf-b409-4c2c77e9a7a8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of travel requests&quot; &#10;}]"/>
+    <set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="4f019b70-03ec-46be-90f0-7f047622f8b8" variableName="calculateduration_startTime"/>
+    <http:request method="GET" doc:name="GET sapi-sap travel request" doc:id="16bb5268-e888-42e0-9400-82dafb8c4d4e" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.resources.travelrequests.path}/{id}" target="travelRes" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:uri-params><![CDATA[#[output application/java
+---
+{
+	"id" : vars.travelRequestId
+}]]]></http:uri-params>
+    </http:request>
+    <set-variable value="#[now()]" doc:name="Set lastexecutiontime" doc:id="17b97499-969e-453d-9628-20ff73e87e73" variableName="lastexecutiontime"/>
+    <logger level="INFO" doc:name="End of travel requests" doc:id="cf59cf97-fbca-42dc-bc1b-850f643f874e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of travel requests&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="getSupplierConnection" doc:id="4479c624-b92a-40f4-8eb0-4335cd61722f">
+    <logger level="INFO" doc:name="Start of calling supplier connection" doc:id="1c749b0b-061f-454f-b0cd-7dea0e15845d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of calling supplier connection&quot; &#10;}]"/>
+    <set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="37c11363-877c-4c71-a1af-9970d6e528cb" variableName="calculateduration_startTime"/>
+    <http:request method="POST" doc:name="Request to supplier connection " doc:id="da1bbad0-28fc-4961-bc1a-90f26396be70" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.supplierconnectionid.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[%dw 2.0
+import * from dw::core::Periods
+output application/json
+---
+{
+	purchaseOrderDateOnOrAfter: now() as String { format: "yyyy-MM-dd'T'HH:mm:ss"},
+	purchaseOrderDateOnOrBefore: (now() + days(vars.globalconfigvariable.orderInvoice.timeDays as Number)) as String { format: "yyyy-MM-dd'T'HH:mm:ss"}
+}]]]></http:query-params>
+    </http:request>
+    <set-variable value="#[now()]" doc:name="Set lastexecutiontime" doc:id="c893af50-c3d3-495c-bbab-6fd890e60dc7" variableName="lastexecutiontime"/>
+    <ee:transform doc:name="Response connection Id" doc:id="13e1486d-f9df-42f8-bb2e-b0376c37a167">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="supconnectId"><![CDATA[%dw 2.0
+output application/json
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wd urn:com.workday/bsvc
+---
+payload.env#Envelope.env#Body.wd#Get_Remit_To_Supplier_Connections_Response.wd#Response_Data.wd#Supplier_Connection.wd#Supplier_Connection_Data.wd#Supplier_Connection_Line.wd#Supplier_Connection_ID
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <logger level="INFO" doc:name="End of calling supplier connection" doc:id="72832cb8-a47d-4666-9e3a-6dd10dd79c67" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of calling supplier connection&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="insertSupplierInvoice" doc:id="3ac991dd-58f5-4383-96c6-e65bea1fe115">
+    <logger level="INFO" doc:name="Start of calling supplier invoice" doc:id="fe7372c1-3a5f-4b9c-ae02-2d8fecb0c013" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of calling po&quot; &#10;}]"/>
+    <ee:transform doc:name="Set acc and start time" doc:id="2664622c-af99-48a3-a895-53c2c17e6379">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="acc"><![CDATA[[]]]></ee:set-variable>
+        <ee:set-variable variableName="calculateduration_startTime"><![CDATA[now()]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Request body order invoice" doc:id="517b7a2a-3f2a-4d73-8f9b-6c27196d8540">
+      <ee:message>
+        <ee:set-payload resource="dwl/mapping/workday2workday/orderinvoice/orderinvoice.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <foreach doc:name="For Each" doc:id="270e7720-6b91-4c66-9da5-8627fddb05ad" collection="#[payload]">
+      <set-variable value="#[payload]" doc:name="Set Variable responsePo" doc:id="1cb7a365-96fa-40ba-8fe6-00ae1706dfb5" variableName="responsePo"/>
+      <set-payload value="#[%dw 2.0&#10;output application/xml skipNullOn=&quot;everywhere&quot;&#10;---&#10;connectionId: payload.supplierId]" doc:name="Set supplier connections" doc:id="500ab1b9-a2b1-4963-9793-7f2ea5d7ead1"/>
+      <flow-ref doc:name="Flow supplier connection id" doc:id="1a09e085-7d57-4168-8060-4b7a3b436a0f" name="getSupplierConnection"/>
+      <choice doc:name="Choice" doc:id="58ff0621-d68a-4c47-83df-6435b61d9e56">
+        <when expression="#[vars.supconnectId != null]">
+          <set-variable value="#[vars.responsePo.orderNumber]" doc:name="Set Variable request id" doc:id="10c1c5ac-2f96-49da-b665-e1998a75e6b2" variableName="travelRequestId"/>
+          <flow-ref doc:name="Flow Reference Check status" doc:id="5f5f9ea7-2f0c-4780-be70-a4fc200b7546" name="travelRequest"/>
+          <flow-ref doc:name="Flow Reference Cash" doc:id="b92b98c2-1b6e-449b-9d66-948df68db0ca" name="getCashAdvance"/>
+          <try doc:name="Try" doc:id="769ce3be-84f4-4520-9031-3e2bb41eabec">
+            <choice doc:name="Choice" doc:id="5e6c82d6-94a3-4499-97a5-4afa2d9ff972">
+              <when expression="#[vars.advanceRes == []]">
+                <logger level="INFO" doc:name="No reference of details" doc:id="8cdee680-9694-4588-8891-e6234711aef3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No reference of details&quot; &#10;}]"/>
+                <set-variable value="#[null]" doc:name="Set Variable advance" doc:id="af88e858-8492-43ab-802f-c0a94437553c" variableName="advanceRes"/>
+              </when>
+              <otherwise>
+                <flow-ref doc:name="Flow Reference Details" doc:id="b503c064-ee5b-424f-88c7-324730d54127" name="getCashDetails"/>
+              </otherwise>
+            </choice>
+            <ee:transform doc:name="Transform Invoice Order" doc:id="18626e0b-b937-4302-8df0-f9c8ce2b88ce">
+              <ee:message>
+							</ee:message>
+              <ee:variables>
+                <ee:set-variable resource="dwl/mapping/workday2workday/orderinvoice/transormOrderInvoice.dwl" variableName="invoiceOrder"/>
+              </ee:variables>
+            </ee:transform>
+            <choice doc:name="Choice" doc:id="b3ef3031-a03f-46c0-ae60-be42d34cdce9">
+              <when expression="#[vars.travelRes.approvalStatus.code == 'Approved' or vars.travelRes.approvalStatus.code == 'APPROVED']">
+                <logger level="INFO" doc:name="Start of calling po workday" doc:id="f03dd432-f83b-46e5-a034-d0ac90dbace1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of calling po workday&quot; &#10;}]"/>
+                <try doc:name="Try" doc:id="acae5b81-8d1d-4811-bf15-e17a58d681ba">
+                  <http:request method="POST" doc:name="Request to  supplier invoice" doc:id="bd780b7a-1868-44ae-b94e-007c45fc2ed2" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.supplierinvoice.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+                    <reconnect count="3"/>
+                    <http:body><![CDATA[#[vars.invoiceOrder]]]></http:body>
+                    <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+                  </http:request>
+                  <ee:transform doc:name="Accumulate to response" doc:id="4b0c0a99-7720-4a5a-b3eb-5fbd677e1f50">
+                    <ee:message/>
+                    <ee:variables>
+                      <ee:set-variable variableName="acc"><![CDATA[%dw 2.0
+output application/json
+---
+vars.acc ++ [payload]]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                  <error-handler>
+                    <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="136b5019-2e95-4785-b320-345ffa10640b">
+                      <flow-ref doc:name="Flow Reference mail" doc:id="482afd23-c4cf-4d77-b7c5-67b8906cf672" name="sync-orderinvoice-error-emailFlow"/>
+                    </on-error-continue>
+                  </error-handler>
+                </try>
+              </when>
+              <otherwise>
+                <set-variable value="#['No status approval to create invoice order.']" doc:name="Set Variable message" doc:id="86e07a96-1857-48d8-9dd0-5b583b9c1f4f" variableName="message"/>
+                <flow-ref doc:name="Flow Reference error message" doc:id="16b14d88-0655-4f07-815c-169d75354a5a" name="sync-orderinvoice-error-emailFlow"/>
+              </otherwise>
+            </choice>
+            <error-handler>
+              <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="49c10f34-72d8-4000-b58e-5cea15aa2efa">
+                <flow-ref doc:name="Flow Reference mail" doc:id="977a3918-2bbb-4443-86c4-d929affa77de" name="sync-orderinvoice-error-emailFlow"/>
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </when>
+        <otherwise>
+          <set-variable value="#['No supplier connection id for creating the invoice.']" doc:name="Set Variable message" doc:id="2a63171f-028b-4bd7-ae96-0e3a3bf6af20" variableName="message"/>
+          <flow-ref doc:name="Flow Reference error message" doc:id="e88a9f60-c946-4ff9-9be2-61ca4e49808e" name="sync-orderinvoice-error-emailFlow"/>
+        </otherwise>
+      </choice>
+    </foreach>
+    <set-variable value="#[now()]" doc:name="Set lastexecutiontime" doc:id="9b8baf0a-50ad-4998-81fe-b463be467cbf" variableName="lastexecutiontime"/>
+    <ee:transform doc:name="Final Payload" doc:id="e44a3020-f3e7-4553-9cbb-07bc0adc491f">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.acc]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <logger level="INFO" doc:name="End of calling  supplier invoice" doc:id="a8b64cc5-7e27-451e-bec8-fed0a3bed681" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of calling  supplier invoice&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="getCashAdvance" doc:id="360744b0-6dcf-4cfd-949b-685b5e5cf467">
+    <logger level="INFO" doc:name="Start of calling cash advance" doc:id="ae2b384b-60a6-4086-a62a-d050ab18aa35" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of calling cash advance&quot; &#10;}]"/>
+    <set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="e2c40f79-70a7-4c57-91af-339bacebb676" variableName="calculateduration_startTime"/>
+    <http:request method="GET" doc:name="GET sapi-sap travel request" doc:id="3851a589-23cc-468f-9c3a-bd54677df891" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.resources.cashAdvance.path}" target="advanceRes" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:uri-params><![CDATA[#[output application/java
+---
+{
+	"travelId" : vars.travelRequestId
+}]]]></http:uri-params>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"userId" : vars.travelRes.owner.id
+}]]]></http:query-params>
+    </http:request>
+    <set-variable value="#[now()]" doc:name="Set lastexecutiontime" doc:id="40be9aaf-1aec-49b3-9359-597592cdf210" variableName="lastexecutiontime"/>
+    <logger level="INFO" doc:name="End of calling cash advance" doc:id="72b019f7-4070-4359-acdf-54962178a050" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of calling cash advance&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="getCashDetails" doc:id="32b55c41-1750-4326-b01d-7afc32997a26">
+    <logger level="INFO" doc:name="Start of calling cash details" doc:id="f7219d05-9fc9-4ce5-98aa-608eefd7f434" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of calling cash details&quot; &#10;}]"/>
+    <set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="a42daf57-37a5-4d01-bb7a-893792a1e5c2" variableName="calculateduration_startTime"/>
+    <http:request method="GET" doc:name="GET sapi-sap travel request" doc:id="a7db0176-e590-4367-bb3a-a7f56b63781b" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.resources.cashDetails.path}" target="detailsRes" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:uri-params><![CDATA[#[%dw 2.0
+output application/json
+import * from dw::core::Strings
+---
+{
+	"travelId": substringAfter(vars.advanceRes[0].href, "/cashadvances/")
+}]]]></http:uri-params>
+    </http:request>
+    <set-variable value="#[now()]" doc:name="Set lastexecutiontime" doc:id="0224aed3-289c-4023-aa3e-e85019252b94" variableName="lastexecutiontime"/>
+    <logger level="INFO" doc:name="End of calling cash details" doc:id="4366deee-c267-4314-aebc-daad337a7773" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of calling cash details&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="sync-orderinvoice-emailFlow" doc:id="2e955ee8-3cc4-4266-97ac-bb247dc4d0d6">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Int#329 (Order Invoice)] [Success]&quot;]" doc:name="emailSubject" doc:id="993ce0fd-2275-4535-b6f8-d2fce19b71af" variableName="emailSubject"/>
+    <set-variable value="${email.orderinvoice.fromaddress}" doc:name="emailFromAddress" doc:id="51527954-acfb-494d-9acc-35f991e4a09f" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.WD.orderinvoiceNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="0e269df1-1cf2-4d24-b4f9-60e59e8e2b52" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="fa97dcff-55ea-4cc8-8d7a-be838414afde">
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/workday2workday/orderinvoice/prepareSuccessEmail.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="ceab2eda-186f-4083-83aa-86304f578201">
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="a4794d60-0534-49e0-9479-85322a891ca6" name="sendEmail"/>
+  </sub-flow>
+  <sub-flow name="sync-orderinvoice-error-emailFlow" doc:id="5d8d1349-7ade-4520-b669-b712d35ed5c5">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Int#329 (Order Invoice)] [Error]&quot;]" doc:name="emailSubject" doc:id="9f9eb294-38ad-4807-a1c9-cd776a46b410" variableName="emailSubject"/>
+    <set-variable value="${email.orderinvoice.fromaddress}" doc:name="emailFromAddress" doc:id="a73dd625-44c0-4431-b243-2c13897d4468" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.WD.orderinvoiceNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="377095ec-3bc3-4a02-ba60-80e87d545faf" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="648231a5-95e1-4e7d-a200-32fa5cce9637">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/workday2workday/orderinvoice/prepareMessageEmail.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="654f1797-d8ab-4bf9-9e63-5a50394061df">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="586bab09-233e-4ef4-ae46-bf105323c627" name="sendEmail"/>
+  </sub-flow>
+</mule>

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <!-- [STUDIO:"workday2cvent-org-units-hierarchy-scheduler"]<flow name="workday2cvent-org-units-hierarchy-scheduler" doc:id="8e830a31-37ce-496c-8aad-ce2fa054eefd" maxConcurrency="1">
+		<scheduler doc:name="Org Units Hierarchy" doc:id="939d4e35-dcbd-4994-b8ba-2b7844923488" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.workday2cvent.orgunitshierarchy}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="dce07c57-5b5a-48cb-816d-d31af6700962" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="b2c80194-754f-4592-9d49-b2b366338e62" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.CVENT.orgUnitsHierarchy as String == "On"&#93;' >
+				<logger level="INFO" doc:name="Start Scheduled Send Org Units Hierarchy to CVENT" doc:id="280f57c6-4716-4e27-97c8-026b680f3d3d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Send Org Units Hierarchy to Cvent&quot; &#10;}&#93;" />
+				<ee:transform doc:name="Build info to be loged in Azure Table INT480" doc:id="1dcf7f2a-7f45-460b-a793-f423b887604b" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT480",
+	"action": "Send Workday Organization Units Hierarchy to Cvent",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/kn2one/kn2one-schedulers.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="7b2ec642-7de4-4772-84bd-69dc235a8527" variableName="defaultapplicationid" />
+				<flow-ref doc:name="Add record in Azure Table" doc:id="08c13ffe-c97c-40db-951a-50be168b4185" name="azurestorageFlow" />
+				<flow-ref doc:name="Send Org Units Hierarchy to Cvent" doc:id="d8d8405d-9277-418b-8af9-8d062103a35a" name="org-units-hierarchy-to-cvent" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Put Org Units Hierarchy to Cvent" doc:id="83518daa-3b41-4179-b16e-9166637c9629" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute PUT Org Units Hierarchy to Cvent&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="198717ef-36dd-414d-9745-4cb5cb30bf24" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [Workday2Cvent&#93; [Int# 480&#93; [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="c5b648a0-5278-4f70-b9a9-448ba132ddae" variableName="emailSubject" />
+				<set-variable value="${email.orgUnitsHierarchyCvent.fromaddress}" doc:name="emailFromAddress" doc:id="1e77c097-5860-4513-b5b2-c44cc8e279fd" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.OrgUnitsHierarchyToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="84f0b860-133c-4247-a829-3dcc92b7600c" variableName="toAddress" />
+				<ee:transform doc:name="Prepare email body" doc:id="4cb82c75-b355-4944-9c45-a231a890a55a" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID:  "480",
+	IntegrationAction: "n/a",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/workday2cvent/integrations/orgunitshierarchy/workday2cvent-scheduler.xml",
+	MessageUniqueId: "043dfa89-9bc1-4d22-a8e3-58b911dff32e"
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="9ec7ff6e-303f-4043-942a-b6d7861cc671" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="cb79c3c2-dd18-47f6-8d2c-dd7eec40b0b2" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+</mule>

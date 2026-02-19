@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="sync-term-deposits" doc:id="796003cb-5530-4b2b-b383-9937538af2ba" >
+		<ee:transform doc:name="Set variables" doc:id="a8676be3-54ba-42fd-80a2-439386221f48" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="coupaFlowProcessing" ><![CDATA[%dw 2.0
+output application/java
+---
+"sync-term-deposits-process"]]></ee:set-variable>
+				<ee:set-variable variableName="action" ><![CDATA[%dw 2.0
+output application/java
+---
+p('objecstoretypes.termdeposits.getTime.action')]]></ee:set-variable>
+				<ee:set-variable variableName="objecttype" ><![CDATA[%dw 2.0
+output application/java
+---
+p('objecstoretypes.termdeposits.getTime.type')]]></ee:set-variable>
+				<ee:set-variable variableName="uniquekey" ><![CDATA[%dw 2.0
+output application/java
+---
+p('objecstoretypes.termdeposits.postTime.uniquekey')]]></ee:set-variable>
+				<ee:set-variable variableName="inetgrationid" ><![CDATA[%dw 2.0
+output application/java
+---
+p('objecstoretypes.termdeposits.postTime.integrationid')]]></ee:set-variable>
+				<ee:set-variable variableName="coupaAggregatedData" ><![CDATA[%dw 2.0
+output application/java
+---
+[]]]></ee:set-variable>
+				<ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+p('integrationId.1066')]]></ee:set-variable>
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+uuid()]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Process Coupa Data" doc:id="41b726ed-7ac7-43f7-931c-586d479ef547" name="get-coupa-data" />
+		<ee:transform doc:name="Email attachment mapping" doc:id="d97ccefc-17b2-42b8-b115-6e437cd533cc" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/coupa2gsm/termdeposits/emailAttachmentMapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Success email" doc:id="607705c2-18a5-4eb7-b5ff-b16ab23a419a" name="coupa-term-deposits-success-emailFlow"/>
+	</sub-flow>
+	<sub-flow name="sync-term-deposits-process" doc:id="75bdde2f-82fc-47e1-980d-8ec35e86354c" >
+		<http:request method="GET" doc:name="Get MM Deals Coupa" doc:id="e359fc2d-93ed-424b-935c-47a8c396fe13" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.mmdeals.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"approvedAt[gt_or_eq]": vars.valueRun,
+	"entity[abbreviation]": "WHO",
+	"dealType[abbreviation]": "TD",
+	direction: "Investment",
+	approvedStatus: "Yes",
+	offset: vars.offset
+}]]]></http:query-params>
+		</http:request>
+		<foreach doc:name="For Each" doc:id="79f659d6-e6f8-4117-9508-8e85474fadb7" >
+			<set-variable value="#[payload]" doc:name="mmDeal" doc:id="4ba7a41e-397b-42c9-8f31-1185362c21ed" variableName="mmDeal" />
+			<set-variable value="#[payload.createdUser.coreId]" doc:name="userId" doc:id="97571806-7bc3-4ed3-b8a8-651507a636cd" variableName="userId" />
+			<flow-ref doc:name="Get Coupa User" doc:id="d3588545-f708-41cc-83d1-a1e9cd3de026" name="get-coupa-user" target="user" targetValue="#[payload[0]]" />
+			<http:request method="GET" doc:name="Get Settlement Flow Coupa" doc:id="347416b6-ed6f-40e4-8ca2-831c9e620a4b" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.settlementflow.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+				<reconnect count="3" />
+				<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+				<http:query-params ><![CDATA[#[output application/java
+---
+{
+	dealId: payload.id,
+	flowType: "Capital"
+}]]]></http:query-params>
+			</http:request>
+			<choice doc:name="Choice" doc:id="f37b7018-538c-45e6-ae12-59e75463d224" >
+				<when expression="#[!isEmpty(payload[0].settlementId)]" >
+					<http:request method="GET" doc:name="Get Settlements Coupa" doc:id="31e7d8d5-90b6-4e5c-9584-cce4f5cd3c47" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.settlements.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+						<reconnect count="3" />
+						<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+						<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"id[in]": payload[0].settlementId
+}]]]></http:query-params>
+					</http:request>
+				</when>
+				<otherwise >
+					<set-payload value="#[[]]" doc:name="Set Empty Payload" doc:id="ec17dae2-71f2-4ce4-bd04-f4fb8ea7f5a7" />
+				</otherwise>
+			</choice>
+			<ee:transform doc:name="Mapping and aggregate response" doc:id="e4baa21d-6969-45b2-a063-86e8c644d47d" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable resource="dwl/mapping/coupa2gsm/termdeposits/termDepositsMapping.dwl" variableName="coupaAggregatedData" />
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+	</sub-flow>
+	<flow name="coupa-term-deposits-success-emailFlow" doc:id="064477c7-4914-4f7d-82cb-61333ac47616" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1066] [Coupa Deposits to Oracle eBS] [Success]&quot;]" doc:name="emailSubject" doc:id="cd8f1902-b426-479b-b66f-72e973129039" variableName="emailSubject" />
+		<set-variable value="${email.termdeposits.fromaddress}" doc:name="emailFromAddress" doc:id="d201f459-4b84-421a-b276-1fc6a25ee917" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.COUPA.TermDepositsSuccessToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="0e77daa0-2b92-42e7-85b9-690665b4bf1c" variableName="toAddress" />
+		<set-variable value='#["INT1066_" ++ (now() as Date {format: "YYYYMMddHHMMSS"}) ++ ".csv"]' doc:name="attachmentName" doc:id="6c1ab287-0c28-4c87-b21d-af36ddcc3061" variableName="attachmentName" />
+		<set-variable value='#[%dw 2.0&#10;output application/csv quoteValues=true,header=true,separator=","&#10;---&#10;payload]' doc:name="emailAttachment" doc:id="50a3563a-b76e-4290-aa97-0c6a5d74353a" variableName="emailAttachment" />
+		<ee:transform doc:name="Prepare email body" doc:id="ced5abd0-b689-47ea-9344-931adce7cfd3" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "1066",
+	IntegrationAction: "Coupa Term Deposits to Oracle eBS",
+	Messageinfo: "Job was completed successfully",
+	MessageDetails: "See attached report.csv for details",
+	OracleInstance: vars.sid default 'n/a',
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Status: Success <br>
+Batch ID: " ++ (vars.batchId default "") ++ "<br>
+Records Processed: " ++ (sizeOf(payload) as String default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/coupa2gsm/integrations/termdeposits/sync-termdeposits.xml",
+	MessageUniqueId: "62b1549a-1dae-44c3-9e04-04aa2845fc21"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="062fcf1a-44c5-45cb-bcca-dbfb6fc5605a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="ea763bf7-f40a-419a-a769-ce3a6d545cfb" name="sendEmail" />
+	</flow>
+</mule>

@@ -1,0 +1,646 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="sync-backgroundCheckSub_Flow" doc:id="55edcab1-94e8-4136-8b67-ec1218586839" >
+		<logger level="INFO" doc:name="Start subflow sync backgroundCheck" doc:id="00a43c36-affd-4983-8a6c-1c20a6ef8aeb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start subflow backgroundCheck INT141 from papi-bms-scheduler&quot; &#10;}]" />
+<!-- [STUDIO:"INT141"]		<logger level="INFO" doc:name="INT141" doc:id="60cf8a08-df25-4b90-b6ff-23b9de23d6b5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT141&quot; &#10;}]" /> [STUDIO] -->
+		<flow-ref doc:name="Get all backgrounCheck-from-objectstore" doc:id="dbb39e8a-35d6-4f6c-8a48-e28531ef9d3a" name="get-all-backgroundCheck-from-objectstore"/>
+		<foreach doc:name="For Each" doc:id="17c9b81d-c965-4228-b5fc-f7989da29cf8" collection="#[payload]">
+			<ee:transform doc:name="Save backgroundCheckId and uid" doc:id="f184add4-8396-4a0b-86ad-9d7ded0a439b">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="os"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<choice doc:name="Choice" doc:id="cdaaad60-fad7-484c-b6a1-401b597a953b" >
+				<when expression="#[vars.os.objectproperties.status == Mule::p('backgroundcheckIds.Error') or ((vars.os.objectproperties.rvCaseId default &quot;&quot;)== &quot;&quot;)]">
+					<logger level="INFO" doc:name="Logger" doc:id="73fc6bd6-0347-4ca4-81ec-ebdc202a8ef1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;The onHR record is in error from the object store or the rvCaseId is null. vars.os.objectproperties.status=&quot; ++ (vars.os.objectproperties.status default &quot;&quot;) ++ &quot;, vars.os.objectproperties.rvCaseId=&quot; ++ (vars.os.objectproperties.rvCaseId default &quot;&quot;) &#10;}]"/>
+					<flow-ref doc:name="delete-backgroundCheck-from-objectstore" doc:id="27e2e6c4-b123-41a5-aa28-d915d19a350f" name="delete-backgroundCheck-from-objectstore" />
+				</when>
+				<otherwise >
+					<try doc:name="Try" doc:id="edd09672-a2dc-4407-b4e5-034bf792d888">
+				<flow-ref doc:name="Request semi detail" doc:id="88888061-9e05-4e99-8139-799ff40fe398" name="request-semi-detail" />
+				<set-variable value="#[payload]" doc:name="Set saveoutputfromsemidetails" doc:id="26475143-13ce-4116-aafe-dc51b707d1bd" variableName="saveoutputfromsemidetails" />
+				<ee:transform doc:name='Check if all AddonStatuses of each AddonCheck are "Cleared"' doc:id="3d55ffbc-2252-4341-9cfa-d0b65b72424a">
+						<ee:message>
+						</ee:message>
+						<ee:variables>
+							<ee:set-variable variableName="sendPassed"><![CDATA[%dw 2.0
+/*
+ * 20241018 - jerome carton : updated. I have removed the following
+ * 									and (payload.CaseStatusUpdate.AddonCheck every ((item) -> item.AddonStatus == "Cleared"))
+ * 20241219 - Aurelia Cadar - check if all AddonStatus are Cleared (CMTS ignored)
+ * 20250114 - Aurelia Cadar - status check based on package id
+ * 20250410 - Aurelia Cadar - additional condition to check if RVStatus = Complete
+ * 20250415 - Aurelia Cadar - removed condition for RVStatus = Complete
+ */
+import * from dw::core::Arrays
+output application/json
+---
+(vars.os.objectproperties.data.PackageId match {
+    case "BACKGROUND_CHECK_PACKAGE-6-2" -> true
+    case "BACKGROUND_CHECK_PACKAGE-6-13" -> payload.CaseStatusUpdate.AcademicCheck every (item) -> item.EdStatus == "Cleared"
+    case "BACKGROUND_CHECK_PACKAGE-6-14" -> payload.CaseStatusUpdate.EmploymentCheck every (item) -> item.WKExpStatus == "Cleared"
+    case "BACKGROUND_CHECK_PACKAGE-6-15" -> payload.CaseStatusUpdate.QualitativeReferenceCheck every (item) -> item.QRCStatus == "Cleared"
+    case "BACKGROUND_CHECK_PACKAGE-6-16" -> (payload.CaseStatusUpdate.EmploymentCheck every (item) -> item.WKExpStatus == "Cleared") and (payload.CaseStatusUpdate.AcademicCheck every (item) -> item.EdStatus == "Cleared")
+    case "BACKGROUND_CHECK_PACKAGE-6-11" -> (payload.CaseStatusUpdate.EmploymentCheck every (item) -> item.WKExpStatus == "Cleared") and (payload.CaseStatusUpdate.QualitativeReferenceCheck every (item) -> item.QRCStatus == "Cleared")
+    case "BACKGROUND_CHECK_PACKAGE-6-3" -> (payload.CaseStatusUpdate.AcademicCheck every (item) -> item.EdStatus == "Cleared") and (payload.CaseStatusUpdate.EmploymentCheck every (item) -> item.WKExpStatus == "Cleared") and (payload.CaseStatusUpdate.QualitativeReferenceCheck every (item) -> item.QRCStatus == "Cleared")
+    else -> false
+}) and (((payload.CaseStatusUpdate.AddonCheck filter $.AddonService != "CMTS") every ((item) -> item.AddonStatus == "Cleared")) and (payload.CaseStatusUpdate.AddonCheck != null))]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				<set-variable value="#[payload.CaseStatusUpdate.RVLink]" doc:name="Set rvLink" doc:id="3682bf28-b143-4e20-b201-7980ece59bea" variableName="rvLink" />
+				<choice doc:name='Delete from object store entries that have been updated as "Passed" in Workday' doc:id="e99d6479-56f9-4b7f-8b98-043888f43ee6">
+				<when expression='#[!isEmpty(vars.rvLink) and (payload.CaseStatusUpdate.RVStatus == "Complete")]'>
+					<set-payload value="#[%dw 2.0&#10;/*&#10; * 20241017 - jerome carton - added the update of the package details (including url for results)&#10; */&#10;output application/xml&#10;ns env http://schemas.xmlsoap.org/soap/envelope/&#10;ns bsvc urn:com.workday/bsvc&#10;ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd&#10;var Background_Check_Status_ID = if (vars.sendPassed default false)&#10;	Mule::p('backgroundcheckIds.Passed')	//db0ab540-b7b4-4bbb-9244-9d2d34fba5e0&#10;	else&#10;	Mule::p('backgroundcheckIds.UnderReview')	//db0ab540-b7b4-4bbb-9244-9d2d34fba5e0&#10;---&#10;{&#10;	env#Envelope @(&quot;xmlns:bsvc&quot;: &quot;urn:com.workday/bsvc&quot;):&#10;	{&#10;		env#Header:&#10;			{&#10;				wsse#Security @(&quot;env:mustUnderstand&quot;:&quot;1&quot;):&#10;					{&#10;						&quot;wsse:UsernameToken&quot;:&#10;							{&#10;								&quot;wsse:Username&quot;: &quot;&quot;,&#10;								&quot;wsse:Password&quot;: &quot;&quot;&#10;							}&#10;					}&#10;			},&#10;		env#Body:&#10;			{&#10;				bsvc#Put_Background_Check_Request @(&quot;bsvc:version&quot;:&quot;v41.0&quot;):&#10;					{&#10;						bsvc#Background_Check_Data:&#10;							{&#10;								bsvc#Event_Reference:&#10;									{&#10;										bsvc#ID @(&quot;bsvc:type&quot;:&quot;Background_Check_ID&quot;): (vars.os.objectproperties.backgroundCheckId default &quot;&quot;)&#10;									},&#10;								bsvc#Background_Check_Status_Data:&#10;								{&#10;									bsvc#Status_Date : now() as String {format: &quot;yyyy-MM-dd&quot;},&#10;									bsvc#Status_Reference @(&quot;bsvc:Descriptor&quot;: &quot;Test&quot;):&#10;										{&#10;											bsvc#ID @(&quot;bsvc:type&quot;:&quot;Background_Check_Status_ID&quot;): Background_Check_Status_ID&#10;										},&#10;									bsvc#Status_Comment: (vars.os.objectproperties.status default &quot;&quot;)&#10;								},&#10;								bsvc#Package_Reference_Data:&#10;								{&#10;									bsvc#Package_Reference:&#10;										{&#10;											bsvc#ID @(&quot;bsvc:type&quot;:&quot;Background_Check_Package_ID&quot;): (vars.os.objectproperties.data.PackageId default &quot;&quot;)&#10;										},&#10;									bsvc#Status_Reference:&#10;										{&#10;											bsvc#ID @(&quot;bsvc:type&quot;:&quot;Background_Check_Status_ID&quot;): Background_Check_Status_ID&#10;										},&#10;									bsvc#Results_URL: vars.rvLink default &quot;&quot;,&#10;									bsvc#Package_Comment: (vars.os.objectproperties.status default &quot;&quot;)&#10;								}&#10;							}&#10;					}&#10;			}&#10;	}&#10;}]" doc:name='Set payload for Workday call with either "Under Review" or "Passed"' doc:id="5a9f8aa6-95bd-4eb1-aae3-c43beac40842" />
+					<flow-ref doc:name="Request SAPI Workday Background Check" doc:id="72a7f371-264a-4cd7-b105-54537562e134" name="request-sapi-workday-background-check" />
+					<flow-ref doc:name="delete-backgroundCheck-from-objectstore" doc:id="4ef665c1-713b-4de7-9f21-c14b778c83ea" name="delete-backgroundCheck-from-objectstore" />
+					<flow-ref doc:name="send-email-primary-recruiter-in-case-of-success" doc:id="f0c239ef-d1d6-4167-8667-7bc9e0a6b1e3" name="send-email-primary-recruiter-in-case-of-success" />
+				</when>
+				<otherwise>
+					<logger level="INFO" doc:name="Keeping entries in object store. Nothing to delete" doc:id="0079679c-af98-490a-be25-e0ec4e29455f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Keeping entries in object store. Nothing to delete&quot; &#10;}]" />
+								<set-variable value="#[vars.globalconfigvariable.ObjectStoreExpirationPeriod.BackgroundCheck default |P6M|]" doc:name="osExpirationPeriod" doc:id="a71130bd-2b5e-4c6c-8a34-2c17f66d19cf" variableName="osExpirationPeriod"/>
+								<set-variable value="#[vars.globalconfigvariable.ObjectStoreExpirationPeriod.BackgroundCheckReminder default |P1M|]" doc:name="reminderPeriod" doc:id="6e40244d-1753-412c-8f9f-d03f68eb7686" variableName="reminderPeriod"/>
+								<choice doc:name="Choice" doc:id="bc6e075c-1fb2-4e47-ae23-81512463007b" >
+									<when expression='#[(vars.os.dateadded as Date == (now() - (vars.osExpirationPeriod as Period) + (vars.reminderPeriod as Period)) as Date) and vars.os.objectproperties.reminder != "yes"]'>
+										<flow-ref doc:name="send-email-primary-recruiter-in-case-of-os-deletion" doc:id="b01c10db-8240-4395-a5aa-b3a3ea1af8b5" name="send-email-primary-recruiter-in-case-of-os-deletion"/>
+										<ee:transform doc:name="Set payload for adding into object store reminder" doc:id="6999d2e5-8050-481a-a545-df4d3bd3075b" >
+											<ee:message >
+												<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "typeobject": vars.os.typeobject,
+  "uniquekey" : vars.os.uniquekey,
+  "objectproperties": vars.os.objectproperties ++ {
+  	"reminder": "yes"
+  }
+}]]></ee:set-payload>
+											</ee:message>
+											<ee:variables />
+										</ee:transform>
+										<http:request method="POST" doc:name="Request to object store to update" doc:id="76f758ca-270f-4aee-b6b3-c0c937493867" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+											<reconnect count="3" />
+											<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+										</http:request>
+									</when>
+									<when expression="#[vars.os.dateadded as Date == (now() - vars.osExpirationPeriod as Period) as Date]">
+										<flow-ref doc:name="delete-backgroundCheck-from-objectstore" doc:id="49521c62-ef52-4a71-9060-e0eb9b2a5ed3" name="delete-backgroundCheck-from-objectstore" />
+										<flow-ref doc:name="send-email-primary-recruiter-in-case-of-os-deletion" doc:id="7ca089cc-7fdb-49d1-9291-73d2df42b467" name="send-email-primary-recruiter-in-case-of-os-deletion"/>
+									</when>
+								</choice>
+				</otherwise>
+			</choice>
+				<error-handler>
+					<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d3a42750-fe4e-4ac3-ab3b-71a2720f7067">
+						<flow-ref doc:name="send-email-imt-support-in-case-of-error" doc:id="a033c912-a46b-4001-ad4f-622a0e3ea70a" name="send-email-imt-support-in-case-of-error" />
+						<try doc:name="Try" doc:id="56d62dbc-407c-4cb7-ae34-99741e88ec0c">
+							<set-payload value="#[%dw 2.0&#10;/*&#10; * 20241017 - jerome carton - added the update of the package details (including url for results)&#10; */&#10;output application/xml&#10;ns env http://schemas.xmlsoap.org/soap/envelope/&#10;ns bsvc urn:com.workday/bsvc&#10;ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd&#10;var Background_Check_Status_ID = Mule::p('backgroundcheckIds.Error')	//db0ab540-b7b4-4bbb-9244-9d2d34fba5e0&#10;---&#10;{&#10;	env#Envelope @(&quot;xmlns:bsvc&quot;: &quot;urn:com.workday/bsvc&quot;):&#10;	{&#10;		env#Header:&#10;			{&#10;				wsse#Security @(&quot;env:mustUnderstand&quot;:&quot;1&quot;):&#10;					{&#10;						&quot;wsse:UsernameToken&quot;:&#10;							{&#10;								&quot;wsse:Username&quot;: &quot;&quot;,&#10;								&quot;wsse:Password&quot;: &quot;&quot;&#10;							}&#10;					}&#10;			},&#10;		env#Body:&#10;			{&#10;				bsvc#Put_Background_Check_Request @(&quot;bsvc:version&quot;:&quot;v41.0&quot;):&#10;					{&#10;						bsvc#Background_Check_Data:&#10;							{&#10;								bsvc#Event_Reference:&#10;									{&#10;										bsvc#ID @(&quot;bsvc:type&quot;:&quot;Background_Check_ID&quot;): (vars.os.objectproperties.backgroundCheckId default &quot;&quot;)&#10;									},&#10;								bsvc#Background_Check_Status_Data:&#10;								{&#10;									bsvc#Status_Date : now() as String {format: &quot;yyyy-MM-dd&quot;},&#10;									bsvc#Status_Reference @(&quot;bsvc:Descriptor&quot;: &quot;Test&quot;):&#10;										{&#10;											bsvc#ID @(&quot;bsvc:type&quot;:&quot;Background_Check_Status_ID&quot;): Background_Check_Status_ID&#10;										},&#10;									bsvc#Status_Comment: (vars.os.objectproperties.status default &quot;&quot;)&#10;								},&#10;								bsvc#Package_Reference_Data:&#10;								{&#10;									bsvc#Package_Reference:&#10;										{&#10;											bsvc#ID @(&quot;bsvc:type&quot;:&quot;Background_Check_Package_ID&quot;): (vars.os.objectproperties.data.PackageId default &quot;&quot;)&#10;										},&#10;									bsvc#Status_Reference:&#10;										{&#10;											bsvc#ID @(&quot;bsvc:type&quot;:&quot;Background_Check_Status_ID&quot;): Background_Check_Status_ID&#10;										},&#10;									bsvc#Results_URL: vars.rvLink default &quot;&quot;,&#10;									bsvc#Package_Comment: (vars.os.objectproperties.status default &quot;&quot;)&#10;								}&#10;							}&#10;					}&#10;			}&#10;	}&#10;}]" doc:name='Set payload for Workday call with status "Error"1' doc:id="5d81802f-8109-4e6a-8312-2fe29afe54b2" />
+							<flow-ref doc:name="Request SAPI Workday Background Check" doc:id="0fe9ea96-ddd2-4a39-9186-797cac81bbec" name="request-sapi-workday-background-check" />
+						</try>
+						<flow-ref doc:name="delete-backgroundCheck-from-objectstore" doc:id="96179d4f-836f-47a7-905a-3e7cffbe55c8" name="delete-backgroundCheck-from-objectstore" />
+					</on-error-propagate>
+				</error-handler>
+			</try>
+				</otherwise>
+			</choice>
+		</foreach>
+<!-- [STUDIO:"Parallel For Each"]		<parallel-foreach doc:name="Parallel For Each" doc:id="1195b4af-7da1-4616-ab87-58b06f028259" collection="#[payload]">
+		</parallel-foreach> [STUDIO] -->
+		<logger level="INFO" doc:name="End subflow sync backgroundCheck" doc:id="63326df3-c42f-4aa1-950d-febee507c2a4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End subflow backgroundCheck INT141 from papi-bms-scheduler&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="get-all-backgroundCheck-from-objectstore" doc:id="ab69f89e-f5fb-4ffb-8412-163862efa112" >
+		<logger level="INFO" doc:name="Start subflow get-pending-backgroundCheck-from-objectstore" doc:id="27e574c3-d464-4099-8c89-e26036f5af4a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start subflow get-pending-backgroundCheck-from-objectstore&quot; &#10;}]" />
+		<http:request method="GET" doc:name="GET PAPI BMS CORE HQ /objstore" doc:id="7aec9746-a9df-4a50-854d-11f84bde8fee" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"objecttype": "backgroundCheck"
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End subflow get-pending-backgroundCheck-from-objectstore" doc:id="53d71e8b-3cc6-4827-8757-49d7cc7c6065" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End subflow get-pending-backgroundCheck-from-objectstore&quot; &#10;}]" />
+	</sub-flow>
+	<!-- <sub-flow name="gettokenFlow" doc:id="567eafcb-fbb2-4457-974e-536788c63c09" >
+		<http:request method="GET" doc:name="GET PAPI-BMS-CORE -HQ /objstore" doc:id="0ac143d7-a3be-4765-b40c-23acdfa05d09" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" >
+			<http:headers ><![CDATA[#[output application/java
+-&#45;&#45;
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.extsys.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.extsys.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+-&#45;&#45;
+{
+	"action": p('objecstoretypes.clearcheck.targetsystem'),
+	"objecttype": p('objecstoretypes.clearcheck.type')
+}]]]></http:query-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="5cd5258d-c596-484b-aaa8-61070974550a" >
+			<when expression='#[(payload.uid default "") == ""]'>
+				<logger level="INFO" doc:name="Requesting New Token" doc:id="1c1b29eb-671a-49ad-9576-1d73331828bc" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Requesting New Token&quot; &#10;}]" />
+				<http:request method="POST" doc:name="Clear Check Get Token" doc:id="35a44264-b5c0-4d9d-8ba1-0303f5619866" config-ref="ClearCheckToken_HTTP_Request_configuration" path="/" >
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+-&#45;&#45;
+{
+grant_type : p("clearcheck.token.config.grant_type"),
+username : p("clearcheck.token.config.username"),
+password : p("secure::clearcheck.token.config.password")
+}]]]></http:body>
+					<http:headers ><![CDATA[#[{
+	"Authorization" : "Basic " ++ p("secure::clearcheck.token.config.authorization")
+}]]]></http:headers>
+				</http:request>
+				<http:request method="POST" doc:name="POST PAPI-BMS-CORE -HQ /objstore" doc:id="46645086-aebe-4eae-9dd7-a3c456d1c3a0" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" >
+					<http:body ><![CDATA[#[output application/json
+-&#45;&#45;
+{
+    "typeobject": p('objecstoretypes.clearcheck.type'),
+    "uniquekey": p('objecstoretypes.clearcheck.targetsystem'),
+    "objectproperties":
+    {
+        "token": payload,
+        "lastuseddatetime": "",
+        "valideuntil": ""
+    }    
+}]]]></http:body>
+					<http:headers ><![CDATA[#[output application/java
+-&#45;&#45;
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.extsys.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.extsys.config.clientId")
+}]]]></http:headers>
+				</http:request>
+				<ee:transform doc:name="StoreToken" doc:id="ffbce78b-56d8-4f04-8b0d-c007091cf82d" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="storeOauthToken" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ * 20230920 - Jerome Carton: get the token from the centralized object store management
+*/
+-&#45;&#45;
+payload.objectproperties.token]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="StoreToken" doc:id="9a19074f-5721-40e3-bc56-b5d8b57d6eca" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="storeOauthToken" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ * 20230920 - Jerome Carton: get the token from the centralized object store management
+ */
+-&#45;&#45;
+payload[0].objectproperties.token]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow> -->
+	<sub-flow name="request-semi-detail" doc:id="04ec3a19-5f13-45a8-b142-7f787b8dc492" >
+		<logger level="INFO" doc:name="Start request-semi-detail" doc:id="3428fc0c-08c6-400c-b0f5-15ab654785d7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start subflow request-semi-detail&quot; &#10;}]" />
+		<http:request method="GET" doc:name="GET SAPI-EXTSYS-CORE-HQ /semidetail" doc:id="02aed03e-04a6-41e8-9f1a-1dc6fa258a36" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.backgroundCheck.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"reqUniqueId": payload.objectproperties.reqUniqueId,
+	"rvCaseId": payload.objectproperties.rvCaseId
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End subflow request-semi-detail" doc:id="5cdc2a8c-3ced-41d2-8847-430e09c2dfa3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End subflow request-semi-detail&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="request-sapi-workday-background-check" doc:id="69c1b958-8d51-480c-ac83-06b0784d8961" >
+		<logger level="INFO" doc:name="Before request to sapi-workday-core-hq background-check" doc:id="ca40d654-9a0f-4419-8718-cec0bd4230de" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before request to sapi-workday-core-hq background-check&quot; &#10;}]" />
+		<http:request method="POST" doc:name="POST SAPI-WORKDAY-CORE-HQ /onehr" doc:id="8a0498fc-2ed5-4eda-8840-e850402d05cb" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.backgroundCheck.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="After request to sapi-workday-core-hq background-check" doc:id="5227d9df-e647-46c6-94d1-13e2320b4846" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After request to sapi-workday-core-hq background-check&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="delete-backgroundCheck-from-objectstore" doc:id="74fdf155-a089-49e7-bd2a-ec857ba17ef0" >
+		<logger level="INFO" doc:name="Start subflow delete-backgroundCheck-from-objectstore" doc:id="835795c4-6800-4900-8121-95eb4b3666af" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start subflow delete-backgroundCheck-from-objectstore&quot; &#10;}]" />
+		<http:request method="GET" doc:name="GET PAPI BMS CORE HQ /objstore action delete" doc:id="ca093f01-6bca-4458-baca-e00eab7ed697" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": "delete",
+	"propertyvalue": vars.os.uid
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End subflow delete-backgroundCheck-from-objectstore" doc:id="648e3b6a-c570-4b11-9ae1-97f9ab6cdc28" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End subflow delete-backgroundCheck-from-objectstore&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="send-email-imt-support-in-case-of-error" doc:id="1c415c1f-294f-4e43-8027-212df2af92de" >
+		<set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [Int141] [OneHR Background Check] [Error] [To IT Support]&quot;]" doc:name="emailSubject" doc:id="3f195014-28ca-4fa6-a2df-4a02c5b255cf" variableName="emailSubject" />
+		<set-variable value="${email.backgroundCheck.fromaddressimtsupport}" doc:name="emailFromAddress" doc:id="022ff4ab-7684-4fc6-b41d-1bd0c8ccf077" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="35b269e9-b5bb-483f-ae1f-27246bc237dc" variableName="toAddress" />
+		<ee:transform doc:name="ccAddress" doc:id="2db609ba-d3e0-458e-a217-60e8f5b27028">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="ccAddress" ><![CDATA[%dw 2.0
+/*
+ * 20241106 - jerome carton - extract email from requestor
+ * 20241107 - aurelia cadar - Added additional email adresses
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationAdditionalToAddress default "" as String splitBy(';')
+---
+(if(!isEmpty([vars.os.objectproperties.data.ReqEmail][0])) [vars.os.objectproperties.data.ReqEmail] else defaultemail) ++ additionalEmail
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Prepare email body" doc:id="696ccef3-c7a3-40fe-aa47-fe7648947d09" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+import * from dw::core::URL
+output application/json
+/*
+ * 20241015 - jerome carton
+ * 20241217 - Aurelia Cadar - encoded RVLink
+ * 20250409 - Aurelia Cadar - added first name
+ */
+var saveoutputfromsemidetails = vars.saveoutputfromsemidetails
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "22-141",
+	IntegrationAction: "Background check semi-detail error. Something went wrong",
+	Messageinfo: "Error from REST API Call",
+	MessageDetails: "<strong>" ++ (error.description default "") ++ "</strong>",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Req ID: " ++ (vars.os.objectproperties.data.JobReqId default "") ++ "<br>
+Candidate ID: " ++ (vars.os.objectproperties.data.CandidateId default "") ++ "<br>
+Posting Title: " ++ (vars.os.objectproperties.data.PostingTitle default "") ++ "<br>
+Grade: " ++ "n/a" ++ "<br>
+<br>
+Requested by:<br>
+First name: " ++ (vars.os.objectproperties.data.ReqFirstName default "") ++ "<br>
+Last name: " ++ (vars.os.objectproperties.data.ReqLastName default "") ++ "<br>
+email: " ++ (vars.os.objectproperties.data.ReqEmail default "") ++ "<br>
+<br>
+RV Case Id:" ++ (vars.os.objectproperties.rvCaseId default "") ++ "<br>
+RV Link:" ++ (encodeURI(vars.rvLink) default "") ++ "<br>
+Background Check ID:" ++ (vars.os.objectproperties.backgroundCheckId default "") ++ "<br>
+Integration Event URL: " ++ (vars.os.objectproperties.data.IntegrationEventURL default "") ++ "<br>
+<br>
+Results from oneHR:<br>
+RVStatus:" ++ (vars.saveoutputfromsemidetails.CaseStatusUpdate.RVStatus default "") ++ "<br>
+AcademicCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.AcademicCheck.EdStatus joinBy (',') default "") ++ "<br>
+AddonCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.AddonCheck.AddonStatus joinBy (',') default "") ++ "<br>
+EmploymentCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.EmploymentCheck.WKExpStatus joinBy (',') default "") ++ "<br>
+Qualitative:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.Qualitative.QRCStatus joinBy (',') default "") ++ "<br>
+<br>
+Created on:" ++ (vars.os.dateadded default "") ++ "<br>
+<br>
+<u>Error details</u>:<br>
+failingComponent: " ++ error.failingComponent default "" ++ "
+detailMessage: " ++ error.exception.detailMessage default "" ++ "
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/oneHr2workday/sync-backgroundCheck.xml",
+	MessageUniqueId: "959b933f-50f1-4e28-a377-68af50ee646b"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="f9c6a120-5198-4bde-96e2-0a00c459b55f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="ec38e937-0bb5-47cf-bf53-94df7a82715b" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="send-email-primary-recruiter-in-case-of-error" doc:id="1ef04060-6f80-4792-be43-278e4324be53" >
+		<set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [Int141] [OneHR Background Check] [Error] [To primary recruiter]&quot;]" doc:name="emailSubject" doc:id="d6574d39-74e8-4a09-a6ff-139336db9d3a" variableName="emailSubject" />
+		<set-variable value="${email.backgroundCheck.fromaddressimtsupport}" doc:name="emailFromAddress" doc:id="5426529d-b7c6-4a16-9944-0d0dee397a55" variableName="fromAddress" />
+		<choice doc:name="Choice" doc:id="491ddbb6-c4d4-4672-914d-986e03d8513a">
+			<when expression='#[(vars.globalconfigvariable.Notifications.WD.OneHrNotificationEnabledSendToRecruiter default "no") == "yes"]'>
+<!-- <logger level="INFO" doc:name="get primary recruiter from payload sent by WD" doc:id="1fc1f7e4-9167-4e78-ab33-5a047b4f57bd" />-->				
+				<ee:transform doc:name="emailToAddress" doc:id="1efa7c37-60c1-4641-bac6-f5ed0190d000">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="toAddress"><![CDATA[%dw 2.0
+/*
+ * 20241106 - jerome carton - extract email from requestor
+ * 20241107 - aurelia cadar - Added additional email adresses
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationAdditionalToAddress default "" as String splitBy(';')
+---
+(if(!isEmpty([vars.os.objectproperties.data.ReqEmail][0])) [vars.os.objectproperties.data.ReqEmail] else defaultemail) ++ additionalEmail
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise>
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="f828eea4-8f80-4468-8f80-6b1006bde051" variableName="toAddress" />
+			</otherwise>
+		</choice>
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="ccAddress" doc:id="1171d6a4-00bc-49bc-9bd8-88d11e599699" variableName="ccAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="d98261e0-a653-458e-9d6a-6d7c4abf5e9c" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+import * from dw::core::URL
+output application/json
+/*
+ * 20241015 - jerome carton
+ * 20241217 - Aurelia Cadar - encoded RVLink
+ * 20250409 - Aurelia Cadar - added first name
+ */
+ var saveoutputfromsemidetails = vars.saveoutputfromsemidetails
+
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "22-141",
+	IntegrationAction: "Background check semi-detail error. Something went wrong",
+	Messageinfo: "Error from REST API Call",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Req ID: " ++ (vars.os.objectproperties.data.JobReqId default "") ++ "<br>
+Candidate ID: " ++ (vars.os.objectproperties.data.CandidateId default "") ++ "<br>
+Posting Title: " ++ (vars.os.objectproperties.data.PostingTitle default "") ++ "<br>
+Grade: " ++ "n/a" ++ "<br>
+<br>
+Requested by:<br>
+First name: " ++ (vars.os.objectproperties.data.ReqFirstName default "") ++ "<br>
+Last name: " ++ (vars.os.objectproperties.data.ReqLastName default "") ++ "<br>
+email: " ++ (vars.os.objectproperties.data.ReqEmail default "") ++ "<br>
+<br>
+RV Case Id:" ++ (vars.os.objectproperties.rvCaseId default "") ++ "<br>
+RV Link:" ++ (encodeURI(vars.rvLink) default "") ++ "<br>
+Background Check ID:" ++ (vars.os.objectproperties.backgroundCheckId default "") ++ "<br>
+Integration Event URL: " ++ (vars.os.objectproperties.data.IntegrationEventURL default "") ++ "<br>
+<br>
+Results from oneHR:<br>
+RVStatus:" ++ (vars.saveoutputfromsemidetails.CaseStatusUpdate.RVStatus default "") ++ "<br>
+AcademicCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.AcademicCheck.EdStatus joinBy (',') default "") ++ "<br>
+AddonCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.AddonCheck.AddonStatus joinBy (',') default "") ++ "<br>
+EmploymentCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.EmploymentCheck.WKExpStatus joinBy (',') default "") ++ "<br>
+Qualitative:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.Qualitative.QRCStatus joinBy (',') default "") ++ "<br>
+<br>
+Created on:" ++ (vars.os.dateadded default "") ++ "<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/oneHr2workday/sync-backgroundCheck.xml",
+	MessageUniqueId: "a33e7fe9-889e-42bf-85c9-64cb32a13fa9"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="7fb7c0ab-0bb2-4f3a-ac76-5a769c068884" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="1d830916-e8ef-4e18-8383-85899f34641a" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="send-email-primary-recruiter-in-case-of-success" doc:id="5f78755a-4912-451e-aeec-987b81b193a5" >
+		<set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [Int141] [OneHR Background Check&quot; ++ (if (vars.sendPassed default false) &quot;&quot; else &quot; - Review required&quot;) ++ &quot;] [Success] [To primary recruiter]&quot;]" doc:name="emailSubject" doc:id="147d684e-667a-46ab-aa70-916bc3852d51" variableName="emailSubject" />
+		<set-variable value="${email.backgroundCheck.fromaddressimtsupport}" doc:name="emailFromAddress" doc:id="b5dfc733-96ac-4595-8c17-bdc25a523701" variableName="fromAddress" />
+		<choice doc:name="Choice" doc:id="3fa8fd95-5312-47db-aebf-205e792f4913" >
+			<when expression='#[(vars.globalconfigvariable.Notifications.WD.OneHrNotificationEnabledSendToRecruiter default "no") == "yes"]'>
+				<!-- <logger level="INFO" doc:name="get primary recruiter from payload sent by WD" doc:id="c07d8db3-1afe-470e-bd3e-63fd86f7f0ab" /> -->
+				<ee:transform doc:name="emailToAddress" doc:id="71615c42-1be7-4df6-b23a-74c3884a04a2" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="toAddress" ><![CDATA[%dw 2.0
+/*
+ * 20241106 - jerome carton - extract email from requestor
+ * 20241107 - aurelia cadar - Added additional email adresses
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationAdditionalToAddress default "" as String splitBy(';')
+var focalPointEmail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationFocalPointToAddress default "" as String splitBy(';')
+---
+(if(!isEmpty([vars.os.objectproperties.data.ReqEmail][0])) [vars.os.objectproperties.data.ReqEmail] else defaultemail) ++ additionalEmail ++ (if (vars.sendPassed default false) [] else focalPointEmail)
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="aa934e10-c31d-4573-8b01-b10c2c09166a" variableName="toAddress" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Prepare email body" doc:id="01f14f95-ed30-48ef-91bc-bbed59fd89c0" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+import * from dw::core::URL
+output application/json
+/*
+ * 20241015 - jerome carton
+ * 20241217 - Aurelia Cadar - encoded RVLink
+ * 20250409 - Aurelia Cadar - added first name
+ * 20250424 - aurelia cadar - removed Integration Event URL
+ * 20250521 - aurelia cadar - changed status from Under Review to Under WHO Review
+ */
+var saveoutputfromsemidetails = vars.saveoutputfromsemidetails
+---
+{
+	notificationcategory: "Success",
+	IntegrationID: "22-141",
+	IntegrationAction: "ONE HR",
+	Messageinfo: if (vars.sendPassed default false) "<br>Overall results status: Passed" else "<br>Overall results status: Under WHO Revieww",
+	MessageDetails: if (vars.sendPassed default false) "One or more elements of the requested OneHR background check have been successfully cleared." else "One or more elements of the Background check did not receive positve results. Please coordinate with the respective OneHR focal point in your office to obtain more details.",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Req ID: " ++ (vars.os.objectproperties.data.JobReqId default "") ++ "<br>
+Candidate ID: " ++ (vars.os.objectproperties.data.CandidateId default "") ++ "<br>
+Posting Title: " ++ (vars.os.objectproperties.data.PostingTitle default "") ++ "<br>
+Grade: " ++ "n/a" ++ "<br>
+<br>
+Requested by:<br>
+First name: " ++ (vars.os.objectproperties.data.ReqFirstName default "") ++ "<br>
+Last name: " ++ (vars.os.objectproperties.data.ReqLastName default "") ++ "<br>
+email: " ++ (vars.os.objectproperties.data.ReqEmail default "") ++ "<br>
+<br>
+RV Case Id:" ++ (vars.os.objectproperties.rvCaseId default "") ++ "<br>
+RV Link:" ++ (encodeURI(vars.rvLink) default "") ++ "<br>
+Background Check ID:" ++ (vars.os.objectproperties.backgroundCheckId default "") ++ "<br>
+<br>
+Results from oneHR:<br>
+RVStatus:" ++ (vars.saveoutputfromsemidetails.CaseStatusUpdate.RVStatus default "") ++ "<br>
+AcademicCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.AcademicCheck.EdStatus joinBy (',') default "") ++ "<br>
+AddonCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.AddonCheck.AddonStatus joinBy (',') default "") ++ "<br>
+EmploymentCheck:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.EmploymentCheck.WKExpStatus joinBy (',') default "") ++ "<br>
+Qualitative:" ++ (saveoutputfromsemidetails.CaseStatusUpdate.Qualitative.QRCStatus joinBy (',') default "") ++ "<br>
+<br>
+Created on:" ++ (vars.os.dateadded default "") ++ "<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/oneHr2workday/sync-backgroundCheck.xml",
+	MessageUniqueId: "1bf7314d-4a8d-4afb-be9f-772cc6e31a54"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="d8489801-5741-4755-854a-d2b00853d0c8" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="62b743e3-6fb7-46a0-b7ee-21a401bd7794" name="sendEmail" />
+	</sub-flow>
+<!-- [STUDIO:"store-rvlink-backgroundCheck-in-objectstore"]	<sub-flow name="store-rvlink-backgroundCheck-in-objectstore" doc:id="174255f2-4408-446f-a2a2-c869aefbd0be" >
+		<logger level="INFO" doc:name="Start subflow store-rvlink-backgroundCheck-in-objectstore" doc:id="75b76f54-3839-454e-9cbd-f8baca5a418a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start subflow store-rvlink-backgroundCheck-in-objectstore&quot; &#10;}]" />
+		<ee:transform doc:name="Create payload for updating object store with RVLink" doc:id="1262c0a9-705f-4a28-b01d-90017b6d5a79" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+vars.os update {
+    case objProp at .objectproperties -> objProp ++ {rvLink: vars.rvLink}
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="POST PAPI BMS CORE HQ /objstore" doc:id="36577eca-9328-499d-b5c4-f7c67adc8321" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" >
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+"X-CORRELATION-ID" : 'correlationId',
+"client_secret" : p("secure::papi.bmsCore.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End subflow store-rvlink-backgroundCheck-in-objectstore" doc:id="eec38f9d-8798-401e-9c48-8796651f34cf" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End subflow store-rvlink-backgroundCheck-in-objectstore&quot; &#10;}]" />
+	</sub-flow> [STUDIO] -->
+	<sub-flow name="send-email-primary-recruiter-in-case-of-os-deletion" doc:id="51f443c8-af12-43bc-a8cd-a53832f27f5c" >
+		<set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [Int141] [OneHR Background Check Request &quot; ++ (if(vars.os.dateadded as Date == (now() - (vars.osExpirationPeriod as Period) + ((vars.reminderPeriod as Period))) as Date) (&quot;expiring on &quot; ++ ((now() + ((vars.reminderPeriod as Period))) as Date as String)) else (&quot;expired on &quot; ++ (now() as Date as String))) ++ &quot;]&quot;]" doc:name="emailSubject" doc:id="be4a959f-d9ad-4d64-98dc-d76b54d59d2f" variableName="emailSubject" />
+		<set-variable value="${email.backgroundCheck.fromaddressimtsupport}" doc:name="emailFromAddress" doc:id="7b643fa9-f21b-42d7-a3ad-173b1744cd65" variableName="fromAddress" />
+		<choice doc:name="Choice" doc:id="32fbefad-c5a2-48e0-9af6-07d407c81124" >
+			<when expression='#[(vars.globalconfigvariable.Notifications.WD.OneHrNotificationEnabledSendToRecruiter default "no") == "yes"]' >
+				<logger level="INFO" doc:name="get primary recruiter from payload sent by WD" doc:id="398c11b6-44fa-448b-a861-7c97b22d61b9" />
+				<ee:transform doc:name="emailToAddress" doc:id="9c89aced-4863-477a-bc6f-67ea3be1263b" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="toAddress" ><![CDATA[%dw 2.0
+/*
+ * 20250507 - aurelia cadar - primary recruiter to email address
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default "" as String splitBy(';')
+---
+(if(!isEmpty([vars.os.objectproperties.data.ReqEmail][0])) [vars.os.objectproperties.data.ReqEmail] else defaultemail)
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="0d50120b-b4fb-4b6d-abb7-7f6dc048ccb3" variableName="toAddress" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Prepare email body" doc:id="24d074a0-dcfa-491e-9af1-569a79a6aed6" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+import * from dw::core::URL
+output application/json
+/*
+ * 20250505 - Aurelia Cadar - email body for os deletion
+ */
+var saveoutputfromsemidetails = vars.saveoutputfromsemidetails
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "22-141",
+	IntegrationAction: "ONE HR",
+	Messageinfo: "",
+	MessageDetails: if(vars.os.dateadded as Date == (now() - (vars.osExpirationPeriod as Period) + (vars.reminderPeriod as Period)) as Date) ("Please note that the integration related data objects with reference to the OneHR background check for this candidate will be deleted on " ++ ((now() + (vars.reminderPeriod as Period)) as Date as String) ++ ". The absence of these data objects will impact the receipt of results into Workday. Therefore, please ensure the completion of the background check prior to this date.") 
+		else ("Please note that the integration related data objects with reference to the OneHR background check for this candidate have been deleted on " ++ (now() as Date as String) ++ ". No action is required.<br><br>In case, the results of the background check for this candidate have not yet been received, please re-trigger the Background Check by clicking the Integration Event URL provided below." ++ "<br><br>--------------------------------------------------------------<br><br>
+Background Check ID:" ++ (vars.os.objectproperties.backgroundCheckId default "") ++ "<br>
+Integration Event URL: " ++ (vars.os.objectproperties.data.IntegrationEventURL default "") ++ "<br>"),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Req ID: " ++ (vars.os.objectproperties.data.JobReqId default "") ++ "<br>
+Candidate ID: " ++ (vars.os.objectproperties.data.CandidateId default "") ++ "<br>
+Posting Title: " ++ (vars.os.objectproperties.data.PostingTitle default "") ++ "<br>
+Grade: " ++ "n/a" ++ "<br>
+<br>",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/oneHr2workday/sync-backgroundCheck.xml",
+	MessageUniqueId: "11e12c5c-43a4-4001-8e41-11eb6b725c8b"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="b8beb8c3-b387-4304-93a1-30735ef46106" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="aad4a721-e920-4ce0-a178-34374d10d8f6" name="sendEmail" />
+	</sub-flow>
+	
+</mule>

@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth" xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd 
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd
+http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+	<flow name="policies-report" doc:id="4fc1011e-b67a-4530-ad5f-6c5336ca1aa7" maxConcurrency="1">
+		<scheduler doc:name="policies report scheduler" doc:id="2e54168c-e89f-4719-a6e2-dbf7564c85fb" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.policiesReport}" />
+			</scheduling-strategy>
+		</scheduler>
+		<logger level="INFO" doc:name="policies report start" doc:id="f3e0fd97-80b6-40a2-89df-86434dbf4059" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Policies report start&quot;&#10;}]" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="7bacbfb3-1b3b-4f0e-a7f5-ac190c517614">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="e92dee20-a3b1-46d4-b722-c5c94ddbe356" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.policiesReport as String == "On"]'>
+				<flow-ref doc:name="get apis from api manager" doc:id="14235779-c284-49cc-9e5c-89ae8c042a53" name="get-apis" />
+				<foreach doc:name="for each api get policies" doc:id="acbadde7-336f-4794-9b60-fee9cd11d134" collection="#[flatten(vars.apis)]">
+			<flow-ref doc:name="get policies from api manager" doc:id="f23ace5b-9ce7-4392-935f-86df339f7c5e" name="get-policies" />
+			<ee:transform doc:name="acc response" doc:id="0621dfec-aa5c-4bcb-9b83-95c802c4d183">
+				<ee:message />
+				<ee:variables>
+					<ee:set-variable variableName="policies"><![CDATA[%dw 2.0
+output application/json
+---
+vars.policies default [] ++ [payload]]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+				<flow-ref doc:name="policies-email" doc:id="93ff19bf-d0c1-4d32-a10a-b5ff0e11b1c3" name="policies-email" />
+				<logger level="INFO" doc:name="policies report end" doc:id="aefc73fa-345d-4c87-a5cb-6fef357a2bf0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Policies report completed successfuly&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Do not execute scheduler" doc:id="5ed6574c-f373-4709-8976-d46602ed3124" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Policies Report&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<flow-ref doc:name="remove vars" doc:id="e3cc4239-37c7-491b-84ab-db8b802064a2" name="remove-vars"/>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d9700c04-4207-4d72-9bf8-59b8b0ba0383" >
+				<logger level="INFO" doc:name="error logger" doc:id="46c39e36-ffa7-4f90-9499-50ba1fd1ce57" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.errorMessage.payload..message[-1] default error.description&#10;}]"/>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="policies-email" doc:id="00807d0c-1eb9-4142-819d-d46b1b869afe" >
+		<set-variable value='#["Policies Report " ++ now() as String {format: "y-MM-dd"}]' doc:name="email subject" doc:id="53a5a8fe-1009-43c4-9ab8-43be152b3be7" variableName="emailSubject" />
+		<set-variable value="${email.fromAddress}" doc:name="email from address" doc:id="4bdf4421-1730-4f24-a660-01812fc619c6" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.policiesReport default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="4512c505-6c61-4b82-b03b-b13f52a41249" variableName="toAddress" />
+		<set-variable value='#["PoliciesReport.xlsx"]' doc:name="attachmentName" doc:id="1d95fd9d-ae21-40eb-96fa-781553f36494" variableName="attachmentName"/>
+		<ee:transform doc:name="emailAttachment" doc:id="5c72d293-054d-4ca7-96b2-5aa23856f046" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailAttachment" ><![CDATA[output application/xlsx header = true
+var flattenPayload = flatten(vars.policies)
+var groupByApi = flattenPayload groupBy ($.policy ++ ";" ++ $.api)
+var goupByMuleApp = flattenPayload groupBy $.api
+var distinctApis =  keysOf(groupByApi)
+
+var securityCompliant = keysOf(goupByMuleApp) map do {
+    var policies = goupByMuleApp[$].policy distinctBy $
+    ---
+    {
+    api: $,
+    SecurityCompliant: if (!($ startsWith "eapi") and (policies contains  "client-id-enforcement")) true else 
+    if (($ startsWith "eapi-bms-wd") and (policies contains  "http-basic-authentication")) true else
+        if (($ startsWith "eapi-bms-proxy") and (policies contains  "rate-limiting-sla-based") and (policies contains  "jwt-validation")) true else 
+        if (($ startsWith "eapi-bms-util") and (policies contains  "rate-limiting-sla-based") and (policies contains  "jwt-validation")) true else
+    false
+    }
+} groupBy $.api
+
+fun checkArray(field) = if(typeOf(field reduce $) ~= "Array") (field reduce $) joinBy (" ") else field reduce $
+
+//create output for each sheet
+fun getReportParams(api, reportName) = {
+	  'Mule App': api.api[0],
+	  Policy: api.policy[0],
+	  DEV: checkArray((api filter ($.env == "DEV")).'$(reportName)') default 'n/a',
+	  SIT: checkArray((api filter ($.env == "SIT")).'$(reportName)') default 'n/a',
+	  UAT: checkArray((api filter ($.env == "UAT")).'$(reportName)') default 'n/a',
+	  PRO: checkArray((api filter ($.env == "PRO")).'$(reportName)') default 'n/a'
+	}
+
+//calculate compliant
+fun addCompliant(policies, filtered) = policies map do {
+    var category = $.'$(filtered)'
+    var devsit = (valuesOf(category)[2 to 3] distinctBy $) filter $ != "n/a"
+    var devpro = (valuesOf(category)[2 to 5] distinctBy $) filter $ != "n/a"
+    var proNotDeployed = (valuesOf(category)[5 to 5] reduce $) == 'n/a'
+    ---
+    (category ++ {
+    DEVSITCompliant: sizeOf(devsit) == 1,
+    Compliant: filtered match {
+        case "java17" -> sizeOf(devpro) == 1 and (devpro reduce $)
+        else -> if(proNotDeployed) "n/a" else sizeOf(devpro) == 1   
+    },
+    (SecurityCompliant: securityCompliant[category."Mule App"].SecurityCompliant reduce $) if (filtered == "policies")
+} )}
+
+var policiesReport = distinctApis map {
+ policies: getReportParams(groupByApi[$], "policyVersion"),
+ claims: getReportParams(groupByApi[$], "claimsCompliant"),
+ audience: getReportParams(groupByApi[$], "audienceCompliant"),
+ pointcutData: getReportParams(groupByApi[$], "pointcutData"),
+ java17: getReportParams(groupByApi[$], "java17Compliant")		
+}
+---
+{
+Policies: addCompliant(policiesReport, "policies"),
+Claims: addCompliant(policiesReport, "claims") map $ - 'DEVSITCompliant',
+Audience: addCompliant(policiesReport, "audience") map $ - 'DEVSITCompliant',
+PointcutData: addCompliant(policiesReport, "pointcutData"),
+Java17: addCompliant(policiesReport, "java17") map $ - 'DEVSITCompliant',
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="822e5e8e-d5dc-4baa-8d25-dd15c16b7870" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="get-policies" doc:id="66bb42d1-3ade-4054-bfeb-3253a3ac3c92" >
+		<ee:transform doc:name="store app data" doc:id="67b33a05-6133-4043-a5b5-27270683110f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="api" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	env: payload.envId match {
+  case "${anypoint.envId.dev}" -> "DEV"
+  case "${anypoint.envId.sit}" -> "SIT"
+  case "${anypoint.envId.uat}" -> "UAT"
+  case "${anypoint.envId.pro}" -> "PRO"
+},
+	api: payload.api
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="GET" doc:name="request policies" doc:id="dc25ba21-db0d-4fe2-aedf-ad686f7fb34c" config-ref="HTTP_Request_configuration" path="${cloudhub.apiManager.policies.path}" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	orgId: vars.config.orgId,
+	envId: payload.envId,
+	apiId: payload.id
+}]]]></http:uri-params>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	filters : "active"
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="api Ids" doc:id="02c11202-a008-467b-a279-4dea1e975a5e" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var audience = p('jwt.audience.$(vars.api.api).$(lower(vars.api.env))') default null
+---
+payload.policies map {	
+    policyVersion: $.template.assetId ++ "-" ++ $.template.assetVersion,
+    policy: $.template.assetId,
+    java17Compliant: $.implementationAsset.supportedJavaVersions contains "17",
+    api: vars.api.api,
+    env: vars.api.env,
+    pointcutData: $.pointcutData map ($.methodRegex ++ " " ++ $.uriTemplateRegex),
+    claimsCompliant: if ($.template.assetId == "jwt-validation") 
+    (($.configuration.mandatoryCustomClaims.value reduce $) == p('jwt.claims')) 
+    	else null,
+    audienceCompliant: if ($.template.assetId == "jwt-validation" and (audience != null))
+    $.configuration.supportedAudiences splitBy "," contains (audience) 
+    	else null    
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>	
+</mule>

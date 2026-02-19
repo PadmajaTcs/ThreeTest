@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="sync-suppliers-to-one-workday-scheduler-flow" doc:id="45b44443-73ad-4c2f-ae9a-fbde2e05dd6e" maxConcurrency="1">
+    <scheduler doc:name="sync suppliers to one" doc:id="9f295436-cc4f-45af-bb5d-e6ec0b9e6a29">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2one.syncSuppliers}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="b1d58509-6ee6-46da-b7d4-a0fe0ec6daf3">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+/*
+* 20250717 - shubham singh - global config variable creation
+*/
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="#[%dw 2.0&#10;/*&#10;* 20250717 - shubham singh - vendorNumber variable creation&#10;*/&#10;output application/json&#10;---&#10;attributes.queryParams.intId default Mule::p('integrationId.1042')]" doc:name="integration id" doc:id="30602021-1ef0-4473-99fb-fcf29a213c8f" variableName="intId"/>
+    <choice doc:name="scheduler status check" doc:id="dd010eab-5d7d-42ee-9058-d6b644b0c274">
+      <when expression="#[vars.globalconfigvariable.Schedulers.ONE.syncSuppliers  as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled suppliers" doc:id="5501e0e5-ca3b-47d0-b3ec-6aecc3f6e0d9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduler for suppliers to one integration&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1042" doc:id="acf7f995-1415-465a-90a1-7225b4165572">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1042",
+	"action": "Sync suppliers from GSM to One",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncSuppliers/syncSuppliers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="dba55bdd-63a3-4601-8d1c-5076be50e5b1" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="224c1e36-e863-4e24-b960-db62505a6c10" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync suppliers bms papi call subflow flow reference" doc:id="58d0c6e3-ab47-4d03-9234-cecc94875ec7" name="sync-suppliers-bms-papi-call-subflow"/>
+        <logger level="INFO" doc:name="end scheduler suppliers" doc:id="10d41f5a-83a2-487a-9360-9b9d26b53ea5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduler for suppliers to one integration&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler suppliers" doc:id="4b99f1ff-7cef-4e3a-8b12-1f6d4a0152b4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled suppliers because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="sync-suppliers-bms-papi-call-subflow" doc:id="0da586b1-54b4-4129-8f3b-e4f4fce53f51">
+    <logger level="INFO" doc:name="start sync suppliers subflow" doc:id="5a2cf8e6-098b-49ff-a952-3a4f111530e1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call post suppliers of PAPI https://&quot; ++ p('papi.bmsCore.config.host') ++ &quot;:&quot; ++ p('papi.bmsCore.config.port') ++ p('papi.bmsCore.config.basePath') ++ p('papi.bmsCore.resources.syncSuppliers.path')&#10;}]"/>
+    <http:request method="POST" doc:name="request to papi bms core" doc:id="21ef36fd-1887-47ad-8765-cb03c526a05d" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.syncSuppliers.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId,
+	(if(!isEmpty(vars.vendorNumber)) "vendorNumber" : vars.vendorNumber else {})
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end sync suppliers subflow" doc:id="7eedaa87-a72f-4843-89c0-73172409d920" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Sync Suppliers subflow&quot; &#10;}]"/>
+  </sub-flow>
+  <flow name="gsm-workday-suppliers-scheduler-flow" doc:id="edfd55ac-2bee-4e83-9d5b-70a207d1c2cf" maxConcurrency="1">
+    <scheduler doc:name="every 15 mins" doc:id="b9088e21-8dd5-4619-8ba5-a276c98eab65">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2workday.syncSuppliers}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global properties" doc:id="4e11190a-c359-4e52-acca-23d70ee2672d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler status check" doc:id="d2d6f0c8-29eb-45ed-94f4-407f7e3ceb33">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.syncSuppliers as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="started scheduled sync of suppliers from gsm to workday" doc:id="d64b20a2-875d-468f-ab4d-a01391e5817c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Started Scheduled Sync of Suppliers from GSM to Workday&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be logged in Azure Table INT1041" doc:id="b2b9dab1-12ed-45b4-b8b7-2db16e5adbbd">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1041",
+	"action": "Sync Suppliers from GSM to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncSuppliers/syncSuppliers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="f9c73472-7ae0-4f72-8a7e-e055fae4b3da" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="61143807-167e-49ff-be5a-18ddc815dec0" name="azurestorageFlow"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;Mule::p('integrationId.1041')]" doc:name="integration id" doc:id="55a5f137-43b3-4c63-b8c6-e33d13037aba" variableName="intId"/>
+        <flow-ref doc:name="sync supplier flow" doc:id="8bb620f5-4b02-4bb7-bb23-7b86a858c4a8" name="sync-suppliers-bms-papi-call-subflow"/>
+        <logger level="INFO" doc:name="end scheduled sync of suppliers from gsm to workday" doc:id="110f998e-c9cd-4a89-88c0-414b5496ee67" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled sync of Suppliers from GSM to Workday&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled sync suppliers from gsm to workday if off" doc:id="8efba39d-41e1-4587-ad66-5acdfa2d17af" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduler to sync Suppliers from GSM to Workday because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

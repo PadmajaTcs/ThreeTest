@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<flow name="gsm-generic-outbound" doc:id="3b043d4e-5a5c-4635-bddf-b3d05260e7e8" >
+		<logger level="INFO" doc:name="info logger" doc:id="2afb8bb2-ae25-48bb-9a2e-c2e2c21ead6e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start gsm generic outbound sapi&quot; &#10;}]"/>
+		<ee:transform doc:name="query params" doc:id="7513930f-eb9a-4a5a-b788-06d59c854087" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.intId]]></ee:set-variable>
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.batchId]]></ee:set-variable>
+				<ee:set-variable variableName="lastRunDate" ><![CDATA[%dw 2.0
+output application/java
+---
+((vars.eventQueryParams.lastRunDate >> "CET") as DateTime as String {format: "dd-MMM-yyyy HH:mm:ss"}) default null]]></ee:set-variable>
+				<ee:set-variable variableName="fileName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.fileName default null]]></ee:set-variable>
+				<ee:set-variable variableName="propertyName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyName default ""]]></ee:set-variable>
+				<ee:set-variable variableName="propertyValue" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyValue default null]]></ee:set-variable>
+				<ee:set-variable variableName="transactionName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[if(vars.transactionName != null) vars.intId ++ ".outbound." ++ vars.transactionName ++ ".pattern"&#10;else vars.intId ++ ".outbound.pattern"]' doc:name="pattern variable" doc:id="f34f9011-8e98-4e12-94a0-7b85a313af29" variableName="pattern"/>
+		<choice doc:name="staging ?" doc:id="8b4fbfb7-a9b8-4695-88c3-3d47f6211325" >
+			<when expression='#[p(vars.pattern) == "storedProcedure"]'>
+				<flow-ref doc:name="flow reference to stored proc flow" doc:id="e2664120-02d3-4530-a657-b06b14478441" name="storedproc-subflow"/>
+			</when>
+			<when expression='#[p(vars.pattern) == "query"]'>
+				<flow-ref doc:name="flow reference to staging sub flow" doc:id="0223b037-93fe-4c06-87b6-9d479b38cc7a" name="staging-subflow" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="info logger" doc:id="d8ec338a-57b9-42e1-993e-c972791d6cac" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;pattern not found&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="to camelize" doc:id="36834186-5695-4411-b1e7-34eba35b0a01" >
+			<ee:message >
+				<ee:set-payload resource="dwl/commons/generic_camelize.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end logger" doc:id="648c3347-2304-4d45-a1d3-58aabeae91f4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End gsm generic outbound sapi&quot; &#10;}]"/>
+		<error-handler >
+			<on-error-propagate enableNotifications="true"
+				logException="true" doc:name="On Error Propagate"
+				doc:id="00cd2ed1-8349-4647-beb6-c76c33649eaf">
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM Generic Outbound] [Int#&quot; ++ (vars.intId default &quot;&quot;) ++ &quot;: Generic Outbound] [Error]&quot;]"
+					doc:name="email subject"
+					doc:id="56123b04-b4e1-4831-925f-623c503bfcd8"
+					variableName="emailSubject" />
+				<set-variable
+					value="#[vars.globalconfigvariable.Notifications.gsmGeneric.ToAddress default &quot;&quot; as String splitBy(';')]"
+					doc:name="email to address"
+					doc:id="a180e877-cd21-4780-a3df-4da5499760ea"
+					variableName="toAddress" />
+				<set-variable value='#["noreply-int"++ vars.intId ++ "@bms.who.int"]'
+					doc:name="email from address"
+					doc:id="96b9b7d6-9d3e-406c-9fbb-125312e02a81"
+					variableName="fromAddress" />
+				<set-variable doc:name="attachment name"
+					doc:id="c472ccc9-250d-4714-bf4d-3e2a16cc8196"
+					variableName="attachmentName" value='#[""]'/>
+				<ee:transform doc:name="prepare email body" doc:id="6adc6a1e-d2d7-4afa-a360-86e66a454243">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationCategory: "Error",
+	integrationID: (vars.intId default ""),
+	integrationAction: "GSM Generic Outbound",
+	messageInfo: "Error",
+	messageDetails: error.description,
+	transactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+Output error message from Stored Procedure:  <strong>" ++ (vars.errorMessageFromSP as String default "") ++ "</strong><br>
+<br>
+",
+	fileName: "/sapi-gsm-core-hq/implementation/src/main/mule/gsmGenericOutbound/gsmGenericOutbound.xml",
+	messageUniqueId: "7710f85e-8d1a-4aa7-8dfc-43ee5b29e1f2"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="create email body" doc:id="0a269299-4565-4645-bf2d-8a2cb94d07f4">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/mapping/outbound/email_content.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<!-- [STUDIO:"send email"]<flow-ref doc:name="send email"
+					doc:id="ba64c5b7-7053-4045-830c-50898839e2a0" name="sendEmail" /> [STUDIO] -->
+			</on-error-propagate>
+		</error-handler>
+	
+</flow>
+	<sub-flow name="staging-subflow" doc:id="e9be1330-bb68-464f-b8b5-fa4e22419443" >
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_select_query.sql", "text/plain")&#10;else readUrl("classpath://queries/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_select_query.sql", "text/plain")]' doc:name="staging query" doc:id="92aa9b38-c945-4517-bd5d-aa0d0ff97735" variableName="stagingQuery" />
+				<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_select_input.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_select_input.dwl", "text/plain")]' doc:name="staging inputparams path" doc:id="43b2985f-28f7-4972-adcb-3923e1ba4412" variableName="stagingInputParamsPath" />
+				<ee:dynamic-evaluate doc:name="dynamic evaluate staging inputparams" doc:id="1df910a3-c8d0-40e9-a112-cdb108da96b9" expression="#[vars.stagingInputParamsPath]" target="stagingInputParams" />
+				<db:select doc:name="staging select" doc:id="ccb2d36f-55c0-44a8-a5c3-c849f9152c6c" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" queryTimeout="#[p('dbOracle.queryTimeout')]">
+					<db:sql><![CDATA[#[vars.stagingQuery]]]></db:sql>
+					<db:input-parameters><![CDATA[#[vars.stagingInputParams]]]></db:input-parameters>
+				</db:select>
+	</sub-flow>
+	<sub-flow name="storedproc-subflow" doc:id="da05f03b-b3b0-49a2-a0c9-89b17f87f1ab" >
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_process_query.sql", "text/plain") &#10;else readUrl("classpath://queries/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_process_query.sql", "text/plain")]' doc:name="storedproc query" doc:id="5fbbbeea-942b-4d92-a686-17c2f50c8c42" variableName="storedProcQuery" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_process_input.dwl", "text/plain") &#10;else readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_process_input.dwl", "text/plain")]' doc:name="storedproc inputparams path" doc:id="5340f041-cd84-4f13-8fd3-b8a79f4a7174" variableName="storedProcInputParamsPath" />
+		<ee:transform doc:name="storedproc outputparams path" doc:id="f79d5113-90c4-45c4-9e04-20e6e3364fe8" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="storedProcOutputParamsPath" ><![CDATA[%dw 2.0
+output application/json
+---
+if(vars.transactionName != null) readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_process_output.dwl", "text/plain") 
+else readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_process_output.dwl", "text/plain")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:dynamic-evaluate doc:name="dynamic evaluate storedproc inputparams" doc:id="5f57d91d-6f76-4ea4-a8ec-c211ec4c733f" expression="#[vars.storedProcInputParamsPath]" target="storedProcInputParams" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate storedproc outputparams" doc:id="a422e5aa-bdad-482b-9610-fb7221ec8791" expression="#[vars.storedProcOutputParamsPath]" target="storedProcOutputParams" />
+		<db:stored-procedure doc:name="execute stored procedure" doc:id="b31aa789-05f4-4651-8a5c-9ad1ce4c8c3b" config-ref="Database_Config_oracle" outputParameters="#[vars.storedProcOutputParams]" transactionalAction="NOT_SUPPORTED" queryTimeout="#[p('dbOracle.executeQueryTimeout')]">
+			<db:sql><![CDATA[#[vars.storedProcQuery]]]></db:sql>
+			<db:input-parameters><![CDATA[#[vars.storedProcInputParams]]]></db:input-parameters>
+		</db:stored-procedure>
+		<ee:transform doc:name="capitalize" doc:id="852fc2af-6ca2-4bd0-bce5-e51ee0a0e34c" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload mapObject ((value, key) -> (upper(key)): value)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<choice doc:name="stored proc success ?" doc:id="16e31452-0139-4dc3-b800-d5b34002e419">
+			<when expression='#[!(["running", "success", "completed", "program submitted"] contains lower(payload.P_STATUS))]'>
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;"Error in Executing GSM package with Error message: " ++ if(payload.P_ERROR_MESSAGE != null) payload.P_ERROR_MESSAGE  else payload.P_ERR_MESG default "Error from SP"]' doc:name="error message" doc:id="92973e7e-2109-4816-ab6f-e35b3a973759" variableName="errorMessage" />
+				<logger level="INFO" doc:name="error from gsm package" doc:id="4f82dafc-aa75-428d-a9e6-ad3953b8bfb9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': (vars.errorMessage) ++ &quot; for INT-&quot; ++ (upper(vars.intId)) default &quot;&quot; &#10;}]" />
+				<set-variable value='#[""]' doc:name="set variable error message from sp" doc:id="f886a1b6-88e2-44b5-b465-92ec8e26ab48" variableName="errorMessageFromSP" />
+				<raise-error doc:name="stored proc custom error" doc:id="534188c5-ef03-4cb9-a68b-dfd2a644271e" type="ANY" description="#[vars.errorMessage]" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="success from gsm package" doc:id="bc2abea1-3e5c-4a1e-ac94-34a2d28d6499" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Success in Executing GSM package for INT-&quot; ++ (upper(vars.intId)) default &quot;&quot; &#10;}]" />
+				<ee:transform doc:name="sp response" doc:id="29b3ce2c-c8a4-4786-a2c0-1525d5135aa4" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+			
+		</choice>
+		<set-variable value='#[if(vars.transactionName != null) vars.intId ++ ".outbound." ++ vars.transactionName ++ ".staging" &#10;else vars.intId ++ ".outbound.staging"]' doc:name="pattern variable" doc:id="9aafa64e-b34c-4aed-9640-de2aee268733" variableName="pattern"/>
+		<choice doc:name="staging table required ?" doc:id="03a7a998-0eae-4148-8921-b712418a8256">
+			<when expression="#[Mule::p(vars.pattern) == 'Y']">
+				<flow-ref doc:name="flow reference to staging subflow" doc:id="2541c2d4-d57a-4181-913b-f62a52f0978b" name="staging-subflow"/>
+			</when>
+		</choice>
+	</sub-flow>
+
+</mule>

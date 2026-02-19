@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:cloudhub="http://www.mulesoft.org/schema/mule/cloudhub"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/cloudhub http://www.mulesoft.org/schema/mule/cloudhub/current/mule-cloudhub.xsd">
+	<flow name="bmscheckFlow" doc:id="6af34937-f6e5-456a-956e-133281b33042" >
+		<logger level="INFO" doc:name="Start BMS Check" doc:id="ccfe315a-3831-401f-b339-ac42f871e14a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start BMS Check&quot; &#10;}]" />
+		<flow-ref doc:name="Test Secured Property" doc:id="6f15bdc9-cd08-4936-8491-faa6f8314668" name="bmscheckFlow_readsecuredproperty" />
+		<choice doc:name="Choice" doc:id="5087f397-35fc-40d7-9582-2b0f7fd2fedb" >
+			<when expression='#["connections" == vars.eventQueryParams.action]'>
+				<flow-ref doc:name="Test Connection (connectionstatus)" doc:id="090e66be-ba48-44f7-83ef-de95b25eaabc" name="bmscheckFlow_testConnection" />
+				<set-variable value="#[Mule::p('dbOracle.sid') ++ &quot;@&quot; ++ Mule::p('dbOracle.host') ++ &quot;:&quot; ++ Mule::p('dbOracle.port')]" doc:name="Set connectionstatus3" doc:id="3e2ab2e4-21ef-4d64-9f47-950d75d2a2b4" variableName="connectionstatus3" />
+			</when>
+			<otherwise >
+				<set-variable value='#["Not tested"]' doc:name="Set connectionstatus" doc:id="7d0b4c86-8bf5-49c6-8383-b2e2421163a8" variableName="connectionstatus" />
+				<set-variable value='#["Not tested"]' doc:name="Set connectionstatus3" doc:id="40ca611a-35b0-4c7b-b0b2-3052b7632911" variableName="connectionstatus3" />
+			</otherwise>
+		</choice>
+		<choice doc:name="Choice" doc:id="1a74a248-1bde-45f5-9e91-7cba48873211" >
+			<when expression='#["yes" == vars.eventQueryParams.email]'>
+				<flow-ref doc:name="sendEmail (connectionstatus2)" doc:id="b03157f7-4664-4caf-b85a-a47d87f0129f" name="bmscheckFlow_testConnection_email" />
+				<flow-ref doc:name="check notification (notificationvariable)" doc:id="48aa1089-1ff5-4113-bc43-2062381598e0" doc:description="5-Jan-23: We do not use anymore cloudhub. We will use email through sendgrid" name="bmscheckFlow_checknotification" />
+			</when>
+			<otherwise >
+				<set-variable value='#["Not tested"]' doc:name="Set connectionstatus2" doc:id="7b42b153-883f-4b5b-b20e-d690359b1e9e" variableName="connectionstatus2" />
+				<set-variable value='#["Not tested"]' doc:name="Set notificationvariable" doc:id="a2283233-24b0-4f9b-90c8-817028dfd1c0" variableName="notificationvariable" />
+			</otherwise>
+		</choice>
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	APIName: &quot;sapi-gsm-core-hq&quot;,&#10;    APIPhase: &quot;phase  3.0&quot;,&#10;	DateTime: now() &gt;&gt; &quot;Europe/Paris&quot;,&#10;	ReadSecuredProperty: vars.securedpropvalue,&#10;	CheckConnectionGSM: vars.connectionstatus,&#10;	GSMDetails: vars.connectionstatus3,&#10;	CheckSendGrid: vars.connectionstatus2,&#10;	CheckCloudHubNotification: vars.notificationvariable,&#10;	Env: Mule::p('mule.env'),&#10;	Action: vars.eventQueryParams.action,&#10;	GlobalConfig: vars.globalconfigvariable&#10;}]" doc:name="Set Payload" doc:id="850e1e00-4e1a-48af-b380-69cd07eca780" />
+		<logger level="INFO" doc:name="End BMS Check" doc:id="76e37008-413f-46fc-9d89-628f4041ee94" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End BMS Check&quot; &#10;}]" />
+	</flow>
+	<flow name="bmscheckFlow_checknotification" doc:id="c914cdf7-8a3f-4e71-8e04-78339e332d99" doc:description="5-Jan-23: We do not use anymore cloudhub. We will use email through sendgrid">
+			<set-variable value='#["OK"]' doc:name="Set notificationvariable" doc:id="7588eb35-8fe2-4779-9beb-4836e8171b50" variableName="notificationvariable" />
+		<cloudhub:create-notification domain="${cloudhub.domain}" doc:name="Create Notification" doc:id="cf8ecb5f-3f06-4a9d-8516-497f4ae37206" config-ref="CloudHub_Config" priority="ERROR" transactionId="#[uuid()]">
+			<cloudhub:message ><![CDATA[#["ERROR_SENDING_EMAIL_WITH_SENDGRID : This is a test message to confirm that the notifications are working fine from MuleSoft. There is no issue with SendGrid. No action required. Environment:" ++ Mule::p('mule.env')]]]></cloudhub:message>
+		</cloudhub:create-notification>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="aadbe483-b86d-4c8f-997c-24876ca263a5" >
+				<set-variable value='#["ERROR"]' doc:name="Set notificationvariable" doc:id="fd613265-9e5c-49b0-ab26-12e71deb5c84" variableName="notificationvariable" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_readsecuredproperty" doc:id="85e76e9b-aadc-49ea-8dfa-cf10f9aebf25" >
+		<set-variable value='#[Mule::p("secure::sapi.gsmCore.config.appname")]' doc:name="Set Variable" doc:id="7d297399-b357-4d71-a5b1-dad4c6f3b7ba" variableName="securedpropvalue"/>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b104f244-b574-4d2a-a607-f18963032a94" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="986c0136-5b5c-477b-b099-849d2e742663" variableName="securedpropvalue" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_testConnection" doc:id="aa4ca626-22d2-4b09-8244-a5e4b07c997e" >
+		<set-variable value='30' doc:name="Force short timeout" doc:id="5ccb16ea-cdfa-4034-84a2-3c18cc5506d5" variableName="forceshorttimeoutinseconds" />
+		<logger level="INFO" doc:name="Log error description2" doc:id="aa4e9941-78e7-4af0-907b-c382b16ea6f8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Calling select * from DUAL&quot; &#10;}]" />
+		<db:select doc:name="Test gsm1" doc:id="029b55dc-7f65-418b-828a-edf5ad7397fd" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" queryTimeout="#[vars.forceshorttimeoutinseconds]">
+			<db:sql><![CDATA[select * from DUAL]]></db:sql>
+		</db:select>
+		<logger level="INFO" doc:name="Log error description" doc:id="ff6dc968-c9bf-4025-81c1-395e1b18b09e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Calling stored procedure ${file::queries/purchaserequisition/purchaserequisition-process.sql}&quot; &#10;}]" />
+		<db:stored-procedure doc:name="Stored procedure" doc:id="dc93f89b-3b8e-4e03-920d-08be3cd0d768" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" queryTimeout="#[vars.forceshorttimeoutinseconds]">
+			<db:sql><![CDATA[${file::queries/purchaserequisition/purchaserequisition-process.sql}]]></db:sql>
+			<db:parameter-types >
+				<db:parameter-type key="p_run_id" type="VARCHAR" />
+			</db:parameter-types>
+			<db:input-parameters ><![CDATA[#[{
+	p_run_id: "b6074d23-3525-4afb-9d26-a57b78a927cc"
+}]]]></db:input-parameters>
+			<db:output-parameters>
+				<db:output-parameter key="p_status" type="VARCHAR" />
+				<db:output-parameter key="p_registration_num_gsm" type="VARCHAR" />
+				<db:output-parameter key="p_error_mesg" type="VARCHAR" />
+			</db:output-parameters>
+		</db:stored-procedure>
+		<logger level="INFO" doc:name="Log error description1" doc:id="79d8af66-51af-4621-9751-0f2d622cda2f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Calling select count(person_id) from apps.per_all_people_f&quot; &#10;}]" />
+		<db:select doc:name="Test gsm" doc:id="a4fde5e7-6f2f-427c-a76d-43037e700265" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED">
+			<db:sql><![CDATA[select count(person_id) from apps.per_all_people_f]]></db:sql>
+		</db:select>
+		<set-variable value='#["OK"]' doc:name="Set connectionstatus" doc:id="dd581e33-5cf4-4881-9ef8-ad8b81b164d9" variableName="connectionstatus"/>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="e36c7bdd-8fef-4831-b43a-1152e6f86340" >
+				<set-variable value='#["ERROR"]' doc:name="Set connectionstatus" doc:id="c9150971-112b-4caa-bccb-8ebe554c988b" variableName="connectionstatus" />
+				<ee:transform doc:name="Transform Message" doc:id="50be7408-0ac4-4cb6-a789-2fbb2e09293f">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+error]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="ERROR" doc:name="Log error description" doc:id="615d166f-92f9-4763-9fb5-e70de1cdf030" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Error with GSM database. Look at payload for error details&quot; &#10;}]" />
+			
+</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_testConnection_email" doc:id="67b27005-7eea-46ca-b545-0c1aeb1bb7a5" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Test email BMS Check for sapi-gsm-core&quot;]" doc:name="emailSubject" doc:id="7a8123b4-c50c-451a-bc9e-e6552b9c8f50" variableName="emailSubject" />
+		<set-variable value="#[vars.globalconfigvariable.BMSCheck.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="b7ca6a09-e861-46c5-b7c6-e2c4be6275f6" variableName="toAddress" />
+		<set-variable value="${email.bmscheck.fromaddress}" doc:name="emailFromAddress" doc:id="665496f5-7f78-4339-8693-405ecf60cc06" variableName="fromAddress" />
+		<ee:transform doc:name="Transform Message" doc:id="61f9536f-f602-4014-b9c2-f8452b92ea3f">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContent"><![CDATA[%dw 2.0
+output text/plain
+---
+"environment:" ++ Mule::p('mule.env') ++ "<br>
+filename: /sapi-gsm-core-hq/src/main/mule/checks/bmscheck.xml<br>
+message: No error reported during the BMS check"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+<!-- [STUDIO:"emailContent"]		<set-variable value="Test email BMS Check for papi-bms-scheduler" doc:name="emailContent" doc:id="5b887a1c-77af-4e9d-ba50-bb3c5d68f14e" variableName="emailContent" /> [STUDIO] -->
+		<flow-ref doc:name="sendEmail" doc:id="b977a343-e082-4a93-8d2f-5fbf9cf104ee" name="sendEmail" />
+		<set-variable value='#[payload]' doc:name="Set connectionstatus2" doc:id="ac480183-aa5c-4f5b-a3fd-201fba4e61b9" variableName="connectionstatus2" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="70cc137c-bf66-4a94-bbf7-c5f7839972e1" >
+				<set-variable value='#["ERROR"]' doc:name="Set connectionstatus2" doc:id="bde43e16-241c-4d98-b446-35da04c461dc" variableName="connectionstatus2" />
+				<logger level="ERROR" doc:name="Log error description" doc:id="fc131d94-948e-4d50-9740-c5c6559c6768" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

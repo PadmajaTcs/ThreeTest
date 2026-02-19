@@ -1,0 +1,386 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:batch="http://www.mulesoft.org/schema/mule/batch" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+  <flow name="sync-cvent-contacts-scheduler" doc:id="824d04ed-187e-493b-9db1-dacf41cdce4b" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="7dff855a-0e49-4554-a17e-90fa44ebb471">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.cvent2entraid.cventContacts}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="0c6ed9a4-70dd-493f-9da3-3d0f1c042523">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="98eb074b-0ba7-4d49-a4d0-1234a72002e9">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.syncContacts as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled contacts Cvent to EntraID" doc:id="7b092998-b46f-462f-847c-6cf3c09fac18" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start scheduled contacts Cvent to EntraID&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT1108" doc:id="4d673e6d-4827-4f5a-9cf2-211e2c0dbd02">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1108",
+	"action": "Fetch contacts from Cvent to EntraID",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/costcenterandfunds/costcenterandfunds.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="4eda9394-1377-48fd-aa1d-5f1f5af65906" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="073064a8-b19b-48c1-837c-151a64f4566d" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync contacts" doc:id="3c6830fe-2723-47e9-919e-6c56e485e1bc" name="sync-contacts"/>
+        <logger level="INFO" doc:name="end scheduled contacts Cvent to EntraID" doc:id="f94b2210-6f61-452f-a149-60c422254c63" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of scheduled contacts Cvent to EntraID&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled contacts Cvent to EntraID" doc:id="35eb05a2-1bfe-4d36-ae9c-c224a2169790" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;scheduled contacts Cvent to EntraID&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="788a18d5-a4d5-4d78-a913-5aa271182440" type="APP:ENTRAID, APP:CVENT">
+        <flow-ref doc:name="os-error-email" doc:id="badf9998-4b89-4158-a143-67191799d4e3" name="contacts-update-error"/>
+      </on-error-propagate>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="1bd3eb1f-1c87-42a3-b5fc-ffde23c72674">
+        <flow-ref doc:name="os-error-email" doc:id="9d4648ae-a6b3-4887-86f6-9924d89861d9" name="os-error-email"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="os-error-email" doc:id="77ff68c8-7def-43ca-9d03-fd37168b945f">
+    <set-variable doc:name="emailSubject" doc:id="eb9bbbe0-7a53-4cde-a8f5-d6da71dcf8c8" variableName="emailSubject" value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1108] [Guest accounts from CVENT] [Error]&quot;]"/>
+    <set-variable value="${email.contactsUpdate.fromAddress}" doc:name="emailFromAddress" doc:id="2fe7c844-ce06-4e9e-9998-9fb71dfa2c47" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.getContactToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="f91bdc77-758d-48ce-9cb8-0efc7d2d1a33" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="0ee99e1d-d47b-4b29-9aa1-1bab3cc06394">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "1108",
+	IntegrationAction: "n/a",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.errorMessage.payload.message default error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/cvent2entraid/syncCventContacts.xml",
+	MessageUniqueId: "d26e5fab-1f94-4e77-8372-01d43e484d9b"
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="1656bc7f-0826-4a95-a3f7-707a1c27e4b6">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="333a7672-5948-444b-9b90-a435939f94de">
+      <when expression="#[!isEmpty(vars.updateResult)]">
+        <set-variable value="#[&quot;ContactsUpdateReport.xlsx&quot;]" doc:name="attachmentName" doc:id="cd90eb72-519a-4a90-8d59-4126779302e0" variableName="attachmentName"/>
+        <ee:transform doc:name="emailAttachment" doc:id="3d53f356-3ee1-4911-9e8f-ee69ef6eb7b3">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailAttachment"><![CDATA[output application/xlsx header = true
+---
+ContactsUpdateReport: vars.updateResult map {
+	ID: $.id,	
+	FirstName: $.firstName,
+	LastName: $.lastName,
+	Email: $.email,
+	UserExists: $.userExists,
+	Action: $.status,
+	Status: if (isEmpty($.errorDescription)) "Success" else "Error",
+	ErrorDescription: $.errorDescription
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </when>
+    </choice>
+    <flow-ref doc:name="sendEmail" doc:id="323b1ea5-752c-429c-aff4-4dc1c3599110" name="sendEmail"/>
+  </sub-flow>
+  <sub-flow name="contacts-update-error" doc:id="9707ab4f-e592-48e1-9032-8a39c5566700">
+    <ee:transform doc:name="emailSubject" doc:id="34353473-4379-4b90-ae9d-cd2426e88012">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="emailSubject"><![CDATA[%dw 2.0
+output application/java
+var status = if (isEmpty(vars.updateResult.errorMessage)) "Success" else "Error"
+---
+"[" ++ Mule::p('mule.env') ++ "] [1108] [Guest accounts from CVENT] [" ++ status ++ "]"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${email.contactsUpdate.fromAddress}" doc:name="emailFromAddress" doc:id="4f6f8d58-f7c8-4b65-9012-53907d561a49" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.updateAccountToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="6847f91e-b174-4897-9b41-d9a3ecc32473" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="da2284bc-5698-4a7f-90ae-77af8c31256d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+var details = vars.updateResult filter (!isEmpty($.errorMessage))
+var messageDetails = details map ($.email ++ " - " ++ $.errorMessage)
+---
+{
+	notificationcategory: if (isEmpty(details)) "Success" else "Error",
+	IntegrationID:  "1108",
+	IntegrationAction: "n/a",
+	Messageinfo: if (isEmpty(details)) "Success" else "Error from scheduler",
+	MessageDetails: if (isEmpty(details)) "" else messageDetails joinBy ("<br>"),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/cvent2entraid/syncCventContacts.xml",
+	MessageUniqueId: "d26e5fab-1f94-4e77-8372-01d43e484d9b"
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="e7f01ed9-24f6-44b3-b869-19a385a9934b">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="55774ed1-1ca1-4b32-b1e6-e3c752530c51">
+      <when expression="#[!isEmpty(vars.updateResult)]">
+        <set-variable value="#[&quot;ContactsUpdateReport.xlsx&quot;]" doc:name="attachmentName" doc:id="18539841-97d3-424c-b2cf-9fc26f436340" variableName="attachmentName"/>
+        <ee:transform doc:name="emailAttachment" doc:id="3d2cca16-d3cc-4587-8770-765b972579da">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailAttachment"><![CDATA[output application/xlsx header = true
+---
+ContactsUpdateReport: vars.updateResult map {
+	ID: $.id,	
+	FirstName: $.firstName,
+	LastName: $.lastName,
+	Email: $.email,
+	UserExists: $.userExists,
+	Action: $.status,
+	Status: if (isEmpty($.errorMessage)) "Success" else "Error",
+	ErrorDescription: $.errorMessage
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </when>
+    </choice>
+    <flow-ref doc:name="sendEmail" doc:id="a0517aea-9612-4be0-adc2-fd5646f065d5" name="sendEmail"/>
+  </sub-flow>
+  <sub-flow name="sync-contacts" doc:id="02e5550d-7a3e-4b8d-a91f-ddd28e5f07c4">
+    <logger level="INFO" doc:name="start sync delegations flow" doc:id="11c2c6cc-7026-4267-82a4-bb4112001894" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of GSM to SPM Delegations Sync Flow&quot; &#10;}]"/>
+    <ee:transform doc:name="lastrun params" doc:id="238a883f-67fc-4334-8395-38f2097ac842">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": Mule::p('objecstoretypes.contacts.getTime.type'),
+	"action": Mule::p('objecstoretypes.contacts.getTime.action'),
+	"intId": vars.intId,
+	"batchId": vars.batchId
+}]]></ee:set-variable>
+        <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+output application/java
+---
+"${integrationId.1108}"]]></ee:set-variable>
+        <ee:set-variable variableName="batchId"><![CDATA[%dw 2.0
+output application/java
+---
+uuid()]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="3b19a676-98b0-4866-9d17-59cf0ff9d7dd">
+      <when expression="#[isEmpty(payload.lastRunTime)]">
+        <flow-ref doc:name="flow reference to retrieve last rundate time from objstore" doc:id="cc3187c7-a747-487e-91f8-036f301878d7" name="retrieve-last-rundateTime-from-os" target="lastRunDate" targetValue="#[payload.objectproperties.lastdatetimerun[0]]"/>
+      </when>
+    </choice>
+    <ee:transform doc:name="store curent time" doc:id="63a81f3f-a46a-4a4a-baae-d4694b7401ad">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="currentDateTime"><![CDATA[%dw 2.0
+output application/java
+---
+payload.lastRunTime default now()]]></ee:set-variable>
+        <ee:set-variable variableName="email"><![CDATA[%dw 2.0
+output application/java
+---
+payload.email]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="get cvent and entraid token" doc:id="0d18956f-ac43-493e-9967-6def1044085b" name="get-tokens"/>
+    <try doc:name="Try" doc:id="4dd85431-c498-4c4f-99c8-bf2a4d3c8bcc">
+      <flow-ref doc:name="get cvent contacts" doc:id="224b42f7-b8a5-46b6-b6db-15ee9641b61f" name="get-cvent-contacts"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="543af8ac-37a3-4e7e-bebc-e356ea8fff9f">
+          <validation:is-true doc:name="cvent errors" doc:id="5c6653ce-a16e-4e3b-b03a-630551a97e65">
+            <error-mapping targetType="APP:CVENT"/>
+          </validation:is-true>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <foreach doc:name="For Each" doc:id="690eddf1-8fa4-44b4-afb9-18c865ee2b7a" collection="#[vars.contacts]">
+      <ee:transform doc:name="update guest account in entraID request" doc:id="e155b674-0fb4-4208-af34-693d9ae086b1">
+        <ee:message>
+          <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  invitedUserDisplayName: payload.lastName ++ ', ' ++ payload.firstName,
+  invitedUserEmailAddress: payload.email,
+  customSecurityAttributes: {
+    BMS: {
+      status: payload.status
+    }
+  }
+}]]></ee:set-payload>
+        </ee:message>
+        <ee:variables>
+          <ee:set-variable variableName="reportData"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	id: payload.id,
+	firstName: payload.firstName,
+	lastName: payload.lastName
+}]]></ee:set-variable>
+				</ee:variables>
+		</ee:transform>
+			<choice doc:name="Choice" doc:id="cdecb445-5cce-4e9a-9626-2ba2cca3e983" >
+				<when expression="#[!isEmpty(payload.invitedUserEmailAddress)]">
+					<flow-ref doc:name="update guest account in entraID" doc:id="9f34d781-d47a-4a18-8bba-9af22e57ed4e" name="request-sapi-extsys-entraid-update-contacts" />
+					<ee:transform doc:name="acc result" doc:id="976707b5-4c23-4856-ba0f-d8c925fb5749">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="updateResult"><![CDATA[%dw 2.0
+output application/json
+---
+vars.updateResult default [] ++ [(vars.reportData ++ payload)]]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+				</when>
+				<otherwise >
+					<logger level="INFO" doc:name="skip processing for empty email" doc:id="c073e49e-d563-4526-beb1-a3f4b292ba32" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;processing skipped for: &quot; ++ (payload.invitedUserDisplayName default &quot;&quot;) &#10;}]" />
+					<ee:transform doc:name="acc result" doc:id="a1d6e442-2919-4305-99ea-43f4c90e4779">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="updateResult"><![CDATA[%dw 2.0
+output application/json
+---
+vars.updateResult default [] ++ [(vars.reportData ++ {
+  status: "Processing skipped",
+  email: ""
+})]]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</otherwise>
+			</choice>
+		</foreach>
+		<flow-ref doc:name="post objstore" doc:id="6966a6ed-0aa7-4269-9d89-181676019025" name="post-contacts-lastrundate-objstore" />
+		<validation:is-true doc:name="check for errors" doc:id="e09e7e2f-f2b0-4e99-8784-e65bfd90406f" expression="#[isEmpty(vars.updateResult.errorMessage)]">
+			<error-mapping targetType="APP:ENTRAID" />
+		</validation:is-true>
+		<flow-ref doc:name="send report" doc:id="0f76633a-d97b-481a-ae5e-cf6a120f3c84" name="contacts-update-error"/>
+	</sub-flow>
+	<sub-flow name="get-cvent-contacts" doc:id="a99d2e3e-1201-43fe-bc8c-f5387d94b0fd" >
+		<ee:transform doc:name="set query params" doc:id="4066e91a-1b97-473a-8d40-55b4a30a15eb" >
+			<ee:message >
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+{
+	limit: "${sapi.extsys.resources.contacts.limit}" as Number,
+	lastRunDate: vars.lastRunDate default vars.currentDateTime default "",
+	currentToken: payload.nextToken,
+	email: vars.email
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="get cvent contacts" doc:id="88917f2a-edab-459a-9c7c-e2a6c48c31cf" name="request-sapi-extsys-cvent-contacts"/>
+    <ee:transform doc:name="acc contacts" doc:id="e83cc0c2-2c4b-4a1b-a3b5-2a7764a7aab5">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="contacts"><![CDATA[%dw 2.0
+output application/java
+---
+vars.contacts default [] ++ payload.data]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="8ec629b8-dc1e-42da-99d6-83dd349fa47c">
+      <when expression="!isEmpty(payload.nextToken)">
+        <flow-ref doc:name="loop contacts" doc:id="d6621bcb-1c30-49da-ba0f-b7fbeba1f9fe" name="get-cvent-contacts"/>
+      </when>
+    </choice>
+  </sub-flow>
+  <sub-flow name="post-contacts-lastrundate-objstore" doc:id="0fce7346-7f3a-4b29-a95b-dd34d61dbc52">
+    <logger level="INFO" doc:name="start post objstore subflow" doc:id="3a6eb54f-7f0a-4fc8-bd39-e071ba79fe9b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Post /objstore subflow call&quot; &#10;}]"/>
+    <ee:transform doc:name="payload for objstore update" doc:id="b204dff8-897b-48b0-8643-a175fe4274ad">
+      <ee:message>
+        <ee:set-payload><![CDATA[output application/json
+---
+{
+    "typeobject": p('objecstoretypes.contacts.postTime.typeobject'),
+    "uniquekey":  p('objecstoretypes.contacts.postTime.uniquekey'),
+    "objectproperties":
+    {
+        "integrationid":  p('objecstoretypes.contacts.postTime.integrationid'),
+        "lastdatetimerun": vars.currentDateTime
+    } 
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <flow-ref doc:name="flow reference to post last rundate time to objstore" doc:id="15ecf6b2-49ee-47f5-9e2c-9ed2ce347609" name="store-last-rundateTime-to-os"/>
+    <logger level="INFO" doc:name="end post objstore subflow" doc:id="5865cad0-4204-43fd-83ee-97744f76ff59" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post /objstore subflow call&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="get-tokens" doc:id="894edb2c-d664-4fdc-87c6-5ec7dadb00ff">
+    <scatter-gather doc:name="Scatter-Gather" doc:id="fcd2f5bd-dc69-4960-a8dc-4a4d9ff48232">
+      <route>
+        <flow-ref doc:name="get cvent token" doc:id="79656b92-bcba-481f-a77a-1bacfa28b2ce" name="get-cvent-token"/>
+      </route>
+      <route>
+        <flow-ref doc:name="get entraid token" doc:id="de8ea302-55d5-4ab2-a1da-1f87ee576c62" name="get-entraid-token" target="entraidToken" targetValue="#[&quot;Bearer &quot; ++ payload[0].objectproperties.access_token]"/>
+      </route>
+    </scatter-gather>
+  </sub-flow>
+  <sub-flow name="get-entraid-token" doc:id="9f386663-333e-4c94-b907-9274f7f54cc7">
+    <http:request method="GET" doc:name="Get entraid token from object store" doc:id="d2c62efd-7465-45ed-b74f-132f727bb164" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'client_id',
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": Mule::p('objecstoretypes.guestAccounts.entraid.token.action'),
+        "objecttype": Mule::p('objecstoretypes.guestAccounts.entraid.token.type')
+    }]]]></http:query-params>
+    </http:request>
+    <choice doc:name="Choice" doc:id="52110414-6a07-446b-8f30-5fdc662b990c">
+      <when expression="#[(payload.uid default &quot;&quot;) == &quot;&quot;]">
+        <raise-error doc:name="Raise error token" doc:id="19f812c3-e6c6-4c10-9826-549c50989d4f" type="ANY" description="The token sent back by the object store is empty"/>
+      </when>
+    </choice>
+  </sub-flow>
+</mule>

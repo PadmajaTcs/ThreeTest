@@ -1,0 +1,11 @@
+%dw 2.0
+/*
+ * 20250713 - soumallya dutta -  initial draft for INT-1042
+ */
+output application/java
+---
+{
+	"P_BATCH_ID": vars.batchID,
+	"P_LAST_RUN_DATE": vars.lastRunDate,
+	"P_VENDOR_NUM": null
+}

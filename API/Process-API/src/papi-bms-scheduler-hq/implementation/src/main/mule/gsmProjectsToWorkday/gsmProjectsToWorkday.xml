@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="sync-projects-primary-scheduler" doc:id="97c649b2-90f2-4d21-9e70-f33e2b4d9acc" maxConcurrency="1">
+    <scheduler doc:name="sync projects primary scheduler" doc:id="1d4b91ae-0e5a-4099-b86b-6d20caaa773c">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2workday.projectsPrimary}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="46ca157c-39b8-4c48-8ab6-a518581bc5d4">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="462ba274-46e5-4176-a097-4763fa6787a6">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.projectsPrimary as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start sync projects primary scheduler" doc:id="e81b0933-89e1-4be1-97cb-efdd347062ca" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of gsm to workday project sync primary scheduler flow&quot;  &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table" doc:id="82db438a-6ecd-4e3a-8428-b3a7c6fee914">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT24-2-AA+",
+	"action": "Sync projects from GSM to WD",
+	"status": "Start primary scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsmProjectsToWorkday/gsmProjectsToWorkday.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="add record in azure table" doc:id="d1f42f2c-4e70-40e6-96b9-6866d2f49eb4" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync projects subflow reference" doc:id="2b2d7fc6-ef64-43fd-adb1-7e2402173b2a" name="sync-projects-subflow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort primary scheduler sync projects" doc:id="7e61819a-f78e-477c-80c1-acdf2d92b81c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sync projects from GSM to WD primary scheduler aborted because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end sync projects primary scheduler" doc:id="5aa87196-dffb-49bc-84d0-a652d535d35f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of gsm to workday project sync primary scheduler flow&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="sync-projects-subflow" doc:id="60f7c9a4-c9b1-4fb2-a424-06bfe668beb3">
+    <logger level="INFO" doc:name="start sync projects sub flow" doc:id="813d141f-c838-4170-89c9-b7ca330d351d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sync projects sub flow&quot; &#10;}]"/>
+    <ee:transform doc:name="integration id" doc:id="41988fb4-78de-499f-b9c7-3d3774ce6a8e">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="intId"><![CDATA[p('integrationId.24-2aa')]]></ee:set-variable>
+        <ee:set-variable variableName="batchId"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+uuid()]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="request papi bms core generic trigger pipelines" doc:id="3a15cc58-615c-46f7-901d-0d3d9dc5eeee" name="request-papi-bms-core-generic-trigger-pipelines"/>
+    <logger level="INFO" doc:name="end sync projects sub flow" doc:id="040dcfa2-007f-44b4-b352-6a6111caf081" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End sync projects sub flow&quot; &#10;}]"/>
+  </sub-flow>
+  <flow name="sync-projects-secondary-scheduler" doc:id="e45fae5b-df60-407a-a776-6d59054bb4d9" maxConcurrency="1">
+    <scheduler doc:name="sync projects secondary scheduler" doc:id="9f53c48d-5e55-4463-a21c-1550527eb764">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2workday.projectsSecondary}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="20d398f9-23d3-483a-a241-8ed32eb829d8">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="d0a55d25-bb68-4d0e-97b9-6144716a6b36">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.projectsSecondary as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start sync projects secondary scheduler" doc:id="e664f2be-4d69-4e52-8082-6a7d3d25273d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of gsm to workday project sync secondary scheduler flow&quot;  &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table" doc:id="cfedc145-454d-4163-80dc-4fdad9968e27">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT24-2-AA+",
+	"action": "Sync projects from GSM to WD",
+	"status": "Start secondary scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsmProjectsToWorkday/gsmProjectsToWorkday.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="add record in azure table" doc:id="e0324bd6-0838-44ee-8d15-70f875e133e0" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync sec projects subflow reference" doc:id="bbb482c8-e53a-40d2-a5e7-39e8d8e80717" name="sync-sec-projects-subflow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort secondary scheduler sync projects" doc:id="fffe86f1-7c75-445a-aa5c-c034e3872f61" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sync projects from GSM to WD secondary scheduler aborted because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end sync secondary projects scheduler" doc:id="d5ca863e-5498-463e-80fc-89adbf9c6fe3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of gsm to workday project sync secondary scheduler flow&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="sync-sec-projects-subflow" doc:id="7da8f83b-1c84-4ab7-bb37-7618d9d6106f">
+    <logger level="INFO" doc:name="start sync sec projects sub flow" doc:id="43960a71-7118-4133-aa3c-1b1e9c59ee07" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sync sec projects sub flow&quot; &#10;}]"/>
+    <set-variable value="${integrationId.24-2aa}" doc:name="integration id" doc:id="a5091e14-b5ca-4693-838e-105c1e9a0f61" variableName="intId"/>
+    <flow-ref doc:name="request papi bms core generic eib status" doc:id="f189fc5a-e61a-4225-808d-4bc3d6e8aeef" name="request-papi-bms-core-generic-eib-status"/>
+    <logger level="INFO" doc:name="end sync sec  projects sub flow" doc:id="516ee39f-cf27-44b1-b558-aa02d03ed93c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End sync sec projects sub flow&quot; &#10;}]"/>
+		<choice doc:name="Choice" doc:id="d3b0f781-a6bc-4bf5-aab0-6c9ccc66bf9f" >
+			<when expression="#[payload.allEibCompleted == true]">
+				<ee:transform doc:name="build info to be loged in azure table INT25-2-AA+" doc:id="f6803211-19d8-4743-b639-76d94062cce1">
+          <ee:message />
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT25-2-AA+",
+	"action": "Sync workplan tasks from GSM to WD",
+	"status": "Primary trigger",
+	"logpayload": false,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+				<flow-ref doc:name="add record in azure table" doc:id="ab510f5f-a8f8-4001-9e67-8b81db2839e9" name="azurestorageFlow" />
+				<async doc:name="Async" doc:id="f1eb3657-5472-40e9-b543-67ef27cdddf0">
+          <flow-ref doc:name="sync workplan tasks subflow" doc:id="3229a735-76e8-425d-af30-0d1b932f35a4" name="sync-workplan-tasks-subflow" />
+        </async>
+			</when>
+		</choice>
+  </sub-flow>
+</mule>

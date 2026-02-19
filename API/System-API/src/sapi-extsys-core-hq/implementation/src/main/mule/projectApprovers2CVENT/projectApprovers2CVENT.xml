@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="get-projectapprovers" doc:id="09cb608f-4ca5-430b-a25e-31eb331f3ab7">
+		<logger level="INFO" doc:name="start get project approvers" doc:id="ada79bd4-18d1-471b-a0e6-d16b44e7f5d3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start get project approvers from CVENT flow&quot;&#10;}]" />
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;action&quot;: Mule::p('objecstoretypes.cvent.targetSystem'),&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.cvent.type')&#10;}]" doc:name="query params to invoke object store" doc:id="ef036b33-cce7-407e-ac2a-e301d1a364e5" variableName="queryParams"/>
+		<flow-ref doc:name="fetch access token " doc:id="ae0a0a51-655d-425c-a0bf-88f0a49040a2" name="get-token-from-object-store" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]" />
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	filter: &quot;status eq 'Budget Estimates Complete'&quot;,&#10;	limit: 20&#10;}]" doc:name="query params for meeting ids invocation" doc:id="76865f2b-bd8e-42b7-b46d-faad1a33baee" variableName="queryParams" />
+		<flow-ref doc:name="retrieve meeting ids" doc:id="b239b25f-a26f-48d8-95e6-0ad625096628" name="retrieve-meeting-ids"/>
+		<logger level="INFO" doc:name="end get project approvers" doc:id="90fc503e-21cc-472a-8ee4-21f45a4a7909" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End get project approvers from CVENT flow&quot;&#10;}]" />
+	</flow>
+	<flow name="post-projectapprovers" doc:id="43c63cb8-6ca2-48f4-8ff8-33680d2dc04f" >
+		<logger level="INFO" doc:name="start post project approvers" doc:id="097a04a5-fc75-4c0c-8096-a7114b26d344" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start post project approvers to CVENT flow&quot;&#10;}]" />
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;action&quot;: Mule::p('objecstoretypes.cvent.targetSystem'),&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.cvent.type')&#10;}]" doc:name="query params to invoke object store" doc:id="95358ac8-b2e1-4286-a336-9dd064b45f43" variableName="queryParams"/>
+		<flow-ref doc:name="fetch access token " doc:id="de9ef6f9-ba14-4a6c-a7bd-025f11b84cd0" name="get-token-from-object-store" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]" />
+		<set-variable value="#[[]]" doc:name="consolidated payload" doc:id="33a1fed7-2d71-4cd1-8c26-1b1fdb73223b" variableName="conPayload"/>
+		<set-variable value="#[payload]" doc:name="original payload" doc:id="7fd7e4fb-48ee-49e2-afdc-57aced9fe5a8" variableName="orgPayload"/>
+		<foreach doc:name="for each meeting requests to cvent" doc:id="eb7bd710-bf2d-4407-b4bc-dbd714770d0b" collection="#[vars.orgPayload filter($.status != 'F')]">
+			<ee:transform doc:name="post approver payload" doc:id="3d16fc69-584e-42ca-bb22-2c38e24732ce" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable resource="dwl/mapping/projectApprovers2CVENT/put_project_approvers_cvent_request.dwl" variableName="reqPayload" />
+				</ee:variables>
+			</ee:transform>
+			<http:request method="PUT" doc:name="invoke post meeting approvers" doc:id="109f023a-5b4a-422f-b360-2afdf47355ce" config-ref="UnexchangeRates_HTTP_Request_configuration" path="${cvent.resources.meetingRequest.path}" >
+				<reconnect count="3" />
+				<http:body ><![CDATA[#[vars.reqPayload]]]></http:body>
+				<http:headers ><![CDATA[#[output application/java
+---
+{
+    "Authorization" : 'Bearer ' ++ vars.authorization
+}]]]></http:headers>
+				<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"id" : p('cvent.properties.projectApprovers2CVENT.customMeetingId')
+}]]]></http:uri-params>
+				<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"skipRequiredQuestionValidation" : "true"
+}]]]></http:query-params>
+			</http:request>
+			<choice doc:name="success from cvent ?" doc:id="b34cfeb7-bd76-4506-9b38-ede98d34fc9f" >
+				<when expression="#[payload[0].status == 200]">
+					<set-payload value='#[output application/json&#10;---&#10;{&#10;	meetingId: vars.reqPayload[0].id,&#10;	status: "success"&#10;}]' doc:name="success payload" doc:id="73b3f57d-2347-41eb-944c-08e465d51d32" />
+				</when>
+				<otherwise >
+					<set-payload value='#[output application/json&#10;---&#10;{&#10;	meetingId: vars.reqPayload[0].id,&#10;	status: "F",&#10;	error: payload[0].data.message&#10;}]' doc:name="failure payload" doc:id="06e61b4c-9ae4-4328-9948-c77894dd0270" />
+				</otherwise>
+			</choice>
+			<set-variable value="#[output application/json&#10;---&#10;vars.conPayload + payload]" doc:name="consolidated payload" doc:id="c5bf9ead-0b55-4c57-9df1-240e2fd6674a" variableName="conPayload"/>
+		</foreach>
+		<set-payload value="#[output application/json&#10;---&#10;vars.conPayload ++ (vars.orgPayload filter($.status == 'F' or $.status == 'E'))]" doc:name="for each response" doc:id="aa255b9d-b913-4e00-8d3d-a7240194554a" />
+		<choice doc:name="any failure?" doc:id="afc3add2-f170-44e1-8463-eb497a4a1144" >
+			<when expression='#[((payload.status contains "F") or (payload.status contains "E"))]'>
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;var filteredPayload = ((payload filter ($.status == "F" or $.status == "E")).meetingId) reduce ($$ ++ ", " ++ $)&#10;---&#10;((filteredPayload splitBy(", ")) distinctBy ($)) joinBy (", ")]' doc:name="failure meeting ids" doc:id="20d13c98-9ac1-4c8d-a998-40646095377b" variableName="failureMeetingIds"/>
+				<raise-error doc:name="custom failure" doc:id="a0772c19-8a1d-409f-9567-bc5470a06d20" type="CVENT_CUSTOM:FAILURE" description="Failure received from CVENT for one or more records"/>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="end post project approvers" doc:id="8d14eeb7-3366-41c0-b92b-17c6a11cac99" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End post project approvers to CVENT flow&quot;&#10;}]"/>
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="a8538fbe-36ac-4c0b-a26b-7dc7956a927a" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1055] [Project Approvers to CVENT] ERROR&quot;]" doc:name="email subject" doc:id="cb7ea94b-8c16-4c34-a536-0be0ec56c585" variableName="emailSubject" />
+				<set-variable value="${email.projectApprovers2CVENT.fromAddress}" doc:name="from address" doc:id="3b0270f7-57e6-4354-af2f-d6d4f4cb06e9" variableName="fromAddress" />
+				<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "1055",&#10;	integrationAction: "Project Approvers updation to CVENT",&#10;	messageInfo: (error.description default ""),&#10;	messageDetails: "Partial failure occurred while updating Project Approvers to Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Meeting Ids: " ++ (vars.failureMeetingIds default ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/projectApprovers2CVENT/projectApprovers2CVENT.xml",&#10;	messageUniqueId: "856f86cb-58c7-4008-8e1e-04a67b9d402c"&#10;}]' doc:name="email content details" doc:id="289f7c28-c905-4b91-a5cb-b0537b9cafe1" variableName="emailContentDetails" />
+				<set-variable value='#[((vars.globalconfigvariable.Notifications.CVENT.projectApprovers2CVENTMuleToAddress splitBy ";") ++ (vars.globalconfigvariable.Notifications.CVENT.projectApprovers2CVENTCventToAddress splitBy ";")) distinctBy $]' doc:name="to address" doc:id="7346e777-bad8-45aa-b312-c50e5f0b6c55" variableName="toAddress" />
+				<ee:transform doc:name="email body" doc:id="c2f9a104-6375-43df-a887-e064439a746d">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="3e51f63d-1e2e-4d72-8a55-1e96c163e2c2" name="sendEmail" target="emailResponse" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="retrieve-meeting-ids" doc:id="7890d165-0a5d-4055-b334-d12a9307fc76" >
+		<logger level="INFO" doc:name="implement pagination logic on get meeting ids" doc:id="bc2f580d-ebd0-4d00-b9ed-451f7bf0c201" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Implementing pagination logic on GET /meeting-request-forms/{id}/requests&quot;&#10;}]" />
+		<set-variable value='#[output application/json&#10;---&#10;(vars.queryParams - "token") ++&#10;{&#10;	(token: vars.nextPageId) if(!isEmpty(vars.nextPageId))&#10;}]' doc:name="query params for get meeting ids invocation" doc:id="6146a295-0a96-42be-be94-280a2b14c6bb" variableName="queryParams" />
+		<http:request method="GET" doc:name="invoke get meeting ids" doc:id="77d506d9-bfa4-4fa6-863c-97b67f5ca9e1" config-ref="UnexchangeRates_HTTP_Request_configuration" path="${cvent.resources.meetingRequest.path}">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+    "Authorization" : 'Bearer ' ++ vars.authorization
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"id" : p('cvent.properties.projectApprovers2CVENT.customMeetingId')
+}]]]></http:uri-params>
+			<http:query-params ><![CDATA[#[vars.queryParams]]]></http:query-params>
+		</http:request>
+		<set-variable value="#[(vars.responseData default []) ++ payload.data]" doc:name="append to response data" doc:id="5bd71a54-56bf-43e0-b576-8c6c8acbac49" variableName="responseData" />
+		<choice doc:name="next page available?" doc:id="f6135b82-f7a2-4537-834d-f64f5826f8f6" >
+			<when expression="#[!isEmpty(payload.paging.nextToken)]" >
+				<set-variable value="#[payload.paging.nextToken]" doc:name="next page token" doc:id="919ef4d2-59a5-4b4b-a049-ccaba7a0f3da" variableName="nextPageId" />
+				<flow-ref doc:name="iterate to get next page" doc:id="1b452b23-7dd5-49ad-b839-57d067428315" name="retrieve-meeting-ids" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="consolidated data" doc:id="0109b8f5-db8a-42c6-a5aa-967a141b271f">
+					<ee:message>
+						<ee:set-payload resource="dwl/mapping/projectApprovers2CVENT/get_project_approvers_cvent_response.dwl" />
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="end pagination logic implemented on get contacts" doc:id="464a798d-746e-4549-8308-dea8cb84b881" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End pagination logic implemented on GET /meeting-request-forms/{id}/requests&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+</mule>

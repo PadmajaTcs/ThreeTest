@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<flow name="azuretable-generic-query" doc:id="20510438-c210-4668-b2b0-56244a8cd772">
+		<logger level="INFO" doc:name="start azure query flow" doc:id="e4f9a799-8a64-4cab-ba1d-3102ea977e68" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of Generic query AzureDb flow&quot; &#10;}]" />
+		<ee:transform doc:name="set event variables" doc:id="6e97808e-9413-40ea-a47e-0eed1509465d" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.intId]]></ee:set-variable>
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.batchId default ""]]></ee:set-variable>
+				<ee:set-variable variableName="propertyName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyName default ""]]></ee:set-variable>
+				<ee:set-variable variableName="propertyValue" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyValue default ""]]></ee:set-variable>
+				<ee:set-variable variableName="transactionName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default ""]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="config details" doc:id="0c25ce4d-9f1c-42e7-9e91-04355a9cf5a2">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azureUsername"><![CDATA[%dw 2.0
+output application/json
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.username')) ) Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.username')
+		else 
+		Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.username')]]></ee:set-variable>
+				<ee:set-variable variableName="azureDatabase"><![CDATA[%dw 2.0
+output application/java
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.database')) ) Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.database')
+		else 
+		Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.database')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/azuregenericquery/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_select_query.sql", "text/plain")&#10;else readUrl("classpath://queries/azuregenericquery/" ++ vars.intId ++ "/" ++ vars.intId ++ "_select_query.sql", "text/plain")]' doc:name="set select query" doc:id="f656d686-899c-4486-b3ca-8a931f26cf05" variableName="queryScript" />
+		<set-variable value="#[Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.'++ vars.eventQueryParams.transactionName ++ '.whereClause')]" doc:name="set where clause" doc:id="01e068f6-2a75-40ea-9f4a-8304a5f7b309" variableName="whereClause"/>
+		<choice doc:name="whereclause exists" doc:id="132e116b-09fd-451b-a58d-65ed88705e1d" >
+			<when expression='#[vars.whereClause == "Y"]'>
+				<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/azuregenericquery/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_select_input.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/azuregenericquery/" ++ vars.intId ++ "/" ++ vars.intId ++ "_select_input.dwl", "text/plain")]' doc:name="set where clause" doc:id="da1225cc-7489-4feb-9ef4-b3d5564f90d8" variableName="inputParamsPath" />
+				<ee:dynamic-evaluate doc:name="dynamic evaluate input params" doc:id="4b0a1980-621b-41c1-8500-29e1b98846f6" expression="#[vars.inputParamsPath]" target="inputParams" />
+			</when>
+			<otherwise >
+				<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;{}]" doc:name="set blank where clause" doc:id="f444220d-0578-4665-93df-945fdcd129a6" variableName="inputParams"/>
+			</otherwise>
+		</choice>
+		<db:select doc:name="query azure db" doc:id="bb8adb38-f8ff-401d-929d-1e2237fb000a" config-ref="AzureDB_Generic_Config">
+			<db:sql><![CDATA[#[vars.queryScript]]]></db:sql>
+			<db:input-parameters><![CDATA[#[vars.inputParams]]]></db:input-parameters>
+		</db:select>
+		<ee:transform doc:name="to camelize" doc:id="27ddd53c-1d27-4d47-a16e-575fb571c8e0">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/outbound/to_camelize.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end azure query flow" doc:id="5f891b70-edea-4cdb-894f-80e7e53bb11e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of Generic query AzureDB flow&quot; &#10;}]" />
+	</flow>
+</mule>

@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="spm2cvent-expected-result-framework-scheduler" doc:id="cb948b5f-e5ca-4683-9694-60c6bde46f7a" maxConcurrency="1">
+    <scheduler doc:name="Expected Result Framework" doc:id="36c2ecf3-ad60-44a8-a4cf-b8a4108eed7a">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.spm2cvent.resultframework}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="1b58d2bd-6e15-4026-96bf-140589bb319a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="b451649e-cba2-4488-b210-529e7c10699a">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.expectedResultFramework as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Send Expected Result Framework to CVENT" doc:id="6516ebcf-aff9-4502-89fd-35c0f08c3c3a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Send Expected Result Framework to Cvent&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT503" doc:id="ae69cc0f-414b-4bdc-90a9-f7bcf8191b80">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT503",
+	"action": "Send Expected Result Framework to Cvent",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/spm2cvent/integrations/reultframework/resultframework.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="52bdac4a-7424-4d2c-83c4-c62fd22372a9" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="49daa2b1-48e0-4924-9389-b6a6d2ae74fd" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync Expected Result Framework to Cvent" doc:id="2bc47323-0f36-433d-a589-afce9e02eb3b" name="sync-expected-result-framework"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Put Org Units Hierarchy to Cvent" doc:id="826d0c84-1470-48e5-a2d1-c31f0d816bd6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync Expected Result Framework to Cvent&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="c7ac9c3c-e4ca-4b45-a233-a14dfbc09fdc">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SPM2Cvent] [Int# 503] [Error]&quot;]" doc:name="emailSubject" doc:id="47275198-a5cb-4e3e-aed6-226fab8f93d3" variableName="emailSubject"/>
+        <set-variable value="${email.resultframework.fromaddress}" doc:name="emailFromAddress" doc:id="5e9b2dab-8db5-4f08-9071-3d5bb02950f1" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.ExpectedResultFrameworkToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="3feb4540-af3a-42ee-9ba9-7194c7acbedc" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="7c669ab8-707d-4e60-88a3-0d0270b43d60">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/spm2cvent/resultframework/errorEmailContent.dwl" variableName="emailContentdetails"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="692b2c41-10fd-4139-ad44-94f1feb95f39">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="8194f05e-d076-4348-b485-e6820e4d4bc1" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="sync-expected-result-framework" doc:id="050710a8-3150-4042-ae28-a63d8ceaee07">
+    <logger level="INFO" doc:name="Start of query to SF" doc:id="86b6761b-9d42-4283-b4f9-f2143bbfd120" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Querying objective from SF&quot; &#10;}]"/>
+    <set-variable value="spm" doc:name="systemName" doc:id="0e139ed7-40da-4136-9613-f8c86c2030e9" variableName="systemName"/>
+    <ee:transform doc:name="Set SF query" doc:id="d17e14dd-c367-4abe-a6da-8fc708a4d399">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"query": "SELECT ID, SPM_ResultCode__c, SPM_ResultStatement__c from ampi__Objective__c where ampi__Project__r.Name ='" ++ vars.globalconfigvariable.ExpectedResultFramework.projectName ++ "' AND ampi__level__c = '" ++ vars.globalconfigvariable.ExpectedResultFramework.level ++ "'"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <salesforce:query doc:name="Query Objective Data" doc:id="6ae1ba4e-455a-48e4-a227-9910e5ad7480" config-ref="Salesforce_Generic_Config" target="objectiveData">
+      <salesforce:salesforce-query><![CDATA[#[payload.query]]]></salesforce:salesforce-query>
+    </salesforce:query>
+    <logger level="INFO" doc:name="End of query to SF" doc:id="2f1b4f3f-df53-4afb-8be5-807fed2b0e51" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Result of query to SF&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Get cvent token from object store" doc:id="dbf4b8a8-0675-4213-bbc4-468e39fe20e2" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="cventToken">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": Mule::p('objecstoretypes.orgUnitHierarchyCvent.cvent.token.action'),
+        "objecttype": Mule::p('objecstoretypes.orgUnitHierarchyCvent.cvent.token.type')
+    }]]]></http:query-params>
+    </http:request>
+    <set-variable value="#[&quot;category eq '&quot; ++ p(&quot;cvent.resultframework.category&quot;) ++ &quot;' and (code eq '&quot; ++ p(&quot;cvent.resultframework.code1&quot;) ++ &quot;' or code eq '&quot; ++ p(&quot;cvent.resultframework.code2&quot;) ++ &quot;')&quot;]" doc:name="Entity filter" doc:id="7148c493-1ef4-40fc-a993-65b73a466860" variableName="filter"/>
+    <flow-ref doc:name="Get Custom Field CVENT" doc:id="98d89fb6-bb6e-44a9-936f-8bef51e5a4a7" name="get-multiple-custom-fields-cvent"/>
+    <ee:transform doc:name="Custom Fields IDs" doc:id="3179261b-e27d-4ac9-a2ef-4473322db9a3">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="ids"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    "output1": (payload.data filter $.code == "Output1").id[0],
+    "output2": (payload.data filter $.code == "Output2").id[0]
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <scatter-gather doc:name="Scatter-Gather" doc:id="7ff75024-6fe0-4b12-b9f3-09d0883c3dde">
+      <route>
+        <ee:transform doc:name="CVENT Request mapping Output1" doc:id="0fa16a70-ff39-472e-835f-89dc6ca345a8">
+          <ee:message>
+            <ee:set-payload resource="dwl/mapping/spm2cvent/resultframework/requestMappingOutput1.dwl"/>
+          </ee:message>
+        </ee:transform>
+        <flow-ref doc:name="Put Custom Field Cvent" doc:id="b57a54ac-4d04-476d-aa39-268bffda8617" name="put-custom-field-cvent"/>
+      </route>
+      <route>
+        <ee:transform doc:name="CVENT Request mapping Output2" doc:id="4df5369b-727b-44bf-9452-d435369c4d57">
+          <ee:message>
+            <ee:set-payload resource="dwl/mapping/spm2cvent/resultframework/requestMapping.dwl"/>
+          </ee:message>
+        </ee:transform>
+        <flow-ref doc:name="Put Custom Field Cvent" doc:id="b87e55e8-96e3-4f6d-92a1-1a5e892043db" name="put-custom-field-cvent"/>
+      </route>
+    </scatter-gather>
+    <logger level="INFO" doc:name="End Flow" doc:id="96f3b7c9-6134-4ead-966b-2588b2e273bf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End sync spm expected result framework to Cvent flow&quot;&#10;}]"/>
+    <flow-ref doc:name="Success Email" doc:id="cb9eb754-7fcd-4b6c-a3bb-d69ba9391700" name="result-framework-success-emailFlow"/>
+  </sub-flow>
+  <flow name="result-framework-success-emailFlow" doc:id="a2e352f2-d8c1-44dd-ab36-f62990dd6049">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [ExpectedResultFramework] [Int# 503] [Success]&quot;]" doc:name="emailSubject" doc:id="8c86bb00-13f8-4ffb-baa2-a5f13963190f" variableName="emailSubject"/>
+    <set-variable value="${email.resultframework.fromaddress}" doc:name="emailFromAddress" doc:id="f2a85889-ed8c-4c8b-8425-99111eaf8d16" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.ExpectedResultFrameworkToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="9e6f3677-2027-4651-a5f3-571e7346b5d4" variableName="toAddress"/>
+    <set-variable value="#[&quot;INT503_&quot; ++ (now() as Date {format: &quot;YYYYMMMdd&quot;}) ++ &quot;.json&quot;]" doc:name="attachmentName" doc:id="7706ee34-c1fb-4232-93aa-e9fca2178fdb" variableName="attachmentName"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    &quot;Output 1&quot;: payload.&quot;0&quot;.payload,&#10;    &quot;Output 2&quot;: payload.&quot;1&quot;.payload&#10;}]" doc:name="emailAttachment" doc:id="16c50899-a617-4eb9-a929-b611c2245588" variableName="emailAttachment"/>
+    <ee:transform doc:name="Prepare email body" doc:id="8b6a927b-41ad-4fdb-90ca-04c379ebccb1">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/spm2cvent/resultframework/succssEmailContent.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="978fa89e-6731-4eb3-9afe-3180223f3d0a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="b8c4cebc-01ff-488e-9c59-2b790bfeedb4" name="sendEmail"/>
+  </flow>
+</mule>

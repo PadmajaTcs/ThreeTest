@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="sync-unexchangeRatesToSAP" doc:id="47216a51-a9bd-4552-81f3-4dbaa2dc116b" >
+		<logger level="INFO" doc:name="Start Of Sync UNexchangeRates To SAP" doc:id="2cc1a0b4-31ef-4a80-8e61-a012343d39ff" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Of Sync UNexchangeRates To SAP&quot; &#10;}]" />
+		<try doc:name="Try" doc:id="f333cd25-f5f3-420b-9490-769963deecbf">
+				<flow-ref doc:name="Flow gsm exchange rates" doc:id="92dfbc08-4359-47da-b972-b2fc56c2c8a0" name="exchangerates-gsm" />
+				<ee:transform doc:name="Transform to SAP Payload" doc:id="3838968a-8a57-4630-9dc7-2ce93b8bed43">
+			<ee:message>
+						<ee:set-payload resource="dwl/gsm2sap/exchangeRatesToSAP/gsm-exchangeRatesResponse.dwl" />
+			</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="tenant"><![CDATA[%dw 2.0
+output application/java
+---
+payload.tenant]]></ee:set-variable>
+					</ee:variables>
+		</ee:transform>
+				<http:request method="POST" doc:name="Sapi-sap-core Call To Post UNExchangeRates" doc:id="7de1837b-217f-42d2-a948-4956ef45829d" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.unExchangeToSapPath}" target="sapResponse" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+					<http:headers><![CDATA[#[%dw 2.0
+/*
+* INT 90 - Mapping file Sync exchange rates
+* 20250324 - Marius Paraschiv + Update the value of correlation id
+*/
+output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+"original_client_id" : (vars.eventHeaders.'original_client_id' default "")
+}]]]></http:headers>
+		</http:request>
+				<set-variable value="#[%dw 2.0&#10;/*&#10;* 20251022 - Marius Paraschiv + Update the mapping value and format output&#10;*/&#10;output application/csv quoteValues=true,header=true,separator=&quot;,&quot;&#10;---&#10;vars.sapResponse[0].'processed records'.payload default []]" doc:name="emailAttachment" doc:id="2aec658f-c395-4115-a210-a86e3aa13dd8" variableName="emailAttachment" />
+				<flow-ref doc:name="sync-UNExchangeratesToSAP-success-emailFlow" doc:id="eb1a9e8a-5ef7-4515-b5a8-6c73e17fd0d1" name="sync-UNExchangeratesToSAP-success-emailFlow" />
+				<ee:transform doc:name="payload Response" doc:id="769bdc84-6f75-490e-bffc-817826c320f1">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.sapResponse]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+				<error-handler>
+					<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="61cfaa15-84a7-4a66-8889-7cb1f2c30c01">
+						<flow-ref doc:name="Flow error message" doc:id="66742b9b-8fa7-4a41-9945-92ead78f1657" name="gsm2sap-exchangerates-error" />
+					</on-error-propagate>
+				</error-handler>
+			</try>
+		<!-- [STUDIO:"Async"]<async doc:name="Async" doc:id="c0e526a4-b710-43f9-8c09-fef3ad409e39" >
+			<logger level="INFO" doc:name="Logger" doc:id="47614475-af8c-45bc-bac9-c9dd8966cdfc" message="async is used from main"/>
+		</async> [STUDIO] -->
+		<logger level="INFO" doc:name="End Of Sync UNexchangeRates To SAP" doc:id="26fdd9e4-42cb-4d32-b30d-cf5f57c9e094" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Of Sync UNexchangeRates To SAP&quot; &#10;}]" />
+	</flow>
+	<flow name="sync-UNExchangeratesToSAP-success-emailFlow" doc:id="5ff17741-f2e3-45bc-9b4e-5e58f0d159d5" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM2Sap] [Int#90 (Exchange Rates)] [Success]&quot;]" doc:name="emailSubject" doc:id="a26ba31a-4be9-42ab-912f-f40d3a9bd5e1" variableName="emailSubject" />
+				<set-variable value="${email.exchangeratessystem.fromaddress}" doc:name="emailFromAddress" doc:id="c0e956e1-cb6e-4f27-8dbe-59d70b464996" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.SAP.ExchangeRatesNotificationsSapToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="dd5ca989-7070-468e-af1a-9c18ce7c8f6f" variableName="toAddress" />
+				<set-variable value="INT90aa-report.csv" doc:name="attachmentName" doc:id="470d90cb-47ff-44a5-bedd-53e77865e014" variableName="attachmentName" />
+		<ee:transform doc:name="Prepare email body" doc:id="cc957f0a-a0b5-41bb-8017-a6f6894b96ad" >
+					<ee:message />
+					<ee:variables >
+				<ee:set-variable resource="dwl/gsm2sap/exchangeRatesToSAP/prepareSuccessEmailBody.dwl" variableName="emailContentdetails" />
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="243b6874-01bd-4a0b-877c-aadfa8f1c24c" >
+					<ee:message />
+					<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="c23e1133-82b1-4ddb-bf8a-6e1e19fc5976" name="sendEmail" />
+	</flow>
+</mule>

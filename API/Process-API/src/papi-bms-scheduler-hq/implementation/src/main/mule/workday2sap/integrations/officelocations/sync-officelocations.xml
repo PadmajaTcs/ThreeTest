@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="sync-officelocations" doc:id="e59c5533-4b6c-457f-bad4-8f641e1fdac8" >
+		<logger level="INFO" doc:name="Start of sync office locations" doc:id="79c22ed9-e72a-4a7d-b3d7-f84d0a40afbf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of sync office locations&quot; &#10;}]" />
+		<flow-ref doc:name="Retrieve Last Run" doc:id="a35c9a6a-b898-4ea5-8a66-a7bed16dbfce" name="retrieveLocationsLastRunFlow"/>
+		<set-variable value="#[now()]" doc:name="Save last execution time" doc:id="0110f3c3-1c44-4daa-afaf-994b8c2651a1" variableName="lastexecutiontime" />
+		<ee:transform doc:name="Storing data payload" doc:id="b895e751-892c-4a6b-bc1c-dc4a0b1a2125" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="updateLastRuntime" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "typeobject": p('objecstoretypes.locations.postTime.typeobject'),
+    "uniquekey": p('objecstoretypes.locations.postTime.uniquekey'),
+    "objectproperties":
+    {
+        "inetgrationid": p('objecstoretypes.locations.postTime.integrationid'),
+        "lastdatetimerun": vars.lastexecutiontime
+
+    }
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="1" doc:name="page" doc:id="df6afb06-b032-435b-b070-e7c57f52c50a" variableName="page" />
+		<ee:transform doc:name="Set sql params" doc:id="b83a8040-e572-4b95-adb2-85d7314e035a">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="params"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: "int457",
+    page: vars.page,
+    pageSize: p("locations.sql.pageSize"),
+    lastUpdateDate: vars.valueRun
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Get Sql" doc:id="1fd43166-a130-46b9-bdec-d790f6a93eea" name="get-sql-call" target="sqlData" />
+		<set-variable value="#[vars.sqlData.totalPages as Number]" doc:name="np" doc:id="12ffe05a-1f6d-4031-9fe6-cd622621981b" variableName="np" />
+		<ee:transform doc:name="Locations Mapping" doc:id="84f8cfd8-8b5b-4917-92c7-f78d5aca6a61" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/workday2sap/officelocations/firstPageMapping.dwl" variableName="locations" />
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="50c2ace0-350b-418f-b587-2cd5bbfd5ce3" collection="#[if (vars.np - 1 &gt; 0) (1 to (vars.np - 1)) else []]">
+			<set-variable value="#[(vars.page as Number) + 1]" doc:name="page" doc:id="187fe0a8-e943-4ba8-802b-70ebe2331023" variableName="page" />
+			<ee:transform doc:name="Set sql params" doc:id="b5070dd6-a844-4079-9d8e-76b185e67230" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="params" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: "int457",
+    page: vars.page,
+    pageSize: p("locations.sql.pageSize"),
+    lastUpdateDate: vars.valueRun
+}]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<flow-ref doc:name="Get Sql" doc:id="dba18040-f3d1-4f10-b728-eb072f4fcc9a" name="get-sql-call" target="sqlData" />
+			<ee:transform doc:name="Locations Mapping" doc:id="54aed1fd-20f7-48cd-973f-1a468e478b10" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable resource="dwl/mapping/workday2sap/officelocations/locationsMapping.dwl" variableName="locations" />
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+		<flow-ref doc:name="Success Email" doc:id="9481846e-e954-4ec5-a234-45d2c5eeaa9a" name="locations-success-emailFlow"/>
+		<flow-ref doc:name="Insert Last Run" doc:id="4b567f86-0fba-4c56-80b0-d9ff0b5048e0" name="insertLocationsLastRun"/>
+	</sub-flow>
+	<sub-flow name="retrieveLocationsLastRunFlow" doc:id="1ee88e07-334c-4f28-be53-7d1297530dcb" >
+		<logger level="INFO" doc:name="Start of retrieve last execution" doc:id="85b86fa1-209a-4a80-b369-f02ec5798cda" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of retrieve last execution time from object store&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Request to retrieve last run" doc:id="925464af-16a1-4f56-8309-7c5b39393983" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3"/>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.locations.getTime.action'),
+	"objecttype": p('objecstoretypes.locations.getTime.type')
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End of retrieving last execution time" doc:id="c454e572-1191-4c25-932d-3fbcc78bcf6d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieving last execution time&quot; &#10;}]" />
+		<ee:transform doc:name="Object Store Response" doc:id="61a55449-e82e-4800-b3f5-3e5ea378cb66">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/lastUpdateRun.dwl" variableName="valueRun" />
+			</ee:variables>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="insertLocationsLastRun" doc:id="70a39a4a-f9e3-4f57-bc62-dd161ef73a18" >
+		<logger level="INFO" doc:name="Start of inserting" doc:id="cd48a954-5390-4c13-a242-fead0afe30f0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of inserting last runtime to object store&quot; &#10;}]" />
+		<http:request method="POST" doc:name="Request to object store to update" doc:id="6085728f-0264-4359-a099-6b8635d63c17" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[vars.updateLastRuntime]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End of insering" doc:id="251b1abf-0c3b-406b-a087-5b931370759c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of insering last runtime to object store&quot; &#10;}]" />
+	</sub-flow>
+	<flow name="locations-success-emailFlow" doc:id="09847768-a2ed-4e64-9857-3a1ecc23a787" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [OfficeLocations] [Int# 423] [Success]&quot;]" doc:name="emailSubject" doc:id="ec35299b-f902-4cc2-be3f-cdd70d1d1a87" variableName="emailSubject" />
+		<set-variable value="${email.locations.fromaddress}" doc:name="emailFromAddress" doc:id="0d31a859-ea77-4171-9f3d-c584791050b9" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.SAP.OfficeLocationsNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="c85fa0d2-85f5-4d0d-a127-627f1a66e076" variableName="toAddress" />
+		<set-variable value='#["List_Of_Office_Locations_" ++ ((now() as DateTime) as String {format: "ddMMMyyyyHH24:MM:SS"}) ++ ".csv"]' doc:name="attachmentName" doc:id="4202f05b-bd84-4017-a016-e02922e8637c" variableName="attachmentName" />
+		<set-variable value="#[vars.locations]" doc:name="emailAttachment" doc:id="7b4cb4a1-1d5a-47b8-a6a1-7b5c0f826606" variableName="emailAttachment" />
+		<ee:transform doc:name="Prepare email body" doc:id="b1a2d8ab-2023-4093-b8eb-12f0c4ef7bd0" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/workday2sap/officelocations/successEmailBody.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="ef10a008-b201-4bc9-8cc9-6f6f5d62f88b" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="33c09a43-7c60-4476-9c40-8fb4dc6b0b38" name="sendEmail" />
+	</flow>
+</mule>

@@ -1,0 +1,468 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:dw="http://www.mulesoft.org/schema/mule/ee/dw"
+	xmlns:xml-module="http://www.mulesoft.org/schema/mule/xml-module" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"  xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/dw http://www.mulesoft.org/schema/mule/ee/dw/current/dw.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/xml-module http://www.mulesoft.org/schema/mule/xml-module/current/mule-xml-module.xsd">
+	<validation:config name="Validation_Config" doc:name="Validation Config" doc:id="78078a2d-121e-4b19-8df9-e216c7b880a3" />
+	<!-- [STUDIO:"workerdataFlow"]<flow name="workerdataFlow" doc:id="187846cf-969b-4af7-9c03-ae630d491077" >
+		<logger level="INFO" doc:name="Old flow - will be removed soon" doc:id="fdede471-a08f-403d-9ed5-b5c2b3bc1ea4" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}&#93;" />
+		<set-variable value="#[%dw 2.0&#10;/*&#10; * 20240804 - jerome carton - just set the variable sftpConnection&#10; */&#10;import p from Mule&#10;import * from dw::core::Binaries&#10;output application/java&#10;var sftpConnection = do{&#10;	{&#10;		host: p('genericworkers.sftp.hostname') default &quot;&quot;,&#10;		user: p('genericworkers.sftp.username')default &quot;&quot;,&#10;		password: p('secure::genericworkers.sftp.password') default &quot;&quot;,&#10;		port: p('genericworkers.sftp.port') default &quot;&quot;		&#10;	}&#10;}&#10;&#45;&#45;-	&#10;{&#10;	sftpConnection: sftpConnection,&#10;}&#93;" doc:name="Set getFileVariable" doc:id="7bffda2e-6e0f-4ff7-9555-0a477fd3bd9e" variableName="getFileEvent"/>
+		<logger level="INFO" doc:name="Start Workerdata" doc:id="5652d912-02ac-4345-9cd3-d1854c2b1901" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Workerdata&quot; &#10;}&#93;" />
+		<choice doc:name="Choice" doc:id="40de7f7d-c3bd-4661-b31b-5846254536af" >
+			<when expression='#[vars.eventQueryParams.useDefaultMapping == "yes"&#93;'>
+				<set-variable value='#["126c_default_template"&#93;' doc:name="Get client id from header" doc:id="97459888-7bd1-4878-a45d-aef4dd1e3994" variableName="clientidvalue" />
+			</when>
+			<otherwise >
+				<set-variable value='#[lower((vars.eventHeaders["original_client_id"&#93; default ""))&#93;' doc:name="Get client id from header" doc:id="0268b065-9958-4ecf-a979-37339592c66f" variableName="clientidvalue" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="email or lastName" doc:id="657ff0ee-4ba0-4426-b153-01fd3ff7da8e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Email=&quot; ++ (vars.eventQueryParams.emailAddress default &quot;&quot;) ++ &quot; LastName=&quot; ++ (vars.eventQueryParams.lastName default &quot;&quot;) &#10;}&#93;" />
+		<choice doc:name="Has Valid Email ? " doc:id="fbf3ba45-dc5c-4784-9bf3-da7cfc0d8b8b" >
+			<when expression="#[!isEmpty(vars.eventQueryParams.emailAddress)&#93;" >
+				<validation:is-email doc:name="Is email" doc:id="0b0ae73f-7236-4ab1-9120-348078d32c07" email="#[vars.eventQueryParams.emailAddress&#93;" message="Query Parameter EmailAddress is not a valid email" />
+			</when>
+		</choice>
+		<logger level="INFO" doc:name="Before call to get data" doc:id="87dc4221-a78e-4a4f-a6a5-bf11a5741b5a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before call to get data From SFTP&quot; &#10;}&#93;" />
+		<choice doc:name="Choice" doc:id="4bf2cfa6-8b95-407a-bf25-fd758f4e872c">
+			<when expression='#[vars.eventQueryParams.workerData == "fullData"&#93;'>
+				<set-variable value='#[p("sftp.int126cOldimplementation.fullDataPath")&#93;' doc:name="Set path for fullData" doc:id="30d181cb-0595-46eb-acfe-3dc1272ffc17" variableName="pathtoreadxmlsourcefile"/>
+			</when>
+			<otherwise>
+				<set-variable value='#[p("sftp.int126cOldimplementation.dailyDataPath")&#93;' doc:name="Set path for dailyData" doc:id="4065c070-220f-4c9e-8e31-74e0f04bf270" variableName="pathtoreadxmlsourcefile" />
+			</otherwise>
+		</choice>
+		<choice doc:name="Choice" doc:id="27397c9e-3449-4885-a584-0118e5cfe389" >
+			<when expression='#[vars.eventQueryParams.workerType == "workerdetails"&#93;'>
+				<set-variable value='#[p("sftp.int126cOldimplementation.workerdetails")&#93;' doc:name="Set filesourcenameforworkerdata for workerdata" doc:id="e4977aa7-1f00-48b0-9853-2bd988808d9a" variableName="filesourcenameforworkerdata"/>
+			</when>
+			<when expression='#[vars.eventQueryParams.workerType == "jobs" or vars.eventQueryParams.workerType == "activejobs"&#93;'>
+				<set-variable value='#[p("sftp.int126cOldimplementation.jobs")&#93;' doc:name="Set filesourcenameforworkerdata for jobs" doc:id="25bff620-e426-458f-960b-4e48a88f027b" variableName="filesourcenameforworkerdata" />
+			</when>
+			<when expression='#[vars.eventQueryParams.workerType == "workers"&#93;'>
+				<set-variable value='#[p("sftp.int126cOldimplementation.workers")&#93;' doc:name="Set filesourcenameforworkerdata for workerdata1" doc:id="12f1b14e-ceef-43f3-836d-173a192308a0" variableName="filesourcenameforworkerdata" />
+			</when>
+			<when expression='#[vars.eventQueryParams.workerType == "addresses"&#93;'>
+				<set-variable value='#[p("sftp.int126cOldimplementation.addresses")&#93;' doc:name="Set filesourcenameforworkerdata for workerdata" doc:id="8e421464-4541-4c7a-8605-47dd4c703eb7" variableName="filesourcenameforworkerdata" />
+			</when>
+			<when expression='#[vars.eventQueryParams.workerType == "dependents"&#93;'>
+				<set-variable value='#[p("sftp.int126cOldimplementation.dependents")&#93;' doc:name="Set filesourcenameforworkerdata for workerdata" doc:id="9def3367-34fb-4d5e-a061-b996ee26ea8f" variableName="filesourcenameforworkerdata" />
+			</when>
+			<when expression='#[vars.eventQueryParams.workerType == "int327"&#93;'>
+				<set-variable value='#[p("sftp.int126cOldimplementation.int327")&#93;' doc:name="Set filesourcenameforworkerdata for workerdata1" doc:id="72dc07ed-8a5f-488c-bafa-674698f21dbd" variableName="filesourcenameforworkerdata" />
+			</when>
+			<otherwise >
+				<set-variable value='#[p("sftp.int126cOldimplementation.workers")&#93;' doc:name="Set filesourcenameforworkerdata for workerdata" doc:id="822b00ea-624b-4b78-b930-6ea7b29d3a66" variableName="filesourcenameforworkerdata" />
+			</otherwise>
+		</choice>
+		<sftp:read doc:name="Read dwl file" doc:id="fdd5fe4d-4a19-4e50-ae05-9fc25d34a21e" config-ref="Workday_SFTP_Config" path='#[p("genericworkers.filepath") ++ "/" ++ p("sftp.int126c.datafile")&#93;' target="nameofdwlforworker">
+			<reconnect count="3" />
+		</sftp:read>
+		<set-variable value="${file::dwl/workerdata/outputpayload/all-filter-v2.dwl}" doc:name="Set nameofdwlforworker" doc:id="a23692d6-ac58-4073-8cda-5d4f5be9e3d5" variableName="nameofdwlforworker" />
+		<set-variable value='#[(attributes.queryParams.page default "1") as Number&#93;' doc:name="Set pagenumber to " doc:id="c1e90815-9302-4386-8142-200fb0ba96c9" variableName="pagenumber" />
+		<set-variable value='#[(attributes.queryParams.pageSize default "100") as Number&#93;' doc:name="Set pagesize" doc:id="64abf773-c80a-44a9-be32-2e443607ffc6" variableName="pagesize" />
+		<set-variable value='#[(attributes.queryParams.asOf default "") as String&#93;' doc:name="Set asOf" doc:id="887322cc-70aa-474e-8a0d-9cf97470ad21" variableName="asoffromclient" />
+		<validation:is-true doc:name="check page and pagesize" doc:id="52da7991-3d0c-407a-88bc-6197ecc94340" config-ref="Validation_Config" expression="#[vars.pagenumber &gt;= 1 and vars.pagesize &gt;=10 and vars.pagesize&lt;=1000&#93;" message='#[if (vars.pagenumber &lt; 1) "page must be &gt;=1" else if (vars.pagesize &lt;10) "pagesize must be &gt;=10" else if (vars.pagesize&gt;1000) "pagesize must be &lt;=1000" else "unknown error"&#93;' />
+		<logger level="INFO" doc:name="Log file name" doc:id="77a9b456-b965-48cf-91f9-d2fec2a41aa1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;read file &quot; ++ vars.pathtoreadxmlsourcefile ++ vars.filesourcenameforworkerdata &#10;}&#93;" />
+		<ee:transform doc:name="calculate asOf" doc:id="9486e2e7-d681-43bc-a387-412fcd354f2f">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="asoftimestampfile"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+var a = (attributes.timestamp default "" ) as String replace "+" with "-"
+var b = (vars.pagesize default "") as String
+var c = (vars.eventQueryParams.emailAddress default "") as String
+var d = (vars.eventQueryParams.lastName default "") as String
+var e = (vars.eventQueryParams.workerData default "") as String
+var f = (vars.eventQueryParams.departmentCode default "") as String
+var g = (vars.eventQueryParams.ProfileCompGrade default "") as String
+var h = (vars.eventQueryParams.staffNetworkId default "") as String
+var i= (vars.eventQueryParams.employeeNumber default "") as String
+var j = (vars.eventQueryParams.majorOfficeId default "") as String
+var k = (vars.eventQueryParams.procurementAccess default "") as String
+&#45;&#45;-
+a ++ "-" ++  toBase64(b ++ c ++ d ++ e ++ f ++ g ++ h ++ i ++ j ++ k)&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+		<validation:is-true doc:name="check asOf" doc:id="c7747a2d-2f09-48bf-b33e-8e676b976842" config-ref="Validation_Config" expression='#[(vars.asoffromclient == vars.asoftimestampfile and vars.asoftimestampfile !="") or (vars.pagenumber ==1)&#93;' message="The data source has changed, you cannot use the pagination again" />
+				<ee:transform doc:name="Filter data using streaming" doc:id="ffe124db-6e68-4bf5-823c-db2b4355dce6">
+							<ee:message>
+				<ee:set-payload resource="dwl/workerdata/outputpayload/all-filter-v2.dwl" />
+							</ee:message>
+							<ee:variables>
+							</ee:variables>
+						</ee:transform>
+		<sftp:read doc:name="Read Full Data using streaming" doc:id="4537be4a-578e-4aa7-8543-3391613aac00" config-ref="Workday_SFTP_Config" path="#[vars.pathtoreadxmlsourcefile ++ vars.filesourcenameforworkerdata&#93;" outputMimeType="application/xml; streaming=true; collectionpath=Worker_Sync.Workers">
+							<non-repeatable-stream />
+						</sftp:read>
+		<ee:transform doc:name="DEBUG - break streaming" doc:id="cb197b79-5aea-422f-8b84-80742a9f5e0f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+&#45;&#45;-
+payload&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:dynamic-evaluate doc:name="Filter data using streaming" doc:id="6f6a5fbc-fe04-4eef-9edc-b60248595f23" expression="#[vars.nameofdwlforworker&#93;" />
+		<set-variable value="#[now()&#93;" doc:name="calculateduration_startTime" doc:id="8edbeb30-3955-4367-a573-abfa31d47820" variableName="calculateduration_startTime" />
+		<ee:transform doc:name="DEBUG - break streaming1" doc:id="88a05158-187f-4742-892d-6cff4f3fc142">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="return only data based on pagination" doc:id="383dc84a-f65e-446e-ac61-71505375e805">
+											<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240710 - jerome carton - fixed issue when payload is null by adding 'payload default [&#93;'
+ */
+output application/json deferred=true
+var pagenumber = vars.pagenumber as Number
+var pagesize = vars.pagesize as Number
+var max = sizeOf(payload default [&#93;)
+var datafrom = (pagenumber -1) * pagesize
+var datato = if ((datafrom + pagesize -1)>(max-1)) (max-1) else (datafrom + pagesize -1)
+var totalpages = ceil(max / pagesize)
+&#45;&#45;-
+{
+	"from": datafrom,
+	"to": datato,
+	"page": pagenumber,
+	"pageSize": pagesize,
+	"totalPages": totalpages,
+	"records": max,
+	"data": (payload default [&#93;)[datafrom to datato&#93;
+}&#93;&#93;></ee:set-payload>
+											</ee:message>
+								<ee:variables>
+								</ee:variables>
+										</ee:transform>
+		<ee:transform doc:name="Final payload (NOT streaming anymore)" doc:id="9d31d1b2-7aec-46d5-a9e7-437374f4d11c">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var defaultdate = now()
+&#45;&#45;-
+{
+	"duration": ((vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"totalRecords": payload.records,
+	"page": payload.page,
+	"pageSize": payload.pageSize,
+	"totalPages": payload.totalPages,
+	"records": sizeOf(payload.data),
+	"asOf": vars.asoftimestampfile,
+	"workerData": vars.eventQueryParams.workerData default "",
+	"data": payload.data
+}&#93;&#93;></ee:set-payload>
+								</ee:message>
+							</ee:transform>
+		<set-variable value="#[now()&#93;" doc:name="calculateduration_endTime" doc:id="502219b2-4be6-43de-8a17-c309202e02ce" variableName="calculateduration_endTime" />
+				<set-payload value="#[vars.resultpayload&#93;" doc:name=" global output to payload" doc:id="94bcfdc0-909f-4cac-b2ce-7c0f39683db3" />
+						<choice doc:name="Choice" doc:id="8945c3d2-d8f0-4ece-ad3c-8bf2038900ae" >
+					<when expression='#[vars.eventQueryParams.emailAddress == null and vars.eventQueryParams.lastName == null and false&#93;'>
+						<set-variable value='#[(attributes.queryParams.page default "0") as Number&#93;' doc:name="Set pagenumber to 0" doc:id="f9b5cc0c-8c8d-4c8b-90b0-02fdf797a9f3" variableName="pagenumber" />
+						<set-variable value="#[0&#93;" doc:name="Set currentpage to 0" doc:id="133e65a4-accb-49be-8304-7716223c3aee" variableName="currentpage" />
+						<try doc:name="Try" doc:id="52de1a75-5695-40f1-80df-4900561e76ac">
+					<sftp:read doc:name="Read Full Data using streaming" doc:id="6f4092a9-fb2a-47b2-bb09-02cbc81d3b44" config-ref="Workday_SFTP_Config" path='#[p("sftp.fullDataPath") ++ "INT126c.xml"&#93;' outputMimeType="application/xml; streaming=true; collectionpath=Worker_Sync.Workers">
+					<non-repeatable-stream />
+				</sftp:read>
+					<foreach doc:name="For Each by X records" doc:id="6ab974fa-9608-48ab-b5f7-1888aca328b3" collection='#[%dw 2.0 output application/xml &#45;&#45;- payload.Worker_Sync.Workers.&amp;"Worker"&#93;' batchSize="1000">
+					<choice doc:name="Choice" doc:id="6036de54-09b6-4de7-b03c-0e6c3d0116bc">
+						<when expression="#[vars.pagenumber == vars.currentpage&#93;">
+							<ee:transform doc:name="Transform to json" doc:id="24ef2903-d85d-4e51-a33e-df4308a2844a">
+			<ee:message>
+			</ee:message>
+						<ee:variables>
+							<ee:set-variable resource="dwl/workerdata/outputpayload/all.dwl" variableName="resultpayload" />
+						</ee:variables>
+		
+</ee:transform>
+								<raise-error doc:name="Raise error" doc:id="be812f65-0aa7-4680-8bb3-19868241f371" type="ANY" description="done!" />
+						</when>
+						<otherwise>
+							<set-variable value="#[vars.currentpage + 1&#93;" doc:name="Set currentpage to " doc:id="62e20596-b6c7-4a6e-b060-97cf24daf8a6" variableName="currentpage" />
+						</otherwise>
+					</choice>
+				</foreach>
+					<error-handler>
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="3590f85e-2c12-4824-8ea2-48fea8643a74">
+							<logger level="INFO" doc:name="Logger" doc:id="a69910d6-e090-45a5-8c4f-85afae88da4c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Done&quot; &#10;}&#93;" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+					</when>
+					<when expression="#[true&#93;">
+						<set-variable value='#[(attributes.queryParams.page default "1") as Number&#93;' doc:name="Set pagenumber to " doc:id="11237bb5-e1b1-45b0-81d3-5df2bf8eb9a1" variableName="pagenumber" />
+<set-variable value='#[(attributes.queryParams.pagesize default "100") as Number&#93;' doc:name="Set pagesize" doc:id="c850c632-67ec-4558-9fe9-30dd0d064710" variableName="pagesize" />
+						<validation:validate-size doc:name="Validate size" doc:id="98f3c4f5-f7bf-4bdd-8c97-059207f578d4" config-ref="Validation_Config" value="#[vars.pagenumber&#93;" min="1"/>
+						<!&#45;&#45; [STUDIO:"Set currentpage to "&#93;						<set-variable value="#[0&#93;" doc:name="Set currentpage to " doc:id="fd390b6d-2259-4af7-93ae-defceafd8ff6" variableName="currentpage" />
+						<try doc:name="Try" doc:id="2f8697aa-f9f9-4b86-9c5a-55247a586424" >
+							<sftp:read doc:name="Read Full Data using streaming" doc:id="16c3032d-767b-489f-aef4-3de7e4c28b37" config-ref="Workday_SFTP_Config" path='#[p("sftp.fullDataPath") ++ "INT126c.xml"&#93;' outputMimeType="application/xml; streaming=true; collectionpath=Worker_Sync.Workers">
+							<non-repeatable-stream />
+						</sftp:read>
+							<ee:transform doc:name="get header" doc:id="5c6edc19-9be2-46e8-9576-907f54f900ad" >
+								<ee:message >
+								</ee:message>
+								<ee:variables >
+									<ee:set-variable variableName="headersfromWDpayload" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"header": payload.Worker_Sync.Header
+}&#93;&#93;></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<ee:transform doc:name="Filter data using streaming" doc:id="872ff3cf-7728-4856-ae7b-1ed6819edeca">
+							<ee:message>
+								<ee:set-payload resource="dwl/workerdata/outputpayload/all-filter-v2.dwl" />
+							</ee:message>
+							<ee:variables>
+							</ee:variables>
+						</ee:transform>
+							<foreach doc:name="For Each" doc:id="28989970-a4af-4ffd-b332-5b48f79cd0d0" collection='#[payload&#93;' batchSize="20">
+							<choice doc:name="Choice" doc:id="41dcd3a2-a3ba-4f38-8b9c-6e55be5506f7" >
+									<when expression="#[vars.pagenumber == vars.currentpage&#93;">
+										<ee:transform doc:name="Transform Message" doc:id="bece5716-9757-4034-857e-ba77cfc7d087">
+								<ee:message>
+								</ee:message>
+								<ee:variables>
+									<ee:set-variable variableName="resultpayload"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload
+&#93;&#93;></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+										<raise-error doc:name="Raise error" doc:id="02d7d9b6-50b5-44ee-b1d8-a8b65f0c7707" type="ANY" description="done!" />
+									</when>
+									<otherwise >
+										<set-variable value="#[vars.currentpage + 1&#93;" doc:name="Set currentpage to " doc:id="bbb412f7-66fd-4653-a2f5-2d610440d687" variableName="currentpage" />
+									</otherwise>
+								</choice>
+						</foreach>
+							<set-variable value="#[now()&#93;" doc:name="calculateduration_startTime" doc:id="167aa08d-c226-4572-95ca-0c4e60901da8" variableName="calculateduration_startTime" />
+							<ee:transform doc:name="return only data based on pagination" doc:id="29d6267f-c1d0-4462-b5d6-b6f05ddfb4fa">
+											<ee:message>
+									<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var pagenumber = vars.pagenumber as Number
+var pagesize = vars.pagesize as Number
+var max = sizeOf(payload)
+var datafrom = (pagenumber -1) * pagesize
+var datato = if ((datafrom + pagesize -1)>(max-1)) (max-1) else (datafrom + pagesize -1)
+var totalpages = ceil(max / pagesize)
+&#45;&#45;-
+{
+	"from": datafrom,
+	"to": datato,
+	"page": pagenumber,
+	"pageSize": pagesize,
+	"totalPages": totalpages,
+	"records": max,
+	"data": payload[datafrom to datato&#93;
+}&#93;&#93;></ee:set-payload>
+											</ee:message>
+								<ee:variables >
+								</ee:variables>
+										</ee:transform>
+							<set-variable value="#[now()&#93;" doc:name="calculateduration_endTime" doc:id="8802bf22-af53-4f15-abbd-fc44bbd16b4d" variableName="calculateduration_endTime"/>
+							<ee:transform doc:name="Transform Message" doc:id="60ca08b1-d325-414a-b840-b99ad2ea5d11" >
+								<ee:message >
+									<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var defaultdate = now()
+&#45;&#45;-
+{
+	"duration": ((vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"indexFrom": payload.from,
+	"indexTo": payload.to,
+	"totalRecords": payload.records,
+	"page": payload.page,
+	"pageSize": payload.pageSize,
+	"totalPages": payload.totalPages,
+	"records": sizeOf(payload.data),
+	"data": payload.data
+}&#93;&#93;></ee:set-payload>
+								</ee:message>
+							</ee:transform>
+							<error-handler >
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="fabbc5d4-520e-40d1-8df4-d81c1f928324" >
+									<logger level="INFO" doc:name="Logger" doc:id="113b2816-147c-4f59-89ca-f1df52ddec4f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;done&quot; &#10;}&#93;" />
+								</on-error-continue>
+							</error-handler>
+						</try>
+					</when>
+					<otherwise >
+						<sftp:read doc:name="Read Full Data using streaming" doc:id="cedc73dc-90a8-4cb9-b391-4853fd306654" config-ref="Workday_SFTP_Config" path='#[p("sftp.fullDataPath") ++ "INT126c.xml"&#93;' outputMimeType="application/xml; streaming=true; collectionpath=Worker_Sync.Workers">
+							<non-repeatable-stream />
+				</sftp:read>
+						<ee:transform doc:name="Transform to json" doc:id="e3d91762-b927-4a2a-beaf-59c72c815cbc">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/workerdata/outputpayload/all-filter.dwl" variableName="resultpayload" />
+					</ee:variables>
+				</ee:transform>
+					</otherwise>
+				</choice>
+				<sftp:read doc:name="Read DailyData" doc:id="20a9f723-2e9d-4cf8-9356-bf4958ca2af2" config-ref="Workday_SFTP_Config" path='#[p("sftp.dailyDataPath") ++ "INT126c.xml"&#93;' outputMimeType="application/xml; streaming=true">
+					<reconnect count="3" />
+				</sftp:read>
+		<logger level="INFO" doc:name="After call to get data" doc:id="df24209b-debc-4da6-8a34-33b240100a89" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After call to get data from SFTP&quot; &#10;}&#93;" />
+		<set-variable value="#[now()&#93;" doc:name="calculateduration_startTime2" doc:id="ba0c6599-4beb-4290-b971-e245da88fdc7" variableName="calculateduration_startTime2" />
+		<choice doc:name="Choice" doc:id="982cd245-6c5c-413e-a324-cc9d91a5196f" >
+			<when expression='#[vars.eventQueryParams.disablemasking == "yes"&#93;'>
+				<logger level="INFO" doc:name="no masking" doc:id="2670030b-ffe6-49fb-b8bb-2d719af51708" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no masking&quot; &#10;}&#93;" />
+				<ee:transform doc:name="add duration_masking" doc:id="39c1b9ec-f29a-432a-b472-f3711f3d7b54" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload ++
+{
+	"filename": vars.filesourcenameforworkerdata default "",
+	"applicationid": vars.clientidvalue default "",
+	"dwl": vars.nameofdwlforworker default ""
+}&#93;&#93;></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<flow-ref doc:name="workerdata_DataMasking" doc:id="197d00ea-9cf3-4084-ab78-2af227d242c3" name="workerdata_DataMasking" />
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()&#93;" doc:name="calculateduration_endTime2" doc:id="2c978da5-041f-4ec2-a6ec-532ea6d69087" variableName="calculateduration_endTime2" />
+		<ee:transform doc:name="add duration_masking" doc:id="8b09f7aa-30d8-43a5-a665-807b4f1c3080" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var defaultdate = now()
+&#45;&#45;-
+payload ++
+{
+	"duration_masking": ((vars.calculateduration_endTime2 default defaultdate) - (vars.calculateduration_startTime2 default defaultdate)),
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End of Workerdata" doc:id="e7e2c06a-d13b-4bf0-8b1a-feaa7a7a4f83" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of Workerdata&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"workerdataSub_Flow"]<sub-flow name="workerdataSub_Flow" doc:id="8d18d1d0-c3f9-4aae-880e-924d2d039aba" >
+		<set-variable value="#[vars.eventQueryParams&#93;" doc:name="Set Initial Variable" doc:id="7799e59d-2267-4b01-9ee1-bcdf283aa065" variableName="eventQueryParams" />
+		<ee:transform doc:name="Set Get File Variable" doc:id="d4171466-7885-4456-854d-f5e353363373" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/workerdata/workdataGenericSFTPCall.dwl" variableName="getFileEvent" />
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[(attributes.queryParams.page default "1") as Number&#93;' doc:name="Set pagenumber to " doc:id="084eb8dd-723c-4668-8498-a31846f30bce" variableName="pagenumber" />
+		<set-variable value='#[(attributes.queryParams.pageSize default "100") as Number&#93;' doc:name="Set pagesize" doc:id="f74e310f-0370-405f-a533-2c75e9d63d78" variableName="pagesize" />
+		<set-variable value='#[(attributes.queryParams.asOf default "") as String&#93;' doc:name="Set asOf" doc:id="f630ab5b-88c8-46be-8da7-dedae37f91f4" variableName="asoffromclient" />
+		<flow-ref doc:name="workerdataGetFileContentSub_Flow" doc:id="61f2925b-3c1d-496a-bc62-9804b24350b9" name="GetFileContent_Flow" />
+	</sub-flow> [STUDIO] -->
+	<!-- [STUDIO:"workerdataByGenericFlowSub_Flow1"]<sub-flow name="workerdataByGenericFlowSub_Flow1" doc:id="b981f42f-6b3b-4343-95b5-a617517d2c29" >
+		<ee:transform doc:name="filtering" doc:id="74d0dfae-bccd-4161-a6bf-b68e1ae0936d" >
+			<ee:message >
+				<ee:set-payload resource="dwl/workerdata/generictFilterWorkersData.dwl" />
+				<ee:set-attributes resource="dwl/workerdata/generictFilterWorkersData.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="return only data based on pagination" doc:id="0595577a-6de0-4d42-b3b6-734b40012980">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240710 - jerome carton - fixed issue when payload is null by adding 'payload default [&#93;'
+ */
+output application/json deferred=true
+var pagenumber = vars.pagenumber as Number
+var pagesize = vars.pagesize as Number
+var max = sizeOf(payload default [&#93;)
+var datafrom = (pagenumber -1) * pagesize
+var datato = if ((datafrom + pagesize -1)>(max-1)) (max-1) else (datafrom + pagesize -1)
+var totalpages = ceil(max / pagesize)
+&#45;&#45;-
+{
+	"from": datafrom,
+	"to": datato,
+	"page": pagenumber,
+	"pageSize": pagesize,
+	"totalPages": totalpages,
+	"records": max,
+	"data": (payload default [&#93;)
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+			<ee:variables />
+		</ee:transform>
+		<ee:transform doc:name="Final payload (NOT streaming anymore)" doc:id="1e263ab3-71f8-4bfb-b60a-853fb5e664d1" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var defaultdate = now()
+&#45;&#45;-
+{
+	"duration": ((vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"totalRecords": payload.records,
+	"page": payload.page,
+	"pageSize": payload.pageSize,
+	"totalPages": payload.totalPages,
+	"records": sizeOf(payload.data),
+	"asOf": vars.asoftimestampfile,
+	"workerData": vars.eventQueryParams.workerData default "",
+	"data": payload.data
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="79fb9ccd-4154-40ce-b564-f853d3de4287">
+			<when expression='#[vars.eventQueryParams.useDefaultMapping == "yes"&#93;'>
+				<set-variable value='#["126c_default_template"&#93;' doc:name="Get client id from header" doc:id="484ac25e-9b0e-49f0-81bc-f6151dedbb5d" variableName="clientidvalue" />
+			</when>
+			<otherwise>
+				<set-variable value='#[lower((vars.eventHeaders["original_client_id"&#93; default ""))&#93;' doc:name="Get client id from header" doc:id="bfd83449-e1ad-411e-a5a6-39567a568444" variableName="clientidvalue" />
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()&#93;" doc:name="calculateduration_startTime" doc:id="8f8a4864-2b49-4185-81a1-6a4d1c83c16c" variableName="calculateduration_startTime2" />
+		<choice doc:name="Choice" doc:id="79b0f94d-2cca-42f8-a932-70d6fee25184" >
+			<when expression='#[vars.eventQueryParams.disablemasking == "yes"&#93;' >
+				<logger level="INFO" doc:name="no masking" doc:id="ca542e41-8431-4a7c-82a6-b4b891dc8f64" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no masking&quot; &#10;}&#93;" />
+				<ee:transform doc:name="add duration_masking" doc:id="4610c7b8-d6c2-4b38-ae36-3e36fcc8ab99" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload ++
+{
+	"filename": vars.filesourcenameforworkerdata default "",
+	"applicationid": vars.clientidvalue default "",
+	"dwl": vars.nameofdwlforworker default ""
+}&#93;&#93;></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<flow-ref doc:name="workerdata_DataMasking" doc:id="56113089-90cf-44c3-adc8-79b8358b8486" name="workerdata_DataMasking" />
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()&#93;" doc:name="calculateduration_endTime" doc:id="6097966d-5bca-47fd-a287-7036bb086fa0" variableName="calculateduration_endTime2" />
+		<ee:transform doc:name="add duration_masking" doc:id="aed763c7-b54c-41dc-bb6f-843096c0601f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var defaultdate = now()
+&#45;&#45;-
+payload ++
+{
+	"duration_masking": ((vars.calculateduration_endTime2 default defaultdate) - (vars.calculateduration_startTime2 default defaultdate)),
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow> [STUDIO] -->
+</mule>

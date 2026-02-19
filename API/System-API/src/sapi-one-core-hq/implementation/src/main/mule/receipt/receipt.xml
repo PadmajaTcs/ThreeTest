@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="implementation-receipt" doc:id="8a69fc2e-3879-4e5c-91d2-75b322f1e344" doc:description="flow is documented">
+		<logger level="DEBUG" doc:name="Start Receipt Flow" doc:id="0e320f9b-f60d-4e4f-936d-015ca3215ac0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Receipt Flow&quot; &#10;}]" />
+		<set-variable doc:name="papiBmsCoreEndpoint" doc:id="a406020b-dc55-4abb-991e-d7f2f1103bbb" variableName="papiBmsCoreEndpoint" value="${papi.bms-core.resources.upsertgenericone2gsm}" />
+		<flow-ref doc:name="Decrypt" doc:id="a56ba4ce-2459-4ef0-b788-823a16563d58" name="generic-file-decrypt" />
+		<!-- 2023-03-07 Add filename to payload Adri -->
+<!-- [STUDIO:"Add filename to payload"]		<ee:transform doc:name="Add filename to payload" doc:id="e743aa6d-c30c-45ff-be55-db13ae39d4d3" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{"payload":payload.payload} ++ { "runId": payload.runId} ++{"filename": vars.fileName}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform> [STUDIO] -->
+<!-- [STUDIO:"log content file"]		<logger level="DEBUG" doc:name="log content file" doc:id="366a02e9-b1a8-4878-9450-889d340a1809" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Payload contains the decrypted file content&quot; &#10;}]" /> [STUDIO] -->
+		<flow-ref doc:name="Invoke PAPI BMS Core" doc:id="90b8c2f9-ea2e-4d33-bf1c-5b98b1fabdb9" name="generic-papi-bms-endpoint-invoker" />
+		<logger level="DEBUG" doc:name="End Receipt Flow" doc:id="f4323d8b-c6e8-4d3e-bb1e-cb779c1c6e47" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Receipt Flow&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="receipt-get" doc:id="8c9a92b7-b9d9-4296-b4ae-75a957d59a69" >
+		<logger level="INFO" doc:name="Start Receipt" doc:id="8ec49fc4-a26c-4372-bc53-d0d700135aad" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Receipt results&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="25156a41-8ba4-4b2c-b00d-9cd61e6cbbaf" variableName="startTime" />
+		<ee:transform doc:name="initiate receipt" doc:id="ca3abc1a-5f0c-4f37-8878-8016f91c8d84" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="receiptList" ><![CDATA[%dw 2.0
+output application/java
+---
+[]]]></ee:set-variable>
+				<ee:set-variable variableName="request" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	filters: payload ++ {"receiptState": ["Open","In Progress","In QA","Accepted"]}
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="receiptLoop" doc:id="c6fd3a78-d3b0-4582-8a2e-c9163d6d6e3d" name="receiptLoop"/>
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="70c9bcf1-128e-4241-a038-a38ff9f6bf5e" variableName="endTime" />
+		<ee:transform doc:name="Response" doc:id="ba3e460a-3167-44bf-9371-ff88af109e50" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere", indent=false
+fun castNumber(number) = if (!isEmpty(number)) number as Number else null
+---
+if (!isEmpty(vars.receiptList))
+{
+	records: sizeOf(vars.receiptList),
+	duration: vars.endTime - vars.startTime,
+	data: vars.receiptList map (records) -> {
+		organization: records.organization,
+		site: (records.site default {}) ++ {
+			receiptNo: records.receiptNo,
+			state: records.state
+		},
+		receiptLines: records.receiptLines map {
+			receiptLineNo: $.receiptLineNo,
+			receiptDate: records.receiptDate,
+			serialNumber: $.serialNo.serialNumber,
+			location: $.location,
+			item: ($.item default {}) ++ {
+				descriptionOfItem: $.itemDescription,
+				qtyAmount: $.qtyAmount,
+				stockUnitOfMeasure: $.stockingUOM,
+				qtyUOM: $.qtyUOM,
+				state: $.state
+			},
+			toLPN: $.toLPN,
+			lot: ($.lot default {}) ++ {
+				lotExpiryDate: $.lotExpiryDate,
+				expiryDate: $.expiryDate,
+				receiptLineDate: $.lineReceiptDate,
+				status: $.status
+			},
+			offNetworkShipmentNo: $.offNetworkShipmentNo,
+			shipmentLine: $.shipmentLine,
+			orderDeliverySchedule: {
+				owningEnterpriseName: $.orderDeliverySchedule.owningEnterpriseName, 
+				owningOrganizationName: $.orderDeliverySchedule.owningOrganizationName, 
+				orderNumber: $.orderDeliverySchedule.orderNumber, 
+				lineNumber: castNumber($.orderDeliverySchedule.lineNumber),
+				requestScheduleNumber: $.orderDeliverySchedule.requestScheduleNumber,
+				deliveryScheduleNumber: $.orderDeliverySchedule.deliveryScheduleNumber,
+				auxiliaryKey: $.orderDeliverySchedule.auxiliaryKey, 
+				ownerCode: $.ownerCode,
+				purposeCode: $.purposeCode,
+				isSerialControlled: $.isSerialControlled,
+				isLotControlled: $.isLotControlled,
+				isExpiryDateControlled: $.isExpiryDateControlled
+			},
+			program: $.program,
+			vendor: $.vendor,
+			extraAttributes: $.extraAttributes.value		
+		}
+	}
+}
+else {}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Receipt" doc:id="553f1102-2d4e-4f02-9564-b01bb8cf1b8f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Receipt results&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="receiptLoop" doc:id="eefb98c9-24ae-4f19-9b25-1e90546ffb2f" >
+		<choice doc:name="Choice" doc:id="4fce9761-0e16-4472-bbf3-e796739c7367" >
+			<when expression="#[attributes.statusCode == 204]" >
+				<logger level="INFO" doc:name="All receiptList returned successfully" doc:id="90c799c3-0286-4d8b-a856-aad119b0123c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;All receiptList returned successfully&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="Request Receipt" doc:id="4b9cb2e3-7412-4c4d-8088-9036e3876f88" config-ref="Picklist_HTTP_Request_configuration" path="${one.receipt.path}">
+				<reconnect count="3" />
+				<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.request]]]></http:body>
+				<http:headers ><![CDATA[#[output application/java
+---
+{
+	Authorization : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+			</http:request>
+				<ee:transform doc:name="acc results" doc:id="1f146e1f-6104-4f62-8cf6-bcd7d361e288" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="request" ><![CDATA[%dw 2.0
+output application/json
+---
+if (!isEmpty(payload))
+vars.request - "cursor" ++ {
+	cursor: payload.cursor default null
+}
+else null
+]]></ee:set-variable>
+						<ee:set-variable variableName="receiptList" ><![CDATA[%dw 2.0
+output application/json
+---
+if (!isEmpty(payload))
+  vars.receiptList ++ payload.records else
+  vars.receiptList]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="receiptLoop" doc:id="7a7c6b27-c8e8-4439-829a-9573b08c2cea" name="receiptLoop" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="receipt-write" doc:id="7f831b7c-4e38-4e73-bf75-ee3e2772617e" >
+		<logger level="INFO" doc:name="Start Receipt Write" doc:id="bfe62430-6bba-4bec-9834-10f4e034c16f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Receipt Write results&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="32601854-5298-44fd-9286-a44645f6cb3d" variableName="startTime" />
+		<ee:transform doc:name="request" doc:id="b19b2175-4136-4975-a523-7559c27342f3" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+records: payload.records map ($ - "receiptLines" ++ {
+    receiptLines: $.receiptLines map ($ - "extraAttributes" ++ 
+      if (!isEmpty($.extraAttributes)) ({
+       extraAttributes: {
+           value: $.extraAttributes
+       } 
+    }) else {})
+}
+)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="84478c65-4bd4-4665-abbe-d9ef5662b0c7" >
+			<when expression="#[payload.records[0].isInspect]">
+				<http:request method="POST" doc:name="Request receipt inspect" doc:id="d18c93ab-1cbb-4943-8f88-935ad8c87dbe" config-ref="Picklist_HTTP_Request_configuration" path="${one.receiptInspect.path}" >
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+records: payload.records map $ - "isInspect"]]]></http:body>
+					<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+				</http:request>
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="Request receipt update" doc:id="83197463-3da2-454e-9983-3dddc6ddbde4" config-ref="Picklist_HTTP_Request_configuration" path="${one.receiptUpdateLine.path}">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+records: payload.records map $ - "isInspect"]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+		</http:request>
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="5907928c-081a-451e-a489-acf66cdc1c4a" variableName="endTime" />
+		<ee:transform doc:name="response" doc:id="f5addcb5-76d6-4765-aab2-ca9a3ee6ec20" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Receipt Write" doc:id="ddf1db91-55fc-414c-9136-4909576f4a44" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Receipt Write results&quot; &#10;}]" />
+	</sub-flow>	
+</mule>

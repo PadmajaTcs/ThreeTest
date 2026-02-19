@@ -1,0 +1,51 @@
+trigger:
+  branches:
+    include:
+      - develop
+  paths:
+    include:
+      - /API/*/src/*/implementation/src/main/resources/config/globalconfig-*.json
+    exclude:
+      - '**/*'   # excludes everything else
+
+pr: none  # <--- IMPORTANT: disable PR builds
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+name: globalconfig-build-$(Date:yyyyMMdd)$(Rev:.r)
+
+steps:
+  - checkout: self
+    fetchDepth: 2   #This ensures Git pulls 2 commits deep so HEAD or $(Build.SourceVersion) will be available
+
+  - script: |
+      echo "Detecting changed files in triggering commit..."
+      
+      mkdir -p $(Build.ArtifactStagingDirectory)/configs
+
+      echo "Build.SourceVersion = $(Build.SourceVersion)"
+      git diff --name-only $(Build.SourceVersion)^ $(Build.SourceVersion) > changed_files.txt
+
+      echo "Changed files:"
+      cat changed_files.txt
+
+      echo "Filtering for globalconfig-*.json files..."
+      
+      while IFS= read -r file; do
+        if echo "$file" | grep -qE '^API/.+/src/.+/implementation/src/main/resources/config/globalconfig-.*\.json$'; then
+          echo "Copying $file"
+          mkdir -p "$(Build.ArtifactStagingDirectory)/configs/$(dirname "$file")"
+          cp --parents "$file" $(Build.ArtifactStagingDirectory)/configs
+        fi
+      done < changed_files.txt
+
+      echo "Final files in artifact:"
+      find $(Build.ArtifactStagingDirectory)/configs -type f
+    displayName: 'Copy Only Changed globalconfig-*.json Files'
+
+  - task: PublishBuildArtifacts@1
+    inputs:
+      pathToPublish: '$(Build.ArtifactStagingDirectory)/configs'
+      artifactName: 'globalconfig-drop'
+      publishLocation: 'Container'

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="bmscheckFlow" doc:id="8660b819-286e-49a6-a1c5-f89a26e9b66a">
+    <logger level="INFO" doc:name="Start BMS Check" doc:id="5584ddba-498a-4870-873c-5dbe7238c322" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start BMS Check&quot; &#10;}]"/>
+    <flow-ref doc:name="Test Secured Property" doc:id="c75afc24-4a26-4b8f-a8e9-c513922a9ea8" name="bmscheckFlow_readsecuredproperty"/>
+    <choice doc:name="Choice" doc:id="442727cb-a035-432b-82ff-5a35cf9b6499">
+      <when expression="#[&quot;connections&quot; == vars.eventQueryParams.action]">
+        <flow-ref doc:name="Test Connection sapisalesforce" doc:id="5da292f8-e15b-480f-99f9-eba0cc43688d" name="bmscheckFlow_testConnection_sapisalesforce"/>
+        <flow-ref doc:name="Test Connection salesforce" doc:id="2dcf3ec4-ea54-41d4-9720-fd60c5da64e6" name="bmscheckFlow_testConnection_SF"/>
+      </when>
+      <otherwise>
+        <set-variable value="#[&quot;Not tested&quot;]" doc:name="Set Variable" doc:id="eb7baf00-51f2-4217-b9eb-e6e4d2a8180d" variableName="connectionstatus"/>
+        <set-variable value="#[&quot;Not tested&quot;]" doc:name="Set connectionstatus2" doc:id="a0c371da-c95a-4cf8-b7fb-e851c354a8d7" variableName="connectionstatus2"/>
+      </otherwise>
+    </choice>
+    <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; APIName: &quot;papi-salesforceplatformevents-core-hq&quot;,&#10; APIPhase: &quot;phase 3.0&quot;,&#10; DateTime: now() &gt;&gt; &quot;Europe/Paris&quot;, &#10; ReadSecuredProperty: vars.securedpropvalue,&#10; CheckConnectionSalesforce: vars.connectionstatus2,&#10; CheckSAPISalesforce: vars.connectionstatus,&#10; Env: Mule::p('mule.env'),&#10; Action: vars.eventQueryParams.action,&#10; CheckSAPISalesforceDetails: vars.connectionpayload,&#10; GlobalConfig: vars.globalconfigvariable&#10;}]" doc:name="Set Payload" doc:id="62c8207d-0650-419a-a0d0-7396ad4d4643"/>
+    <logger level="INFO" doc:name="End BMS Check" doc:id="581770c9-89cd-4185-8983-5c88dc96b9e5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End BMS Check&quot; &#10;}]"/>
+  </flow>
+  <flow name="bmscheckFlow_readsecuredproperty" doc:id="3b936b8f-f449-4dba-8a1f-92f3e7f6014d">
+    <set-variable value="#[Mule::p(&quot;secure::papi.salesforceplatformeventsCore.config.appname&quot;)]" doc:name="Set Variable" doc:id="96ee8a82-0ea6-4ced-b83d-5cee11a4e15b" variableName="securedpropvalue"/>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="e21221ac-8837-45de-9e54-d2b1d7f07bc3">
+        <set-variable value="#[&quot;ERROR&quot;]" doc:name="Set Variable" doc:id="be681249-e91b-4494-8f42-fd1ce9e35f47" variableName="securedpropvalue"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <flow name="bmscheckFlow_testConnection_sapisalesforce" doc:id="fd941a45-8c06-4e6b-9e2d-89bfdff29ec5">
+    <http:request method="GET" doc:name="test call sapi" doc:id="9e910588-7384-4444-a0d7-93f9558220b3" config-ref="HTTP_Request_configuration_SAPI_Salesforce" path="/bmscheck">
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"action" : vars.eventQueryParams.action
+}]]]></http:query-params>
+    </http:request>
+    <set-variable value="#[&quot;OK&quot;]" doc:name="Set Variable" doc:id="dcbff9ff-ab38-4bf7-b504-a7f35c21db48" variableName="connectionstatus"/>
+    <set-variable value="#[payload]" doc:name="Set Variable" doc:id="886e2254-6d7f-461b-b718-5d78ad113567" variableName="connectionpayload"/>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ddcbdc9b-49ba-4489-985f-25a9d4a5b649">
+        <set-variable value="#[&quot;ERROR&quot;]" doc:name="Set Variable" doc:id="d8d39671-24e6-485d-bce7-08455ce0313f" variableName="connectionstatus"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; Error: &quot;Error while calling papi-salesforceplatformevents-core-hq - check the logs&quot;&#10;}]" doc:name="Set Variable" doc:id="138c8d65-d8b6-4c1b-ae3f-f6bbaed4332a" variableName="connectionpayload"/>
+        <logger level="ERROR" doc:name="Log error description" doc:id="15b2d37b-8577-4b75-86f2-229f7edb29ee" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <flow name="bmscheckFlow_testConnection_SF" doc:id="d2605cf3-e870-4edb-ae83-2d8c3c611dbc">
+    <salesforce:query doc:name="Test Salesforce" doc:id="f8d2e5a6-fffa-49f3-9900-b700a05acf26" config-ref="Salesforce_Config_Spm">
+      <salesforce:salesforce-query><![CDATA[SELECT count() FROM Contact]]></salesforce:salesforce-query>
+    </salesforce:query>
+    <set-variable value="#[&quot;OK&quot;]" doc:name="Set Variable" doc:id="42c20f88-263a-413a-82c0-19bf407d8415" variableName="connectionstatus2"/>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d431b8d5-72a1-4ae1-ae47-9bcc7f09aef9">
+        <set-variable value="#[&quot;ERROR&quot;]" doc:name="Set Variable" doc:id="3ac750bf-d653-4a97-bb90-3ceb3bade3f5" variableName="connectionstatus2"/>
+        <logger level="ERROR" doc:name="Log error description" doc:id="8b796904-fef0-4bd3-b20d-622998ce123d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

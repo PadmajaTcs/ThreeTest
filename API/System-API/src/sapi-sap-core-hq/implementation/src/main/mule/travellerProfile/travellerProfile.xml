@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ ">
+	<flow name="get-traveller-profile" doc:id="8da12eca-7afb-4212-a9de-a5077c0a1c04" >
+		<logger level="INFO" doc:name="Start get traveller profile from SAP" doc:id="59898452-b15b-4a63-b7d3-ac7808f8bbf2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start get traveller profile from SAP @QueryParams-&quot; ++ (vars.eventQueryParams.employeeNumber default &quot;&quot;) &#10;}]" />
+		<flow-ref doc:name="Get token flow" doc:id="9f12501d-eeca-4dd8-b5eb-266da4686ae7" name="getToken-flow"/>
+		<logger level="INFO" doc:name="Before SAPConcur call" doc:id="0c74092b-5d24-4c55-ba5a-c12dbbcc2ef9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Calling SAP Concur to get traveller passenger. url: https://${sap.concur.host}:${sap.concur.port}${sap.concur.travellerProfile.fetch}&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Traveller Passenger SAP Call" doc:id="193ecb44-e89f-49bf-b686-cd82c591db83" config-ref="SAPConcur_HTTP_Request_configuration" path="${sap.concur.travellerProfile.fetch}">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[{
+	employeeNumber: vars.eventQueryParams.employeeNumber
+}]]]></http:uri-params>
+		</http:request>
+		<ee:transform doc:name="Transform Message" doc:id="51b500ef-d1df-4a42-8ab6-58f7efe6811c" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End get traveller profile from SAP" doc:id="5dd61e60-6c93-4b8f-b1a4-474851bb479d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End traveller profile @totalResults-&quot; ++ (payload.totalResults default 0) &#10;}]" />
+	</flow>
+	<flow name="update-traveller-profile" doc:id="f1ff9b64-644c-4fba-a4d0-d5c2cc8c8dff" >
+		<logger level="INFO" doc:name="Start update traveller profile in SAP" doc:id="92ee52cc-aeed-4125-97f8-1fe41d0e702c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start update traveller profile in SAP @uriParams uuid-&quot; ++ (attributes.uriParams.uuid default &quot;&quot;) &#10;}]" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="Store payload  Variable" doc:id="b03d7b3f-8db5-4768-8bab-5f52f88575d7" variableName="inputData"/>
+		<set-variable value='#[attributes.uriParams.uuid default ""]' doc:name="Set UUID Variable" doc:id="5a2dd222-14d5-4c0a-9f28-b2e98f7d4f23" variableName="uuid"/>
+		<flow-ref doc:name="Get token flow" doc:id="674abf82-b92e-4e09-9140-1e149fb0de3b" name="getToken-flow"/>
+		<logger level="INFO" doc:name="Before SAPConcur call" doc:id="2970b9e4-7b69-4a57-a302-c8bb89c980de" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Calling SAP Concur to create traveller passenger. url: https://${sap.concur.host}:${sap.concur.port}${sap.concur.travellerProfile.create}&quot; &#10;}]" />
+		<http:request method="PUT" doc:name="Traveller Passenger SAP Call" doc:id="fcba4d2a-729a-4bd6-8477-2921b3d4c7c5" config-ref="HTTP_Request_SAP_CONCUR" path="${sap.concur.travellerProfile.update}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.inputData]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	uuid: vars.uuid
+}]]]></http:uri-params>
+		
+</http:request>
+		<ee:transform doc:name="Transform Message" doc:id="48979211-2c1f-4292-9cf6-a6d44c7bc597" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End update traveller profile in SAP" doc:id="3def3039-b61e-4be9-aaa4-007e925de561" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End to update traveller profile in SAP&quot; &#10;}]" />
+	</flow>
+	<flow name="create-traveller-profile" doc:id="f589111a-4509-4ce8-be80-15e99e696507" >
+		<logger level="INFO" doc:name="Start create traveller profile in SAP" doc:id="08b7ab3b-f5e2-4db9-94ae-e69dc2f2d0df" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start create traveller profile in SAP&quot; &#10;}]" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="Store payload  Variable" doc:id="21479c98-56a8-4aa2-9f1e-1ad9acf4e2fc" variableName="inputData"/>
+		<flow-ref doc:name="Get token flow" doc:id="57e32067-c781-4547-a298-03dca039af33" name="getToken-flow"/>
+		<logger level="INFO" doc:name="Before SAPConcur call" doc:id="6dcaa5f8-4a89-47a2-b28e-3dfe639dded8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Calling SAP Concur to create traveller passenger. url: https://${sap.concur.host}:${sap.concur.port}${sap.concur.travellerProfile.create}&quot; &#10;}]" />
+		<http:request method="POST" doc:name="Traveller Passenger SAP Call" doc:id="b0dfd74f-a738-4f03-90fb-adaa216ddc26" config-ref="HTTP_Request_SAP_CONCUR" path="${sap.concur.travellerProfile.create}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.inputData]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+		</http:request>
+		<ee:transform doc:name="Transform Message" doc:id="7be9abff-8987-418d-ae99-db5e51cbb0a5" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End create traveller profile in SAP" doc:id="b048737d-9d0c-45ec-83d9-c1b63c09f1b9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End to create traveller profile in SAP&quot; &#10;}]" />
+	</flow>
+</mule>

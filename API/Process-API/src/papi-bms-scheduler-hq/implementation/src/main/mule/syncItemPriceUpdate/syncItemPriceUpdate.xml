@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="sync-item-price-update-schedular" doc:id="252c7c30-03bb-4fe5-8cdc-9012522644eb" maxConcurrency="1">
+    <scheduler doc:name="sync item price update scheduler" doc:id="82c0f6ed-6881-427b-a237-4eb39d1f964d">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2one.itemPriceUpdate}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="e402a2ef-7dce-4b36-9bb6-99eabb71945a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="d32aa52c-5bed-43e3-9a36-60bd22f680c7">
+      <when expression="#[vars.globalconfigvariable.Schedulers.ONE.itemPriceUpdate as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler item price update" doc:id="db51795c-15ea-4a09-a6fb-be1765798eed" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled sync item price update&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1043" doc:id="fedabe5f-55ed-477f-80fa-387f2251e59c">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+/*
+ * 20250722 - snehith pabba -  initial file drafted for INT-1043
+ */
+output application/json
+---
+{
+	"intid": "INT1043",
+	"action": "Sync item price update from GMS to ONE",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncItemPriceUpdate/syncItemPriceUpdate.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="6bd3ab9d-aab7-4604-b63b-8dfb56377e97" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="82ec686b-a3b2-43b5-a5cf-71add4750527" name="azurestorageFlow"/>
+        <flow-ref doc:name="request to send item price update" doc:id="f7e7c8c7-b36c-4f42-b1fb-a5c7fd3ff9d0" name="request-post-item-price-update"/>
+        <logger level="INFO" doc:name="end scheduler item price update" doc:id="c33a3948-ead0-4936-9ce3-c62978288d74" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled sync item price update&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler item price update" doc:id="fead9134-1f4b-45c1-8e37-36403d8033c7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled item price update because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="request-post-item-price-update" doc:id="8c92cb03-38f9-43b4-b3ef-b8b77c53192c">
+    <set-variable value="${integrationId.1043}" doc:name="integration id" doc:id="05043323-f086-451f-814e-9a7fe135c93a" variableName="intId"/>
+    <logger level="INFO" doc:name="call to send item price update" doc:id="525709ca-20d5-417f-9195-d918bd9940d5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call post item price update of PAPI https://&quot; ++ p('papi.connectors.config.host') ++ &quot;:&quot; ++ p('papi.connectors.config.port') ++ p('papi.connectors.config.basePath') ++ p('papi.connectors.resources.itemPriceUpdate.path') &#10;}]"/>
+    <http:request method="POST" doc:name="post item price update" doc:id="aa56ab04-bbe6-4793-a982-d5440454d37a" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.itemPriceUpdate.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end call to send item price update" doc:id="8c7a47df-aa9c-4ed2-b174-b8eaa48fba3f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End call to post item price update&quot;&#10;}]"/>
+  </sub-flow>
+</mule>

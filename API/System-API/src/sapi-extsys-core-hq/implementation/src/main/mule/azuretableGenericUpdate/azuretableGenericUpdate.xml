@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<flow name="azuretable-generic-update" doc:id="8bcdad0a-bd09-443a-97bf-ec74e0e41c76" >
+		<logger level="INFO" doc:name="start azure update logger" doc:id="019cdf1c-f846-4717-92ea-58d75adf4956" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start azureDB generic update flow&quot; &#10;}]"/>
+		<ee:transform doc:name="set event variables" doc:id="f493d0a8-7a21-4172-9f30-01e0c5b98505">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.intId]]></ee:set-variable>
+				<ee:set-variable variableName="batchId"><![CDATA[%dw 2.0
+output application/java
+---
+payload.batchId]]></ee:set-variable>
+				<ee:set-variable variableName="propertyName"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyName default ""]]></ee:set-variable>
+				<ee:set-variable variableName="propertyValue"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyValue default ""]]></ee:set-variable>
+				<ee:set-variable variableName="transactionName"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default ""]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="config details" doc:id="9d9433d5-e742-46ff-995f-83b9a25b62bf">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azureUsername"><![CDATA[%dw 2.0
+output application/json
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.username')) ) Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.username')
+		else 
+		Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.username')]]></ee:set-variable>
+				<ee:set-variable variableName="azureDatabase"><![CDATA[%dw 2.0
+output application/java
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.database')) ) Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.database')
+		else 
+		Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.database')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/azuregenericupdate/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_update_query.sql", "text/plain")&#10;else readUrl("classpath://queries/azuregenericupdate/" ++ vars.intId ++ "/" ++ vars.intId ++ "_update_query.sql", "text/plain")]' doc:name=" set update query" doc:id="9cefd2aa-dae8-4743-90f2-ef2dbedaf03e" variableName="queryScript" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/azuregenericupdate/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_update_input.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/azuregenericupdate/" ++ vars.intId ++ "/" ++ vars.intId ++ "_update_input.dwl", "text/plain")]' doc:name="input params" doc:id="2edaca13-0ced-4b4e-accb-3d4db7e94ef6" variableName="inputParamsPath" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate inputparams" doc:id="c71ae05c-ee07-487e-998e-dea99d102510" expression="#[vars.inputParamsPath]" target="inputParams" />
+		<db:bulk-update doc:name="bulk update for azure db" doc:id="17dda133-b36f-4fb2-8c6c-334d944485d9" config-ref="AzureDB_Generic_Config">
+			<db:bulk-input-parameters><![CDATA[#[vars.inputParams]]]></db:bulk-input-parameters>
+			<db:sql><![CDATA[#[vars.queryScript]]]></db:sql>
+		</db:bulk-update>
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="set response payload" doc:id="f8f39354-1e42-47a8-8f4f-265f8ea14653" />
+		<logger level="INFO" doc:name="end azure update logger" doc:id="2a604505-eadb-4817-a0a8-05857c7f7e99" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End azureDB generic update flow&quot; &#10;}]"/>
+
+	
+</flow>
+
+
+</mule>

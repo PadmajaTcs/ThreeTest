@@ -1,0 +1,926 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2019.35">
+        <cc:workday-in id="StartHere" routes-to="GetIntegrationSystems">
+            <cc:integration-system name="INT Studio Migration Helper Inbound">
+        <cloud:param name="Validation Mode">
+          <cloud:type>
+            <cloud:enumeration-type name="ValidationModesENUM">
+              <cloud:enumeration>Validate Only</cloud:enumeration>
+              <cloud:enumeration>Validate then Commit</cloud:enumeration>
+              <cloud:enumeration>Commit without Validating</cloud:enumeration>
+            </cloud:enumeration-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:enumeration name="ValidationModesENUM">
+              <cloud:enumeration>Validate Only</cloud:enumeration>
+            </cloud:enumeration>
+          </cloud:default>
+        </cloud:param>
+        <cloud:param name="ISU Password">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Report Owner">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:service-reference name="INT_Studio_Migration_Helper_Inbound_Attachment"/>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:local-in id="ProcessEachFile" routes-to="CallGetTheFile"><cc:parameter name="file.name"/><cc:parameter name="api.request"/><cc:parameter name="process.xslt" required="false" type="string"/><cc:parameter default="'Core_Implementation_Service'" name="application" required="false" type="string"/><cc:parameter default="true" name="save.log" type="boolean"/></cc:local-in>
+        <cc:local-out id="CallCalcFields" store-message="none" routes-response-to="AnalyticIndicators" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="api.request" value="'Put_Calculated_Field_Request'"/><cc:set name="file.name" value="'CalculatedFields'"/></cc:local-out>
+        <cc:local-out id="Integration_Systems" store-message="none" routes-response-to="PGP_Keys" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Integration_System_Request'"/>
+            <cc:set name="file.name" value="'Integration_Systems'"/>
+        <cc:set name="process.xslt" value="'TidyIntSysRefID.xsl'"/></cc:local-out>
+        <cc:local-out id="CustomIntegrationServices" store-message="none" routes-response-to="DocumentBuildersWithMaps" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Custom_Integration_Service_Request'"/>
+            <cc:set name="file.name" value="'CustomIntegrationServices'"/>
+        </cc:local-out>
+        <cc:local-out id="DocumentBuildersNoMaps" store-message="none" routes-response-to="CallCustombjects" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Document_Builder_Request'"/>
+            <cc:set name="file.name" value="'DocumentBuilders'"/>
+        <cc:set name="process.xslt" value="'DocBuildersRemoveMaps.xsl'"/><cc:set name="save.log" value="false"/></cc:local-out>
+        <cc:local-out id="Integration_Systems_Users" store-message="none" routes-response-to="CallProcessISSGs" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessISUs">
+            <cc:set name="api.request" value="'Put_Integration_System_User_Request'"/>
+            <cc:set name="file.name" value="'IntegrationSystemUsers'"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessISSGs" routes-to="AsyncMediation6"/>
+        <cc:async-mediation id="AsyncMediation6" routes-to="Route0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="saved.request"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['api.request']='Put_Integration_System_Security_Group__Unconstrained__Request'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="MergeWithExisting" routes-to="ProcessISSGsMessages" execute-steps-when="props['found.file']" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="MergeISSGs.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['file.name']='ISSGs'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorISSG" routes-to="MergeWithExisting" collate-when="props['found.file']" force-batch-on-last-message="false">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;ISSGs></cc:header-text>
+        <cc:footer-text>&lt;/ISSGs></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="GetExistingISSGs" routes-to="GetISSGsAPI">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>   &lt;bsvc:Get_Integration_System_Security_Groups__Unconstrained__Request xmlns:bsvc=&quot;urn:com.workday/bsvc&quot;>
+
+         &lt;/bsvc:Get_Integration_System_Security_Groups__Unconstrained__Request></cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:eval id="Eval">
+                    <cc:expression>props['found.file']=true</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route0">
+            <cc:all-strategy/>
+            <cc:sub-route name="Existing" routes-to="GetExistingISSGs"/>
+            <cc:sub-route name="New" routes-to="GetISSGFile"/>
+        </cc:route>
+        <cc:local-out id="GetSegSecurityGroups" store-message="none" routes-response-to="CallProcessDomains" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Segment-Based_Security_Group_Request'"/>
+            <cc:set name="file.name" value="'SegmentBasedSecurityGroup'"/>
+        </cc:local-out>
+        <cc:local-out id="GetSegments" store-message="none" routes-response-to="GetSegSecurityGroups" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Integration_System_Security_Segment_Request'"/>
+            <cc:set name="file.name" value="'IntegrationSegments'"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationMessage4" execute-when="props['output.message'] &amp;&amp; props['msg.severity'] !='info'" endpoint="vm://wcc/PutIntegrationMessage" clone-request="true">
+            <cc:set name="is.message.severity" value="props['msg.severity']=='warn'?'WARNING':props['msg.severity']=='error'?'ERROR':'INFO'"/>
+            <cc:set name="is.message.summary" value="props['msg']"/>
+        </cc:local-out>
+        <cc:route id="Route1">
+            <cc:loop-strategy condition="props['msg.index'] &lt; props['msg.count']" increment="props['msg.index'] = props['msg.index'] + 1" init="props['msg.index'] = 0;&#xA;props['msg.count'] = props['xsltstep.messages'].size()"/>
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation14"/>
+        </cc:route>
+        <cc:local-in id="ProcessXSLTMessages" routes-to="Route1"><cc:parameter default="false" name="output.message" type="boolean"/></cc:local-in>
+        <cc:local-out id="Enumerations" store-message="none" routes-response-to="EIB_Template_Models" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Integration_Enumeration_Definition_Request'"/>
+            <cc:set name="file.name" value="'Enumerations'"/>
+        </cc:local-out>
+        <cc:local-out id="CallProcessISSGs" store-message="none" routes-response-to="GetSegments" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessISSGs"/>
+        <cc:local-out id="CallProcessDomains" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessDomains"/>
+        <cc:local-out id="PutIntegrationMessage0" execute-when="context.errorMessage.startsWith('Failed to find input file at ')==false" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="'Error processing ' # props['file.name'] # ' ' # context.errorMessage"/></cc:local-out>
+        <cc:local-out id="BPs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessBPs">
+            
+            
+        </cc:local-out>
+        <cc:local-out id="SeqGen" store-message="none" routes-response-to="SeqGenServices" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Sequence_Generator_Request'"/>
+            <cc:set name="file.name" value="'SequenceGenerators'"/>
+        </cc:local-out>
+        <cc:local-out id="SeqGenServices" store-message="none" routes-response-to="XSLT_Attachments" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Sequence_Generator_Request'"/>
+            <cc:set name="file.name" value="'Service_Sequence_Generators'"/>
+        </cc:local-out>
+        <cc:local-out id="EIB_Template_Models" store-message="none" routes-response-to="DocumentBuildersNoMaps" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Template_Model_iLoad_Request'"/>
+            <cc:set name="file.name" value="'EIB_Template_Models'"/>
+        </cc:local-out>
+        <cc:local-out id="BusFormAttachments" store-message="none" routes-response-to="BusFormAttachmentsTranslation" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Custom_Business_Form_Report_Design_Attachment_Request'"/>
+            <cc:set name="file.name" value="'CustomBusinessFormLayoutAttachment'"/>
+        </cc:local-out>
+        <cc:local-out id="ReportTags" store-message="none" routes-response-to="CallCalcFields" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Report_Tag_Request'"/>
+            <cc:set name="file.name" value="'CustomReportTags'"/>
+        </cc:local-out>
+        <cc:local-out id="BusFormAttachmentsTranslation" store-message="none" routes-response-to="ProcessEachFormLayout" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Custom_Business_Form_Report_Design_Translation_Attachment_Request'"/>
+            <cc:set name="file.name" value="'CustomBusinessFormLayoutTranslation'"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationMessage" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="'Error processing ISSGs ' # context.errorMessage"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation0" routes-to="PutIntegrationMessage0">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['found.file']=false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="MergeWithExisting1" routes-to="ProcessISUMsgs" execute-steps-when="props['found.file']" handle-downstream-errors="false">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="get_ISUs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorISU" routes-to="MergeWithExisting1" force-batch-on-last-message="false">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:route id="Route01">
+            <cc:all-strategy/>
+            <cc:sub-route name="Existing" routes-to="GetISUsAPI"/>
+            <cc:sub-route name="New" routes-to="GetISUFile"/>
+        </cc:route>
+        <cc:local-out id="PutIntegrationMessage3" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error processing ISUs ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="GetExistingISSGs1" routes-to="Route01" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>   &lt;bsvc:Get_Integration_System_Users_Request xmlns:bsvc=&quot;urn:com.workday/bsvc&quot;>
+   &lt;/bsvc:Get_Integration_System_Users_Request></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage3"/>
+        </cc:async-mediation>
+        <cc:local-in id="ProcessISUs" routes-to="GetExistingISSGs1"/>
+        <cc:async-mediation id="AsyncMediation9" routes-to="AggregatorISU">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="FlattenISUs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="ProcessReports" routes-to="ReportTags"/>
+        <cc:local-out id="CallReports" store-message="none" routes-response-to="Integrations" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessReports"/>
+        <cc:local-in id="ProcessSecurity" routes-to="X509s"/>
+        <cc:local-in id="ProcessIntegrations" routes-to="DocTags"/>
+        <cc:local-out id="Integrations" store-message="none" routes-response-to="Security" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessIntegrations"/>
+        <cc:local-out id="Security" store-message="none" routes-response-to="LeaveFamilies" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessSecurity"/>
+        <cc:local-out id="ProcessEachFormLayout0" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="file.name" value="'CustomBusinessFormLayout'"/>
+            <cc:set name="api.request" value="'Put_Custom_Business_Form_Layout_Request'"/>
+        </cc:local-out>
+        <cc:local-out id="CustomReports" store-message="none" routes-response-to="ProcessEachFormLayout0" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Tenanted_Report_Definition_Request'"/>
+            <cc:set name="file.name" value="'CustomReports'"/>
+        <cc:set name="process.xslt" value="'rptOwner.xsl'"/></cc:local-out>
+        <cc:local-out id="BaseCustomReport" store-message="none" routes-response-to="CustomReports" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Tenanted_Report_Definition_Base_Request'"/>
+            <cc:set name="file.name" value="'BaseCustomReport'"/>
+        </cc:local-out>
+        <cc:local-in id="GetTheFile" routes-to="AsyncMediation11"><cc:parameter name="file.name" type="string"/><cc:parameter name="process.xslt" required="false" type="string"/></cc:local-in>
+        <cc:async-mediation id="AsyncMediation11" routes-to="CallGetFileFromZip" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['found.file']=false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="AsyncMediation0"/>
+        </cc:async-mediation>
+        <cc:local-out id="CallGetTheFile" store-message="none" routes-response-to="CallProcessFile" endpoint="vm://INT_Studio_Migration_Helper_Inbound/GetTheFile"><cc:set name="file.name" value="props['file.name']"/><cc:set name="process.xslt" value="props['process.xslt']"/></cc:local-out>
+        <cc:local-out id="GetISUFile" store-message="none" routes-response-to="Route2" endpoint="vm://INT_Studio_Migration_Helper_Inbound/GetTheFile"><cc:set name="file.name" value="'IntegrationSystemUsers'"/><cc:set name="process.xslt" value="'TidyIntSysRefID.xsl'"/></cc:local-out>
+        <cc:local-out id="GetISSGFile" store-message="none" routes-response-to="AggregatorISSG" endpoint="vm://INT_Studio_Migration_Helper_Inbound/GetTheFile"><cc:set name="file.name" value="'ISSGs'"/></cc:local-out>
+        <cc:async-mediation id="MergeWithExisting2" routes-to="CheckDomainMessages" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="MergeDomains.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['file.name']='Domains'</cc:expression>
+                    <cc:expression>vars['domains.file']=null</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage10"/>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorDomain" routes-to="MergeWithExisting2" force-batch-on-last-message="false">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;Domains></cc:header-text>
+        <cc:footer-text>&lt;/Domains></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="GetExistingDomains" routes-to="GetDomains">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="BuildDomainsRequest.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="GetDomainFile1" store-message="none" routes-response-to="CallProcessTheDomains" endpoint="vm://INT_Studio_Migration_Helper_Inbound/GetTheFile">
+            <cc:set name="file.name" value="'Domains'"/>
+        </cc:local-out>
+        <cc:route id="Route02">
+            <cc:all-strategy/>
+            <cc:sub-route name="New" routes-to="AsyncMediation13"/>
+            <cc:sub-route name="Existing" routes-to="GetExistingDomains"/>
+        </cc:route>
+        <cc:local-out id="PutIntegrationMessage5" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error processing domains ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation62" routes-to="GetDomainFile1" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="saved.request"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['api.request']='Put_Domain_Security_Policies_Request'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage5"/>
+        </cc:async-mediation>
+        <cc:local-in id="ProcessDomains" routes-to="AsyncMediation62"/>
+        <cc:local-out id="CheckDomainMessages" store-message="none" routes-response-to="PutIntegrationMessage9" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessXSLTMessages" clone-request="true"><cc:set name="output.message" value="true"/></cc:local-out>
+        <cc:local-out id="PagedGet0" execute-when="props['execute.it']" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.application" value="props['application']"/>
+            <cc:set name="is.paged.get.version" value="props['api.version']"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="props['aggregate.xpath']"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;root>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/root>'"/>
+            <cc:set name="is.paged.get.parallel" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationMessage6" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation00" routes-to="PagedGet0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:xslt-plus id="AddPaging" url="AddPaging.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['request.refs.found'] = parts[0].xstreamB('env:Envelope/env:Body/*/wd:Request_References')</cc:expression>
+                    <cc:expression>props['refs.child.found'] = parts[0].xstreamB('env:Envelope/env:Body/*/wd:Request_References/*')</cc:expression>
+                    <cc:expression>props['request.missing.child'] = props['request.refs.found'] &amp;&amp; !props['refs.child.found']  // If it either has Request_References with child nodes or Request-References doesn't exist, we can execute it</cc:expression>
+                    <cc:expression>props['criteria.found'] = parts[0].xstreamB('env:Envelope/env:Body/*/wd:Request_Criteria')</cc:expression>
+                    <cc:expression>props['criteria.child.found'] = parts[0].xstreamB('env:Envelope/env:Body/*/wd:Request_Criteria/*')</cc:expression>
+                    <cc:expression>props['criteria.missing.child'] = props['criteria.found'] &amp;&amp; !props['criteria.child.found']   // If it either has Request_Criteria with child nodes or Request-References doesn't exist, we can execute it</cc:expression>
+                    <cc:expression>//props['execute.it'] = props['execute.all.records'] || props['refs.found'] || props['criteria.found']</cc:expression>
+                    <cc:expression>props['has.results']=false</cc:expression>
+                    <cc:expression>props['dont.execute'] = props['request.missing.child'] || props['criteria.missing.child'] // Don't execute if there is references or criteria with no child</cc:expression>
+                    <cc:expression>props['execute.it'] = props['dont.execute']==false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage6"/>
+        </cc:async-mediation>
+        <cc:local-in id="Execute" routes-to="AsyncMediation00">
+            <cc:parameter default="true" name="execute.all.records" required="false" type="boolean"/>
+            <cc:parameter name="application" type="string"/>
+            <cc:parameter default="'env:Envelope/env:Body/*/wd:Response_Data'" name="aggregate.xpath" type="string"/>
+            
+        </cc:local-in>
+        <cc:local-out id="GetISUsAPI" store-message="none" routes-response-to="AsyncMediation9" endpoint="vm://INT_Studio_Migration_Helper_Inbound/Execute"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/></cc:local-out>
+        <cc:local-out id="GetISSGsAPI" store-message="none" routes-response-to="AggregatorISSG" endpoint="vm://INT_Studio_Migration_Helper_Inbound/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:local-out id="GetDomains" store-message="none" routes-response-to="SaveDomains" endpoint="vm://INT_Studio_Migration_Helper_Inbound/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation5" execute-steps-when="props['found.file'] &amp;&amp; props['process.xslt']!=null">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="@{props['process.xslt']}"/></cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage8"/>
+        </cc:async-mediation>
+        <cc:local-out id="ProcessISUMsgs" store-message="none" execute-when="props['found.file']" routes-response-to="ProcessISUFile" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessXSLTMessages"><cc:set name="output.message" value="true"/></cc:local-out>
+        <cc:local-out id="DocumentBuildersWithMaps" store-message="none" routes-response-to="SeqGen" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Document_Builder_Request'"/>
+            <cc:set name="file.name" value="'DocumentBuilders'"/>
+            
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation40">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['current.file.name']= util.currentFilename.toString()</cc:expression>
+                    <cc:expression>//props['file.msg'] = da.getFileName(0)</cc:expression>
+                    <cc:expression>//props['found.file'] = props['current.file.name'].toString().startsWith(props['file.name'])</cc:expression>
+                    <cc:expression>props['found.file'] = props['current.file.name'].toString().contains(props['file.name'])</cc:expression>
+                    <cc:expression>props['found.file'] = props['found.file'] ? parts[0].xstreamB('wd:root/*') : false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter10" no-split-message-error="true" split-until="props['found.file']">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation40"/>
+            <cc:unzip-splitter format="zip"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation30" routes-to="Splitter10">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="incoming.zip"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="GetFileFromZip" routes-to="AsyncMediation30">
+            <cc:parameter name="file.name" type="string"/>
+        </cc:local-in>
+        <cc:local-out id="CallGetFileFromZip" store-message="none" execute-when="props['processing.zip']" routes-response-to="AsyncMediation1" endpoint="vm://INT_Studio_Migration_Helper_Inbound/GetFileFromZip"><cc:set name="file.name" value="props['file.name']"/></cc:local-out>
+        <cc:local-out id="XSLT_Attachments" store-message="none" routes-response-to="Int_Sys_Skinny" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'XSLT_Attachments'"/><cc:set name="api.request" value="'Put_XSLT_Attachment_Transformation_Request'"/></cc:local-out>
+        <cc:local-out id="LeaveFamilies" store-message="none" routes-response-to="TaxDeclarations" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessLeaveFamilies"/>
+        <cc:local-in id="ProcessLeaveFamilies" routes-to="LOARules"/>
+        <cc:local-out id="LOARules" store-message="none" routes-response-to="LOARulesWithoutDependencies" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Leave_of_Absence_Rule_Request'"/>
+            <cc:set name="file.name" value="'LeaveOfAbsenceRules'"/>
+        <cc:set name="application" value="'HCM_Implementation_Service'"/></cc:local-out>
+        <cc:local-out id="LOARulesWithoutDependencies" store-message="none" routes-response-to="LeaveReasons" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Leave_of_Absence_Rule_Request'"/>
+            <cc:set name="file.name" value="'LOA_RulesWODependencies'"/>
+            <cc:set name="application" value="'HCM_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="LeaveReasons" store-message="none" routes-response-to="LeaveTypes" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Leave_Type_Reason_Request'"/>
+            <cc:set name="file.name" value="'LeaveReasons'"/>
+            <cc:set name="application" value="'HCM_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="LeaveTypes" store-message="none" routes-response-to="Leave_Families" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Leave_Type_Request'"/>
+            <cc:set name="file.name" value="'LeaveTypes'"/>
+            <cc:set name="application" value="'HCM_Implementation_Service'"/>
+        <cc:set name="process.xslt" value="'TidyLeaveTypes.xsl'"/></cc:local-out>
+        <cc:local-out id="Leave_Families" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Leave_Family_Request'"/>
+            <cc:set name="file.name" value="'LeaveFamilies'"/>
+            <cc:set name="application" value="'HCM_Implementation_Service'"/>
+        <cc:set name="process.xslt" value="'TidyLeaveTypes.xsl'"/></cc:local-out>
+        <cc:local-out id="Tax_Declarations" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Tax_Declaration_Definition_Request'"/>
+            <cc:set name="file.name" value="'TaxDeclarationDefinitions'"/>
+            <cc:set name="application" value="'Financials_Implementation_Service'"/>
+            
+        </cc:local-out>
+        <cc:local-out id="Text" store-message="none" routes-response-to="Tax_Declarations" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Tax_Declaration_Text_Component_Request'"/>
+            <cc:set name="file.name" value="'TaxDecTextComponents'"/>
+            <cc:set name="application" value="'Financials_Implementation_Service'"/>
+            
+        </cc:local-out>
+        <cc:local-out id="Numeric" store-message="none" routes-response-to="Text" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Tax_Declaration_Numeric_Component_Request'"/>
+            <cc:set name="file.name" value="'TaxDecNumericComponents'"/>
+            <cc:set name="application" value="'Financials_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="Calculation" store-message="none" routes-response-to="Numeric" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Tax_Declaration_Calculation_Component_Request'"/>
+            <cc:set name="file.name" value="'TaxDecCalculationComponents'"/>
+            <cc:set name="application" value="'Financials_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="Accumulation" store-message="none" routes-response-to="Calculation" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Tax_Declaration_Accumulation_Component_Request'"/>
+            <cc:set name="file.name" value="'TaxDecAccumulationComponents'"/>
+            <cc:set name="application" value="'Financials_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessTaxDeclarations" routes-to="Categories"/>
+        <cc:local-out id="TaxDeclarations" store-message="none" routes-response-to="Time_Offs" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessTaxDeclarations"/>
+        <cc:local-out id="Categories" store-message="none" routes-response-to="TaxRecoverabilities" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Tax_Declaration_Component_Category_Request'"/>
+            <cc:set name="file.name" value="'TaxDecCompCategories'"/>
+            <cc:set name="application" value="'Financials_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="TaxApplicabilities" store-message="none" routes-response-to="Accumulation" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Tax_Applicability_Request'"/>
+            <cc:set name="file.name" value="'TaxApplicabilities'"/>
+            <cc:set name="application" value="'Financials_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="TaxRecoverabilities" store-message="none" routes-response-to="TaxApplicabilities" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Tax_Recoverability_Request'"/>
+            <cc:set name="file.name" value="'TaxRecoverability'"/>
+            <cc:set name="application" value="'Financials_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="Analytics" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Analytics_Data_Source_Request'"/>
+            <cc:set name="file.name" value="'AnalyticsDataSources' // 'AnalyticsDataSources' AnalyticsDataSources"/>
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessPrism" routes-to="DataSet"/>
+        <cc:local-out id="Prism" store-message="none" routes-response-to="Documents" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessPrism"/>
+        <cc:local-out id="DataSet" store-message="none" routes-response-to="Analytics" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Prism_Dataset_Request'"/>
+            <cc:set name="file.name" value="'DataSets'"/>
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessTimeOffs" routes-to="TimeOffTypes"/>
+        <cc:local-out id="TimeOffPlans" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Time_Off_Plan_Request'"/>
+            <cc:set name="file.name" value="'TimeOffPlan'"/>
+            <cc:set name="application" value="'HCM_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="TimeOffTypes" store-message="none" routes-response-to="TimeOffs" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Time_Off_Type_Request'"/>
+            <cc:set name="file.name" value="'TimeOffTypes'"/>
+            <cc:set name="application" value="'HCM_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="TimeOffs" store-message="none" routes-response-to="PeriodSchedules" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Time_Off_Request'"/>
+            <cc:set name="file.name" value="'TimeOffs'"/>
+            <cc:set name="application" value="'HCM_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="PeriodSchedules" store-message="none" routes-response-to="ArithmeticCalculations" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Period_Schedule_Request'"/>
+            <cc:set name="file.name" value="'PeriodSchedules'"/>
+            <cc:set name="application" value="'Payroll_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="AbsenceAccruals" store-message="none" routes-response-to="TimeOffPlans" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="api.request" value="'Put_Accrual_Request'"/>
+            <cc:set name="file.name" value="'AbsenceAccruals'"/>
+            <cc:set name="application" value="'HCM_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:local-out id="ArithmeticCalculations" store-message="none" routes-response-to="AbsenceAccruals" endpoint="vm://INT_Studio_Migration_Helper_Inbound/GetCalculationFiles">
+            
+            
+            
+        </cc:local-out>
+        <cc:local-in id="GetCalculationFiles" routes-to="AsyncMediation2"/>
+        <cc:async-mediation id="AsyncMediation2" routes-to="Splitter1">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;CalcTypes>
+&lt;Type>Aggregate&lt;/Type>
+&lt;Type>Arithmetic&lt;/Type>
+&lt;Type>Build_Date&lt;/Type>
+&lt;Type>Constant_Date&lt;/Type>
+&lt;Type>Constant_Value&lt;/Type>
+&lt;Type>Date_Difference&lt;/Type>
+&lt;Type>Date_Extract&lt;/Type>
+&lt;Type>Date_Increment_Decrement&lt;/Type>
+&lt;Type>Logic&lt;/Type>
+&lt;Type>Lookup&lt;/Type>
+&lt;Type>Value_Comparison&lt;/Type>
+&lt;/CalcTypes></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Time_Offs" store-message="none" routes-response-to="Prism" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessTimeOffs"/>
+        <cc:splitter id="Splitter1">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation"/>
+            <cc:xml-stream-splitter xpath="CalcTypes/Type"/>
+        </cc:splitter>
+        <cc:local-out id="CalcType" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="props['calc.type']"/><cc:set name="api.request" value="'Put_' # props['calc.type'] # '_Calculation_Request'"/><cc:set name="application" value="'Payroll_Implementation_Service'"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation" routes-to="CalcType">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['calc.type'] = parts[0].xpath('Type')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="ProcessTheDomains" routes-to="Route02"/>
+        <cc:local-out id="CallProcessTheDomains" store-message="none" execute-when="props['found.file']" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessTheDomains"/>
+        <cc:local-out id="PGP_Keys" store-message="none" routes-response-to="BPs" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'PGPKeys'"/><cc:set name="api.request" value="'Put_PGP_Public_Key_Request'"/></cc:local-out>
+        <cc:local-in id="ProcessBPs" routes-to="BPConditionRules"/>
+        <cc:local-out id="BPNoDelivery" store-message="none" routes-response-to="BPFile" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'BusinessProcesses'"/><cc:set name="api.request" value="'Put_Business_Process_Definition_Request'"/><cc:set name="process.xslt" value="'RemoveDeliverySteps.xsl'"/><cc:set name="save.log" value="false"/></cc:local-out>
+        <cc:local-out id="AnalyticIndicators" store-message="none" routes-response-to="BusFormAttachments" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="api.request" value="'Put_Analytic_Indicator_Request'"/><cc:set name="file.name" value="'AnalyticIndicators'"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage7" execute-when="context.errorMessage.startsWith('java.io.FileNotFoundException')==false" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="context.errorMessage"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage8" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Error applying ' # props['process.xslt'] # ' ' # context.errorMessage"/></cc:local-out>
+        <cc:local-out id="GetIntegrationSystems" routes-response-to="AsyncMediation41" endpoint="vm://wcc/GetIntegrationSystems"><cc:set name="is.system.wid" value="lp.getIntegrationSystemRefWID()"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation41" routes-to="Route">
+            <cc:steps>
+                <cc:eval id="Eval0">
+                    <cc:expression>//props['tenant.extension'] = intsys.getAttribute('Tenant Extension') != null ? &quot;_&quot; # intsys.getAttribute('Tenant Extension') # &quot;.xml&quot; : &quot;.xml&quot;</cc:expression>
+                    <cc:expression>props['validate.only'] = lp.getSimpleData('Validation Mode') == 'Validate Only'</cc:expression>
+                    <cc:expression>//props['max.errors'] = intsys.getAttribute('Max Errors') != null ? intsys.getAttribute('Max Errors') : 25</cc:expression>
+                    <cc:expression>props['error.count'] = 0</cc:expression>
+                    <cc:expression>props['processing.zip']=false</cc:expression>
+                    <cc:expression>props['validate.then.commit'] = lp.getSimpleData('Validation Mode') == 'Validate then Commit'</cc:expression>
+                    <cc:expression>props['commit.only'] = lp.getSimpleData('Validation Mode') == 'Commit without Validating'</cc:expression>
+                    <cc:expression>props['validation.mode'] = lp.getSimpleData('Validation Mode') </cc:expression>
+                    <cc:expression>props['isu.password'] = lp.getSimpleData('ISU Password')</cc:expression>
+                    <cc:expression>props['rpt.owner'] = lp.getSimpleData('Report Owner')</cc:expression>
+                </cc:eval>
+                <cc:copy id="Copy" input-xpath="/env:Envelope/env:Body/wd:Get_Integration_Systems_Response/wd:Response_Data/wd:Integration_System/wd:Integration_System_Data/wd:Integration_Service_Data/wd:Integration_Attachment_Service_Data" stream-xpath="true"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['service.name'] = 'Attach Zip Files'</cc:expression>
+                    <cc:expression>props['attachment.name']=parts[0].xstream('wd:Integration_Attachment_Service_Data/wd:Attachment_Data/wd:FileName')</cc:expression>
+                    <cc:expression>props['processing.zip']=props['attachment.name'].toString().endsWith('.zip')</cc:expression>
+                    <cc:expression>props['mime.type']=props['processing.zip']?'application/zip':'text/xml'</cc:expression>
+                </cc:eval>
+                <cc:xslt-plus id="XsltPlus" url="getFile.xsl"/>
+                <cc:base64-decode id="Base64Decode" output="variable" output-mimetype="@{props['mime.type']}" output-variable="incoming.zip"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage7"/>
+        </cc:async-mediation>
+        <cc:local-out id="ProcessISSGsMessages" store-message="none" execute-when="props['found.file']" routes-response-to="ProcessISSGFile" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessXSLTMessages"/>
+        <cc:local-out id="CallProcessFile" store-message="none" execute-when="props['found.file'] " endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessFile"><cc:set name="save.log.file" value="props['save.log']"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage10" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="'Error processing domains. ' # context.errorMessage"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation13" routes-to="AggregatorDomain">
+            <cc:steps/>
+        </cc:async-mediation>
+        <cc:local-out id="AddMsgToLog" store-message="none" routes-response-to="PutIntegrationMessage4" endpoint="vm://INT_Studio_Migration_Helper_Inbound/WriteLogMsg"><cc:set name="severity" value="props['msg.severity']"/><cc:set name="message" value="props['msg']"/></cc:local-out>
+        <cc:local-out id="CustomObjects" store-message="none" routes-response-to="CustomObjectValidationRules" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'CustomObjects'"/><cc:set name="api.request" value="'Put_Custom_Object_for_OX_Request'"/><cc:set name="process.xslt" value="'custObjectsRemoveConditions.xsl'"/></cc:local-out>
+        <cc:local-out id="ConditionRules" store-message="none" routes-response-to="CustomObjects" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'CustomObjectRules'"/><cc:set name="api.request" value="'Put_Custom_Object_Rules_for_OX_Request'"/><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="save.log" value="true"/></cc:local-out>
+        <cc:local-in id="ProcessCustomObjects" routes-to="CustObjNoRules"/>
+        <cc:local-out id="CallCustombjects" store-message="none" routes-response-to="CallServiceAttachments" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessCustomObjects"/>
+        <cc:route id="Route2">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['found.file']" route="FoundFile"/>
+                <cc:choose-route expression="true" route="NoISUFile"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="FoundFile" routes-to="AggregatorISU"/>
+            <cc:sub-route name="NoISUFile" routes-to="Nothing"/>
+        </cc:route>
+        <cc:async-mediation id="Nothing">
+            <cc:steps/>
+        </cc:async-mediation>
+        <cc:local-out id="CallServiceAttachments" store-message="none" routes-response-to="CustomIntegrationServices" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'ServiceAttachments'"/><cc:set name="api.request" value="'Put_Integration_Service_Attachments_Request'"/></cc:local-out>
+        <cc:local-out id="DocTags" store-message="none" routes-response-to="Enumerations" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'DocumentTags'"/><cc:set name="api.request" value="'Put_Document_Tag_Request'"/><cc:set name="save.log" value="true"/></cc:local-out>
+        <cc:local-out id="X509s" store-message="none" routes-response-to="Integration_Systems_Users" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'X509'"/><cc:set name="api.request" value="'Put_x509_Public_Key_Request'"/><cc:set name="save.log" value="true"/></cc:local-out>
+        <cc:local-out id="Int_Sys_Skinny" store-message="none" execute-when="props['validation.mode']!='Validate Only'" routes-response-to="Integration_Systems" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'Integration_Systems'"/><cc:set name="api.request" value="'Put_Integration_System_Request'"/><cc:set name="process.xslt" value="'IntSysSkinny.xsl'"/><cc:set name="save.log" value="false"/></cc:local-out>
+        <cc:local-out id="Documents" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessDocuments"/>
+        <cc:local-in id="ProcessDocuments" routes-to="TextBlocks"/>
+        <cc:local-out id="TextBlockConditonRules" store-message="none" routes-response-to="Docs" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'TextBlockConditionRules'"/><cc:set name="api.request" value="'Put_Text_Block_Rule_Request'"/><cc:set name="save.log" value="true"/></cc:local-out>
+        <cc:local-out id="TextBlocks" store-message="none" routes-response-to="TextBlockConditonRules" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="file.name" value="'TextBlocks'"/>
+            <cc:set name="api.request" value="'Put_Text_Block_Request'"/>
+            <cc:set name="save.log" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="Docs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile">
+            <cc:set name="file.name" value="'Documents'"/>
+            <cc:set name="api.request" value="'Put_Document_Request'"/>
+            <cc:set name="save.log" value="true"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation14" routes-to="AddMsgToLog">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['msg']=props['xsltstep.messages'].get(props['msg.index'])</cc:expression>
+                    <cc:expression>props['msg.severity'] = props['msg'].toString().startsWith('ERROR')?'error':props['msg'].toString().startsWith('WARN')?'warn':'info'</cc:expression>
+                    <cc:expression>props['msg']=props['msg'].toString().startsWith('ERROR')?props['msg'].toString().substring(6):props['msg'].toString().startsWith('WARN')?props['msg'].toString().substring(5):props['msg']</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="SaveDomains" routes-to="SaveAsCSV" execute-steps-when="!props['validate.only']">
+            <cc:steps>
+                <cc:store id="Store0" output="variable" output-variable="domains.xml" title="Domains Before Change.xml"/>
+                <cc:eval id="Eval">
+                    <cc:expression>vars['domains.xml']=null</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutDomainMsg" execute-when="props['data.updated']" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'WARNING'"/>
+            <cc:set name="is.message.summary" value="&quot;Changes have been made to domain permissions. Execute 'Activate Pending Security Policy Changes' to make the changes active.&quot;"/>
+        </cc:local-out>
+        <cc:local-out id="BPConditionRules" store-message="none" routes-response-to="BPNoDelivery" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'BPConditionRules'"/><cc:set name="api.request" value="'Put_Condition_Rule_Request'"/><cc:set name="save.log" value="true"/></cc:local-out>
+        <cc:local-out id="CustomObjectValidationRules" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'CustomObjectValidations'"/><cc:set name="api.request" value="'Put_Custom_Object_Validations_for_OX_Request'"/><cc:set name="save.log" value="true"/></cc:local-out>
+        <cc:local-out id="PutBPSecMsg" execute-when="props['data.updated']" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'WARNING'"/>
+            <cc:set name="is.message.summary" value="&quot;Changes have been made to business process permissions. Execute 'Activate Pending Security Policy Changes' to make the changes active.&quot;"/>
+        </cc:local-out>
+        <cc:local-out id="CheckBPSecMessages" store-message="none" routes-response-to="Route3" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessXSLTMessages" clone-request="true">
+            <cc:set name="output.message" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationMessage100" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error processing BP Permissions. ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="MergeWithExisting20" routes-to="CheckBPSecMessages" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="MergeBPSec.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['api.request']='Put_Business_Process_Security_Policy_Request'</cc:expression>
+                    <cc:expression>props['bpsec.file']=null</cc:expression>
+                    <cc:expression>props['file.name'] = 'BPSecurity'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage100"/>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorBPSec" routes-to="MergeWithExisting20" force-batch-on-last-message="true">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;BPSec></cc:header-text>
+        <cc:footer-text>&lt;/BPSec></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="SaveBPSec" routes-to="UpdateBPSecurity" execute-steps-when="!props['validate.only']">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="bpsec.file" title="BP Security Before Change.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="GetCurrentBPSec" store-message="none" routes-response-to="AsyncMediation4" endpoint="vm://INT_Studio_Migration_Helper_Inbound/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:async-mediation id="GetExistingBPSec" routes-to="GetCurrentBPSec">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="BuildBPSecRequest.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="GetBPSecFile" store-message="none" routes-response-to="CallBPSecFile" endpoint="vm://INT_Studio_Migration_Helper_Inbound/GetTheFile"><cc:set name="file.name" value="'BPSecurity'"/></cc:local-out>
+        <cc:local-out id="BPFile" store-message="none" routes-response-to="GetBPSecFile" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'BusinessProcesses'"/><cc:set name="api.request" value="'Put_Business_Process_Definition_Request'"/><cc:set name="save.log" value="true"/></cc:local-out>
+        <cc:local-out id="ProcessEachFormLayout" store-message="none" routes-response-to="BaseCustomReport" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'CustomBusinessFormLayout'"/><cc:set name="api.request" value="'Put_Custom_Business_Form_Layout_Request'"/><cc:set name="process.xslt" value="'RemoveReportFromLayout.xsl'"/><cc:set name="save.log" value="false"/></cc:local-out>
+        <cc:local-out id="UpdateBPSecurity" store-message="none" routes-response-to="PutBPSecMsg" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessFile"><cc:set name="save.msgs" value="props['xsltstep.messages']!=empty"/></cc:local-out>
+        <cc:local-out id="ProcessDomainFile" store-message="none" routes-response-to="PutDomainMsg" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessFile"><cc:set name="save.msgs" value="props['xsltstep.messages']!=empty"/></cc:local-out>
+        <cc:local-out id="ProcessISUFile" store-message="none" execute-when="props['found.file']" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessFile"><cc:set name="save.msgs" value="props['xsltstep.messages']!=empty"/></cc:local-out>
+        <cc:local-out id="ProcessISSGFile" store-message="none" execute-when="props['found.file']" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessFile"><cc:set name="save.msgs" value="props['xsltstep.messages']!=empty"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage1" execute-when="props['xsltstep.messages']!=empty &amp;&amp; parts[0].xstreamB('wd:root/*')==false" endpoint="vm://wcc/PutIntegrationMessage" clone-request="true"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'No changes are needed to business process security'"/></cc:local-out>
+        <cc:local-in id="AggBPSecurity" routes-to="AggregatorBPSec"/>
+        <cc:local-out id="AddToBPSecAgg" store-message="none" routes-response-to="GetExistingBPSec" endpoint="vm://INT_Studio_Migration_Helper_Inbound/AggBPSecurity"/>
+        <cc:local-out id="AddToBPSecAgg1" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/AggBPSecurity"/>
+        <cc:local-out id="CustObjNoRules" store-message="none" execute-when="!props['validate.only']" routes-response-to="ConditionRules" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessEachFile"><cc:set name="file.name" value="'CustomObjects'"/><cc:set name="api.request" value="'Put_Custom_Object_for_OX_Request'"/><cc:set name="process.xslt" value="'custObjectsRemoveConditions.xsl'"/><cc:set name="save.log" value="false"/></cc:local-out>
+        <cc:route id="Route">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['attachment.name'].toString().contains('Before Change')" route="RestoreSecurity"/>
+                <cc:choose-route expression="true" route="ProcessZip"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="RestoreSecurity" routes-to="CallRestoreSecurity"/>
+            <cc:sub-route name="ProcessZip" routes-to="CallReports"/>
+        </cc:route>
+        <cc:local-out id="CallRestoreSecurity" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/RestoreSecurity"/>
+        <cc:local-in id="RestoreSecurity" routes-to="AsyncMediation3"/>
+        <cc:async-mediation id="AsyncMediation3" routes-to="CallRestoreSecFile">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="incoming.zip"/>
+                <cc:xslt-plus id="XsltPlus" url="getRestoreSecurity.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['api.request']=props['attachment.name'].toString().startsWith('Domain')?'Put_Domain_Security_Policies_Request':'Put_Business_Process_Security_Policy_Request'</cc:expression>
+                    <cc:expression>props['file.name']=props['attachment.name'].toString().startsWith('Domain')?'Restore Domain Security':'Restore Business Process Security'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Note-Error0" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:send-error id="global-error-handler0" rethrow-error="false" routes-to="Note-Error0"/>
+        <cc:local-out id="PutIntegrationMessage20" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="props['errors.found'] ? 'ERROR' : 'INFO'"/>
+            <cc:set name="is.message.summary" value="props['cloud.file.name'] # '.html'"/>
+            <cc:set name="is.document.variable.name" value="'cloud.log.file'"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationMessage120" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error saving file : ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation12" routes-to="PutIntegrationMessage20">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="cloud.log.file" input="variable" input-variable="cloud-log-content" createDocumentReference="false" title="@{props['cloud.file.name']}.html"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage120"/>
+        </cc:async-mediation>
+        <cc:local-in id="SaveCloudLog" routes-to="AsyncMediation12">
+            <cc:parameter name="cloud.file.name" type="string"/>
+        </cc:local-in>
+        <cc:async-mediation id="AsyncMediation150">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog0" header="@{props['file.name']}" level="props['severity']" message="@{props['message']}" message-details="@{props['message.details']}" output-file-type="HTML" reference-id="props['reference.id']"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="WriteLogMsg" routes-to="AsyncMediation150">
+            <cc:parameter default="'info'" name="severity" required="false" type="string"/>
+            <cc:parameter name="message" type="string"/>
+            <cc:parameter name="message.details" required="false" type="string"/>
+            <cc:parameter name="reference.id" required="false" type="string"/>
+        </cc:local-in>
+        <cc:local-out id="AddToLog0" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/WriteLogMsg">
+            <cc:set name="severity" value="'error'"/>
+            <cc:set name="message" value="props['err.message']"/>
+            <cc:set name="message.details" value="props['msg.details']"/>
+            <cc:set name="reference.id" value="props['ref.id']"/>
+        </cc:local-out>
+        <cc:async-mediation id="Log_Error0" routes-to="AddToLog0">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['saved.err'] = context.errorMessage</cc:expression>
+                    <cc:expression>props['err.message'] = props['validating']?parts[0].xstream('wd:Validation_Error/wd:Message'):parts[0].xstream('wd:Detail_Message')</cc:expression>
+                    <cc:expression>props['err.xpath'] = props['validating']?parts[0].xstream('wd:Validation_Error/wd:Xpath'):''</cc:expression>
+                    <cc:expression>props['err.item'] = props['err.xpath']=='' ? '' : vars['saved.request'].xpath(props['err.xpath'])</cc:expression>
+                    <cc:expression>props['msg.details'] = props['err.xpath']=='' ? '' : props['err.item'] # &quot; - &quot; # parts[0].xstream('wd:Validation_Error/wd:Xpath')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter00" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="Log_Error0"/>
+            <cc:xml-stream-splitter xpath="/*/*/*/detail/*/*"/>
+        </cc:splitter>
+        <cc:local-out id="PutIntegrationMessage130" execute-when="!props['save.log.process']" routes-response-to="Splitter00" endpoint="vm://wcc/PutIntegrationMessage" clone-request="true">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="props['file.name'] # ' ' # props['ref.name'] # ' ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="IncErrCount0" routes-to="PutIntegrationMessage130" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['errors.found'] = true</cc:expression>
+                    <cc:expression>//context.setAbort(context.errorMessage == 'Invalid request service version')</cc:expression>
+                    <cc:expression>props['split.path']=props['validating']?'/*/*/*/detail/wd:Validation_Fault/wd:Validation_Error':'/*/*/*/detail/wd:Processing_Fault/wd:Detail_Message'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="InvalidVersion0" execute-when="context.errorMessage == 'Invalid request service version'" routes-response-to="IncErrCount0" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Version ' # props['api.version'] # ' is not valid. ' # props['file.name']"/>
+        </cc:local-out>
+        <cc:local-out id="AddSuccessToLog0" store-message="none" execute-when="props['save.log.process']" endpoint="vm://INT_Studio_Migration_Helper_Inbound/WriteLogMsg">
+            <cc:set name="message" value="props['status.message'] # &quot; Success&quot;"/>
+            <cc:set name="reference.id" value="props['ref.id']"/>
+            <cc:set name="message.details" value="props['ref.name']"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation170" routes-to="AddSuccessToLog0" execute-steps-when="!props['validating']">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['data.updated']=true</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="WorkdayOutSoap0" routes-response-to="AsyncMediation170" application="@{props['application']}" version="@{props['api.version']}"/>
+        <cc:async-mediation id="AsyncMediation100" routes-to="WorkdayOutSoap0" continue-after-error="rewind" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" output="variable" output-variable="transformed" url="extractNames.xsl"/>
+                <cc:eval id="Eval0">
+                    <cc:expression>props['ref.id'] = vars['transformed'].xstream('root/item/id')</cc:expression>
+                    <cc:expression>props['ref.name'] = vars['transformed'].xstream('root/item/name')</cc:expression>
+                </cc:eval>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;wd:@{props['api.request']}  xmlns:wd=&quot;urn:com.workday/bsvc&quot;></cc:text>
+                        <cc:message-content/>
+                        <cc:text>&lt;/wd:@{props['api.request']}></cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:copy id="Copy" output="variable" output-variable="saved.request"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['validation.str'] = props['validating']==1 ? 'Validation' : 'Execution'</cc:expression>
+                    <cc:expression>props['status.message'] = props['file.name'] # ' ' # props['validation.str']</cc:expression>
+                </cc:eval>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:set-headers id="SetHeaders">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="X-Validate-Only" value="@{props['validating']?1:0}"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="InvalidVersion0"/>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter2" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation100"/>
+            <cc:xml-stream-splitter xpath="wd:root/*"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation16" routes-to="Splitter2">
+            <cc:steps>
+                <cc:eval id="Eval0">
+                    <cc:expression>props['errors.found'] = false</cc:expression>
+                    <cc:expression>props['api.version'] = parts[0].xpath('wd:root/@wd:version')</cc:expression>
+                    <cc:expression>props['application'] = (props['file.name']=='CustomObjects' &amp;&amp; props['api.version'] &lt; 'v34.0') ? 'Integration_Metadata' : props['application']</cc:expression>
+                    <cc:expression>props['data.updated']=false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="SplitAndProcess" routes-to="AsyncMediation16">
+            <cc:parameter default="'Core_Implementation_Service'" name="application" required="false" type="string"/>
+            <cc:parameter default="true" name="save.log.process" required="false" type="boolean"/>
+            <cc:parameter name="validating" required="true" type="boolean"/>
+        </cc:local-in>
+        <cc:async-mediation id="ClearLogVar">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>vars['cloud-log-content']=null</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallSaveCloudLog0" store-message="none" execute-when="props['save.log.file'] &amp;&amp; vars['cloud-log-content']!= empty" routes-response-to="ClearLogVar" endpoint="vm://INT_Studio_Migration_Helper_Inbound/SaveCloudLog" clone-request="true">
+            <cc:set name="cloud.file.name" value="props['file.name'] # (props['validating'] ? ' Validation ' : ' Updating ')  # (props['errors.found'] ?  'Errors' : 'Success')"/>
+        </cc:local-out>
+        <cc:local-in id="ReportFileStatus" routes-to="CallSaveCloudLog0">
+            <cc:parameter name="validating" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="CommitStatus" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ReportFileStatus">
+            <cc:set name="validating" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="CallSplitAndProcessCommit0" store-message="none" routes-response-to="CommitStatus" endpoint="vm://INT_Studio_Migration_Helper_Inbound/SplitAndProcess">
+            <cc:set name="application" value="props['application']"/>
+            <cc:set name="validating" value="false"/>
+            <cc:set name="save.log.process" value="props['save.log.file']"/>
+        </cc:local-out>
+        <cc:local-out id="Status0" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ReportFileStatus" clone-request="true">
+            <cc:set name="validating" value="true"/>
+        </cc:local-out>
+        <cc:route id="ErrorsRoute">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['errors.found']" route="ErrorsFound"/>
+                <cc:choose-route expression="true" route="NoErrors"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="ErrorsFound" routes-to="Status0"/>
+            <cc:sub-route name="NoErrors" routes-to="ClearLog"/>
+        </cc:route>
+        <cc:local-out id="CallSplitAndProcess00" store-message="none" routes-response-to="ErrorsRoute" endpoint="vm://INT_Studio_Migration_Helper_Inbound/SplitAndProcess" clone-request="true">
+            <cc:set name="application" value="props['application']"/>
+            <cc:set name="validating" value="true"/>
+            <cc:set name="save.log.process" value="props['save.log.file']"/>
+        </cc:local-out>
+        <cc:local-out id="Status" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ReportFileStatus" clone-request="true">
+            <cc:set name="validating" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="CallSplitAndProcess1" store-message="none" routes-response-to="Status" endpoint="vm://INT_Studio_Migration_Helper_Inbound/SplitAndProcess" clone-request="true">
+            <cc:set name="application" value="props['application']"/>
+            <cc:set name="validating" value="true"/>
+            <cc:set name="save.log.process" value="props['save.log.file']"/>
+        </cc:local-out>
+        <cc:route id="ValidationRoute0">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['validation.mode'] == 'Validate Only'" route="Validate Only"/>
+                <cc:choose-route expression="props['validation.mode'] == 'Validate then Commit'" route="Validate then Commit"/>
+                <cc:choose-route expression="props['validation.mode'] == 'Commit without Validating'" route="Commit without Validating"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="Validate Only" routes-to="CallSplitAndProcess1"/>
+            <cc:sub-route name="Validate then Commit" routes-to="CallSplitAndProcess00"/>
+            <cc:sub-route name="Commit without Validating" routes-to="CallSplitAndProcessCommit0"/>
+        </cc:route>
+        <cc:local-in id="ProcessFile" routes-to="ValidationRoute0">
+            <cc:parameter default="'Core_Implementation_Service'" name="application" required="false" type="string"/>
+            <cc:parameter default="true" name="save.log.file" required="false" type="boolean"/><cc:parameter default="false" name="save.msgs" type="boolean"/>
+        </cc:local-in>
+        <cc:async-mediation id="ClearLog" routes-to="CallSplitAndProcessCommit0" execute-steps-when="props['save.msgs']==false">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>vars['cloud-log-content']=null</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage2" execute-when="!props['validate.only']" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="props['file.name'] # &quot; applied sucessfully. Execute 'Activate Pending Security Policy Changes'.&quot;"/></cc:local-out>
+        <cc:local-in id="ProcessBPSecFile" routes-to="AddToBPSecAgg"/>
+        <cc:local-out id="CallBPSecFile" store-message="none" execute-when="props['found.file']" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessBPSecFile"/>
+        <cc:local-out id="CallRestoreSecFile" store-message="none" routes-response-to="PutIntegrationMessage2" endpoint="vm://INT_Studio_Migration_Helper_Inbound/ProcessFile"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="save.msgs" value="false"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage9" execute-when="props['xsltstep.messages']!=empty &amp;&amp; parts[0].xstreamB('wd:root/*')==false" routes-response-to="ProcessDomainFile" endpoint="vm://wcc/PutIntegrationMessage" clone-request="true"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'No changes are needed to domain permissions.'"/></cc:local-out>
+        <cc:async-mediation id="SaveAsCSV" routes-to="AggregatorDomain" execute-steps-when="1==2">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" output="variable" output-variable="domain.var" url="DomainReport.xsl"/>
+                <cc:xml-to-csv id="XmlToCsv" output="variable" output-variable="domain.csv" input="variable" input-variable="domain.var" format="rfc4180" writeHeaderLine="true"/>
+                <cc:store id="Store" output="variable" output-variable="domains.file" input="variable" input-variable="domain.csv" title="Domains Before Change.csv"/>
+                <cc:eval id="Eval">
+                    <cc:expression>vars['domain.var']=null</cc:expression>
+                    <cc:expression>vars['domain.csv']=null</cc:expression>
+                    <cc:expression>vars['domains.file']=null</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation1" routes-to="AsyncMediation5" execute-steps-when="props['processing.zip']==false &amp;&amp; props['attachment.name'].toString().contains(props['file.name'])">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="incoming.zip"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['found.file']=parts[0].xstreamB('wd:root/*')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route3">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['xsltstep.messages']!=empty &amp;&amp; parts[0].xstreamB('wd:root/*')==false" route="NoChanges"/>
+                <cc:choose-route expression="true" route="Changes"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="NoChanges" routes-to="PutIntegrationMessage1"/>
+            <cc:sub-route name="Changes" routes-to="SaveBPSec"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation4" routes-to="AddToBPSecAgg1" execute-steps-when="!props['validate.only']">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="bp.sec.before.change"/>
+            </cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

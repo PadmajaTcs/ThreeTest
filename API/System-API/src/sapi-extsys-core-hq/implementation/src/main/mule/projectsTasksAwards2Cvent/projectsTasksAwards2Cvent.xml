@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="project-tasks-awards-to-cvent-flow" doc:id="b552640a-669d-4bbf-bca2-456ff4026481" >
+		<logger level="INFO" doc:name="start pta sync to cvent" doc:id="9fef3fe8-4047-4a55-8506-7012c4d605e0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start PTA sync to CVENT&quot;&#10;}]" />
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;action&quot;: Mule::p('objecstoretypes.cvent.targetSystem'),&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.cvent.type')&#10;}]" doc:name="query params to invoke object store" doc:id="bd460b05-23a1-43b2-ad26-6838a33cb62a" variableName="queryParams" />
+		<flow-ref doc:name="fetch access token " doc:id="bcd0597b-3918-45ba-ab48-b78c33a8e4c6" name="get-token-from-object-store" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]" />
+		<flow-ref doc:name="process data to cvent" doc:id="569dd257-16fa-4402-b1ea-67cc085d1c51" name="process-data-to-cvent"/>
+		<set-payload value='#[output application/json&#10;---&#10;if((payload.status default "") != "Failure")&#10;{&#10;	status: "Success",&#10;	message: "PTA records were updated to Cvent"&#10;} else payload]' doc:name="response payload" doc:id="fbf97978-bfe8-4619-95b4-1d6c2dfe607d" />
+		<logger level="INFO" doc:name="end pta sync to cvent" doc:id="d838607b-8067-4582-8234-d1dcaf348486" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End PTA sync to CVENT&quot;&#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d91be89f-77c0-4e36-ac39-c2698d8220fd" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [496-AA+] [Project Organization and PTA to CVENT] [Error]&quot;]" doc:name="email subject" doc:id="bb8abf94-e621-4f80-805c-0f166751c614" variableName="emailSubject" />
+				<set-variable value="${email.projectsTasksAwards2Cvent.fromAddress}" doc:name="from address" doc:id="784a7482-440b-41e0-813f-93474a898806" variableName="fromAddress" />
+				<set-variable value='#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.projectsTasksAwardsMuleToAddress splitBy ";")&#10;++&#10;(vars.globalconfigvariable.Notifications.CVENT.projectsTasksAwardsCventToAddress splitBy ";")&#10;) distinctBy $]' doc:name="to address" doc:id="5093a643-eab6-4759-b834-694acfb872ea" variableName="toAddress" />
+				<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "496AA+",&#10;	integrationAction: "Project, Tasks and Awards to Cvent",&#10;	messageInfo: (error.description default ""),&#10;	messageDetails: "Failure occurred while updating the records to Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default "") ++ "&lt;br&gt;&lt;br&gt;"&#10;	++ "Process failed at Level " ++ (vars.eventQueryParams.level default ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/projectsTasksAwards2Cvent/projectsTasksAwards2Cvent.xml",&#10;	messageUniqueId: "8a676519-c76a-4ed6-b3a7-8e4a6d53fc79"&#10;}]' doc:name="email content details" doc:id="400342c1-a2b0-447a-812a-1737ec24b6e9" variableName="emailContentDetails" />
+				<ee:transform doc:name="email body" doc:id="de27f42d-b199-4d94-84f0-65b2cf681f9e" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="08892777-b8e1-438b-84f4-8edffd97b90b" name="sendEmail" target="emailResponse" />
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Failure",&#10;	message: "Error while updating PTA records Cvent"&#10;}]' doc:name="response payload" doc:id="ae086a64-d3a1-48b1-93f1-b77ac8d1d224" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="process-data-to-cvent" doc:id="d7c2ef9b-eebd-4be5-9b97-b388695f644f" >
+		<set-variable value="#[output application/json&#10;---&#10;vars.eventQueryParams ++ {&#10;	transactionName: &quot;projects&quot;,&#10;	advancedLogicRequired: false,&#10;	customFieldId: Mule::p('cvent.properties.customFieldIds.projectIds'),&#10;	level: &quot;1&quot;&#10;}]" doc:name="update event query params" doc:id="0ed372d2-c2bc-42c1-838c-e3933ed16878" variableName="eventQueryParams"/>
+		<flow-ref doc:name="update project ids to cvent" doc:id="ca6501ac-3312-46a3-873e-ef0842d10327" name="sync-data-with-cvent"/>
+		<set-variable value="#[output application/json&#10;---&#10;vars.eventQueryParams update {&#10;    case .transactionName -&gt; &quot;tasks&quot;&#10;    case .advancedLogicRequired -&gt; false&#10;	case .customFieldId -&gt; Mule::p('cvent.properties.customFieldIds.taskIds')&#10;	case .level -&gt; &quot;2&quot;&#10;}]" doc:name="update event query params" doc:id="ff92cce0-adea-4dda-992b-15e9d2e82693" variableName="eventQueryParams" />
+		<flow-ref doc:name="update task ids to cvent" doc:id="de08d7b7-3a8e-4607-b7ed-7e5f6821581e" name="sync-data-with-cvent"/>
+		
+		<set-variable value="#[output application/json&#10;---&#10;vars.eventQueryParams update {&#10;    case .transactionName -&gt; &quot;projectsAndTasks&quot;&#10;    case .advancedLogicRequired -&gt; true&#10;    case .customFieldId -&gt; Mule::p('cvent.properties.customFieldIds.taskIds')&#10;    case .level -&gt; &quot;2 - Advanced Logic&quot;&#10;}]" doc:name="update event query params" doc:id="bf3980df-aef5-4ca1-aaf6-8038648f5542" variableName="eventQueryParams" />
+		<flow-ref doc:name="update project ids and task ids to cvent" doc:id="2300760c-f08a-4e16-9245-46d4473cbb90" name="sync-data-with-cvent"/>
+		
+		<set-variable value="#[output application/json&#10;---&#10;vars.eventQueryParams update {&#10;    case .transactionName -&gt; &quot;awards&quot;&#10;    case .advancedLogicRequired -&gt; false&#10;    case .customFieldId -&gt; Mule::p('cvent.properties.customFieldIds.awardIds')&#10;    case .level -&gt; &quot;3&quot;&#10;}]" doc:name="update event query params" doc:id="66295f76-bc3b-4d14-887c-6cfac30be533" variableName="eventQueryParams" />
+		<flow-ref doc:name="update award ids to cvent" doc:id="4a0a75b5-3182-4369-bed6-c44a941ec7d6" name="sync-data-with-cvent"/>
+	
+		<set-variable value="#[output application/json&#10;---&#10;vars.eventQueryParams update {&#10;    case .transactionName -&gt; &quot;projectsAndAwards&quot;&#10;    case .advancedLogicRequired -&gt; true&#10;    case .customFieldId -&gt; Mule::p('cvent.properties.customFieldIds.awardIds')&#10;    case .level -&gt; &quot;3 - Advanced Logic&quot;&#10;}]" doc:name="update event query params" doc:id="e73805c1-69f8-4760-bb7a-812aa96ed966" variableName="eventQueryParams" />
+		<flow-ref doc:name="update task ids and award ids to cvent" doc:id="24189400-156c-464f-8b7a-b05a149331b5" name="sync-data-with-cvent"/>
+	
+	</sub-flow>
+	<sub-flow name="sync-data-with-cvent" doc:id="61b6f83e-cf95-417d-a48f-83192f540e74" >
+		<logger level="INFO" doc:name="start sync data" doc:id="154bc960-e607-4799-b88a-0a2fea885ae9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start sync &quot; ++ vars.eventQueryParams.transactionName ++ &quot; ids&quot;&#10;}]"/>
+		<flow-ref doc:name="azure table generic query" doc:id="95ef69c1-6c95-4ec5-905b-cd00fb7fb3d6" name="azuretable-generic-query"/>
+		<choice doc:name="records available?" doc:id="04677729-cc70-475d-b9d6-87a494b53e54" >
+			<when expression="#[!isEmpty(payload)]">
+				<flow-ref doc:name="update custom fields to cvent" doc:id="b077712f-f878-4828-be4a-2098eb8247fe" name="update-custom-fields-to-cvent" />
+				<choice doc:name="invoke stored procedure?" doc:id="7636e2fd-f710-427f-956a-42d8279c5177">
+			<when expression="#[!vars.eventQueryParams.advancedLogicRequired]">
+				<flow-ref doc:name="invoke stored procedure" doc:id="19b6888e-c406-40dd-aa83-ad5ae339ba7e" name="invoke-stored-procedure" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="stored procedure invocation not required" doc:id="971f685e-551f-4d34-9e15-0cb4249559b6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Stored Procedure invocation is not required for &quot; ++ vars.eventQueryParams.transactionName ++ &quot; entity&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no records to process" doc:id="2527687f-5ba0-4bb6-8e3a-1bbe3ab8fae6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No &quot; ++ vars.eventQueryParams.transactionName ++ &quot; ids to process&quot;&#10;}]"/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end sync data" doc:id="340e699b-32c0-450b-884c-4f0ea45c2355" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End sync &quot; ++ vars.eventQueryParams.transactionName ++ &quot; ids&quot;&#10;}]" />
+	</sub-flow>
+	<sub-flow name="update-custom-fields-to-cvent" doc:id="7333e5f0-24b8-4679-b4e0-e92ff992fcfa" >
+		<logger level="INFO" doc:name="start updating data to cvent" doc:id="8bbe6301-8750-43d4-af37-0fc51453ec7b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start updating &quot; ++ vars.eventQueryParams.transactionName ++ &quot; ids to cvent&quot;&#10;}]" />
+		<set-variable value='#[output text/plain&#10;var propertyPath = "cvent.properties." ++ vars.intId ++ ".dwlMappingsFolder"&#10;---&#10;readUrl("classpath://dwl/mapping/" &#10;		++ Mule::p(propertyPath)&#10;		++ "/" ++ vars.eventQueryParams.transactionName ++ "_update_custom_fields.dwl", "text/plain")]' doc:name="dwl script" doc:id="735679ac-c5ae-49cc-b3b5-c479cd2666e9" variableName="dwlScript"/>
+		<ee:dynamic-evaluate doc:name="create input payload" doc:id="3436882d-b86f-47da-aee8-4afaa2b03cbc" expression="#[vars.dwlScript]"/>
+		<choice doc:name="invoke custom fields advanced logic?" doc:id="69444b81-564a-4c47-a3fa-988772f56b89">
+			<when expression="#[vars.eventQueryParams.advancedLogicRequired]">
+				<flow-ref doc:name="invoke put custom fields advanced logic" doc:id="06211736-d0f7-49c7-ba17-5269ec26b34c" name="invoke-put-custom-fields-advanced-logic" />
+			</when>
+			<otherwise>
+				<flow-ref doc:name="invoke put custom fields" doc:id="f1f2805a-0592-42cf-b20f-8b6fab8e4245" name="invoke-put-custom-fields" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end updating data to cvent" doc:id="f4c13107-9a88-4279-9f8e-4b18398208bd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End updating &quot; ++ vars.eventQueryParams.transactionName ++ &quot; ids to cvent&quot;&#10;}]" />
+	</sub-flow>
+	<sub-flow name="invoke-stored-procedure" doc:id="3a9bc138-f842-413b-9d99-89447b2e00ae" >
+		<logger level="INFO" doc:name="start invoking stored procedure" doc:id="008c699a-f5d0-4d86-979c-4a8fdff164a6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start invoking stored procedure for &quot; ++ vars.eventQueryParams.transactionName&#10;}]" />
+		<set-variable value='#[output text/plain&#10;---&#10;readUrl("classpath://dwl/mapping/azurestoredprocedure/" &#10;		++ vars.eventQueryParams.intId&#10;		++ "/" ++ vars.eventQueryParams.transactionName ++ "_execute_input.dwl", "text/plain")]' doc:name="dwl script" doc:id="8a191047-c6d6-47ab-8d18-b6b9a5ffbcd9" variableName="dwlScript"/>
+		<ee:dynamic-evaluate doc:name="build stored procedure query" doc:id="7c62ab18-695c-44f9-b5f5-1ed902b845e2" expression="#[vars.dwlScript]" target="storedProcQuery"/>
+		<db:stored-procedure doc:name="invoke stored procedure" doc:id="fddd9c91-879f-4307-8132-74a7e8649607" config-ref="AzureDB_Generic_Config">
+			<db:sql><![CDATA[#[vars.storedProcQuery]]]></db:sql>
+		</db:stored-procedure>
+		<remove-variable doc:name="stored proc query" doc:id="2a05ecf3-b568-4d0e-bd70-bfd673ac595f" variableName="storedProcQuery"/>
+		<logger level="INFO" doc:name="end invoking stored procedure" doc:id="de9ef9d7-0f3d-4855-aa57-c34b4fcfb064" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End invoking stored procedure for &quot; ++ vars.eventQueryParams.transactionName&#10;}]" />
+	</sub-flow>
+</mule>

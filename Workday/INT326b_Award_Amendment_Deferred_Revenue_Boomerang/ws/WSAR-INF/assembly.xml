@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.37">
+        <cc:async-mediation id="AsyncMediation1" routes-to="PutIntegrationMessage1">
+            <cc:steps>
+                <cc:write id="Write" output="variable" output-variable="vReportOutput">
+                    <cc:message>
+                        <cc:message-content/>
+                    </cc:message>
+                </cc:write>
+                <cc:store id="Store" output="variable" output-variable="vReportOutput" createDocumentReference="true" summary="INT326b_RaaS_Output.xml created" title="INT326b_RaaS_Output.xml"/>
+                <cc:cloud-log id="CloudLog" level="info" message="RaaS call successfull and response stored" output-file-type="HTML"/>
+                <cc:xslt-plus id="XsltPlus" url="INT326b_RaaS_to_Connector.xsl"/>
+                <cc:store id="Store0" output="variable" output-variable="vConnectorInput" createDocumentReference="false" summary="INT326b_Connector_Input.xml created" title="INT326b_Connector_Input.xml"/>
+                <cc:cloud-log id="CloudLog0" level="info" message="Transformed and stored as deliverable" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="WorkdayOutRest0" routes-response-to="AsyncMediation1" extra-path="@{intsys.reportService.getExtrapath('INT326b')}?Company!Organization_Reference_ID=@{props['pCompany']}&amp;Run_as_off_accounting_date=@{props['pAccountingDate']}@if{props['pAward']!=null}&amp;Award!Award_Reference_ID=@{props['pAward']}@end{}"/>
+        <cc:async-mediation id="AsyncMediation00" routes-to="WorkdayOutRest0">
+            <cc:steps>
+                <cc:eval id="IAs">
+                    <cc:expression>props['pLedgerAccountCurrentDeferred'] = intsys.getAttributeReferenceData('Ledger account for current deferred revenue (existing)', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['pLedgerAccountLTDeferred'] = intsys.getAttributeReferenceData('Ledger account for long term deferred revenue (existing)', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['pLedgerAccountCurrentUnbilled'] = intsys.getAttributeReferenceData('Ledger account for current unbilled revenue (existing)', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['pLedgerAccountLTUnbilled'] = intsys.getAttributeReferenceData('Ledger account for long term unbilled revenue (existing)', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['pLedgerAccountCurrentDeferredNew'] = intsys.getAttributeReferenceData('Ledger account for current deferred revenue (new)', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['pLedgerAccountLTDeferredNew'] = intsys.getAttributeReferenceData('Ledger account for long term deferred revenue (new)', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['pLedgerAccountCurrentUnbilledNew'] = intsys.getAttributeReferenceData('Ledger account for current unbilled revenue (new)', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['pLedgerAccountLTUnbilledNew'] = intsys.getAttributeReferenceData('Ledger account for long term unbilled revenue (new)', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['pDocumentTag'] = intsys.getAttribute('Output Tag')</cc:expression>
+                    <cc:expression>props['pJournalSource'] = intsys.getAttributeReferenceData('Journal Source', 'Journal_Source_ID')</cc:expression>
+                </cc:eval>
+                <cc:eval id="LPs">
+                    <cc:expression>props['pCompany'] = lp.getReferenceData('Company','Organization_Reference_ID')</cc:expression>
+                    <cc:expression>props['pAward'] = lp.getReferenceData('Award','Award_Reference_ID')</cc:expression>
+                    <cc:expression>props['pAccountingDate'] = lp.getSimpleData('Accounting Date')</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="info" message="Integration attributes and launch parameters initialized" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage1" routes-response-to="AsyncMediation" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Deliverable created'"/>
+            <cc:set name="is.document.deliverable" value="'true'"/>
+            <cc:set name="is.document.variable.name" value="'vConnectorInput'"/>
+            <cc:set name="is.document.file.name" value="'IWS326b_Connector_Input.xml'"/>
+            <cc:set name="is.document.labels" value="props['pDocumentTag']"/>
+        </cc:local-out>
+        <cc:workday-in id="StartHere1" routes-to="AsyncMediation00">
+            <cc:integration-system name="INT326b Award Amendment Deferred Revenue Boomerang">
+        <cloud:param name="Company">
+          <cloud:type>
+            <cloud:class-report-field description="Company for Journal Entry" type="WID" singular="true">e54ea72ce00210000f1e7f6cb2300033</cloud:class-report-field>
+          </cloud:type>
+          <cloud:default/>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:param name="Award">
+          <cloud:type>
+            <cloud:class-report-field description="Award" type="WID" singular="true">205278471186100020450195c522043d</cloud:class-report-field>
+          </cloud:type>
+          <cloud:default/>
+        </cloud:param>
+        <cloud:param name="Accounting Date">
+          <cloud:type>
+            <cloud:simple-type>date</cloud:simple-type>
+          </cloud:type>
+          <cloud:default/>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:attribute-map-service name="IWS326b_Award_Amendment_Deferred_Revenue_Boomerang_AMS">
+          <cloud:attribute name="Ledger account for current deferred revenue (existing)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger account for long term deferred revenue (existing)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger account for current unbilled revenue (existing)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger account for long term unbilled revenue (existing)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger account for current deferred revenue (new)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger account for long term deferred revenue (new)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger account for current unbilled revenue (new)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger account for long term unbilled revenue (new)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Output Tag">
+            <cloud:type>
+              <cloud:class-report-field description="Document Tag" type="WID" singular="false">5242ed284a574130affb6653f3e0d93b</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Journal Source">
+            <cloud:type>
+              <cloud:class-report-field description="Journal Source" type="WID" singular="true">d323fd210e371000228b0fee7eda0000</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="IWS326b_Award_Amendment_Deferred_Revenue_Boomerang_RS">
+          <cloud:report-alias description="INT326b - Extract Deferred Revenue Balance from Journals (Batch and Award amendments)" name="INT326b">
+            <cloud:report-reference description="INT326b - Extract Deferred Revenue Balance from Journals (Batch and Award amendments)" type="WID">66ba130ef82810106aa8402ecf450000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:async-mediation id="AsyncMediation">
+            <cc:steps>
+                <cc:store id="Store" input="variable" input-variable="cloud-log-content" summary="'Cloud log output created'" title="INT326b_cloud_log.html"/>
+            </cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

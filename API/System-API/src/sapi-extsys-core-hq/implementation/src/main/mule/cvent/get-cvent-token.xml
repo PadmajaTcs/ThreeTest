@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="cvent-token" doc:id="93e1e7a4-7b0d-4e12-9e73-e854c09a9d50" >
+		<http:request method="GET" doc:name="GET PAPI-BMS-CORE -HQ /objstore" doc:id="12f0cfd6-5ce6-4da6-9a15-92c95c219dfe" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.extsys.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.extsys.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.cvent.targetSystem'),
+	"objecttype": p('objecstoretypes.cvent.type')
+}]]]></http:query-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="7109187e-1a99-4771-bfee-5d46d3e793d3" >
+			<when expression='#[(payload.uid default "") == ""]' >
+				<raise-error doc:name="Raise error token" doc:id="7868a2dd-71d3-40b7-a40f-c565fc713696" type="ANY" description="The token sent back by the object store is empty" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="StoreToken" doc:id="ba517564-09f0-4d1a-8c6a-a576351a571d" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="authorization" ><![CDATA[%dw 2.0
+output application/java
+/*
+* Mapping file Cvent Token
+* 20250730 - Aurelia Cadar + Mapping authorization token
+*/
+---
+payload[0].objectproperties.access_token]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</flow>
+</mule>

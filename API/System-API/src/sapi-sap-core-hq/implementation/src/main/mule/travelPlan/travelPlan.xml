@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ ">
+	<sub-flow name="user-employee" doc:id="521d7364-3e35-429d-ba94-9b4e3bd85735" >
+		<logger level="INFO" doc:name="Start get user employee SAP" doc:id="f24704fe-a7b5-4c59-858e-1284a293c58f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start get user employee SAP&quot; &#10;}]" />
+		<flow-ref doc:name="Get token flow" doc:id="c9658f7a-c77e-48c7-9e72-9b53e9315be3" name="token-travel-flow" />
+		<http:request method="GET" doc:name="Get user by employee" doc:id="d24c0946-fb4c-4907-b661-723769aa804f" config-ref="HTTP_Request_SAP_CONCUR" path="${sap.usersEmployee.path}">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[{
+	filter: vars.eventQueryParams.filter
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End get traveller profile from SAP" doc:id="17726d08-7196-4dc7-97d7-4ddcfb4271e1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End get user employee SAP&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="travel-userid" doc:id="235120f3-8e58-4630-a8cd-5c5a62706f6b" >
+		<logger level="INFO" doc:name="Start create travel request id SAP" doc:id="9a8de192-7b42-4ab0-85e7-66a32d24ade8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start create travel request id&quot; &#10;}]" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="Store payload  Variable" doc:id="8d403a64-9c7b-4efb-8386-b6aba5ff9689" variableName="inputData" />
+		<flow-ref doc:name="Get token flow" doc:id="52fd100f-52ae-4474-add6-24829fc2c828" name="token-travel-flow" />
+		<http:request method="POST" doc:name="Create travel request id" doc:id="29511f90-bd24-47f6-baaa-c27aca983b3a" config-ref="HTTP_Request_SAP_CONCUR" path="${sap.travelRequestbyId.path}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.inputData]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[{
+	userId: vars.eventQueryParams.userId
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End get traveller profile from SAP" doc:id="ad2d8c04-bddc-4d1b-aa29-e358f62c52c7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End create travel request id&quot; &#10;}]" />
+	</sub-flow>
+	<flow name="token-travel-flow" doc:id="5f14d59e-5f63-4e31-a384-ec755f3cbc61" >
+		<http:request method="GET" doc:name="Request to objectStore to fetch the token" doc:id="56fb1dc1-f2d6-4bbc-9e49-3dbb9998b831" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[%dw 2.0
+/*
+* 20250407 - Marius Paraschiv + Update the value of correlation id
+*/
+output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.sap.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.sap.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"objecttype": p('objecstoretypes.sapconcur.type'),
+	"action": p('objecstoretypes.sapconcur.targetsystem')
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="store access token" doc:id="b235bce0-f069-4ec8-bb2b-fc281c3b8293" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="accessToken" ><![CDATA[%dw 2.0
+output text/plain
+
+---
+"Bearer" ++ " " ++ payload.objectproperties.access_token[0]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+	</flow>
+	<sub-flow name="travel-expenses" doc:id="b07b960f-a4b8-4510-a4f5-7afbaab36939" >
+		<logger level="INFO" doc:name="Start create travel expenses" doc:id="f3b1a445-590c-46e9-9e15-a7c6b2590e9d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start create travel expenses&quot; &#10;}]" />
+		<ee:transform doc:name="Set parameters" doc:id="2e5be71c-7cd4-4598-beb6-46d61bc4cb17" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="inputData" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+				<ee:set-variable variableName="expenseRef" ><![CDATA[attributes.uriParams.id]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Get token flow" doc:id="5aefd55f-6b33-45ac-922b-d15f4ef7edb0" name="token-travel-flow" />
+		<http:request method="POST" doc:name="Create travel expenses" doc:id="e8346a6e-c256-4a04-80cc-4ca897bf5e9f" config-ref="HTTP_Request_SAP_CONCUR" path="${sap.travelExpenses.path}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.inputData]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[{
+	travelId: vars.expenseRef
+}]]]></http:uri-params>
+		</http:request>
+		<logger level="INFO" doc:name="End create travel expenses" doc:id="0bdb8258-2219-4783-b1fa-d6eed962ec3a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End create travel expenses&quot; &#10;}]" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="remove-expired-eskill-os-entries-schedulerFlow" doc:id="cbd83a61-de72-4a00-9f22-e1b840e9dbeb" maxConcurrency="1" >
+		<scheduler doc:name="Background Check" doc:id="12975416-7efe-4125-b092-4d7aa0a7b0de" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.eskill}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="31ba6746-42d2-4c1c-ab27-6e2b15f8b825" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="a2caeaae-fbea-49b5-b649-d35a01ee12e0" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.eskillOsRemoval as String == "On"]' >
+				<logger level="INFO" doc:name="Start Scheduled Remove Expired Eskill Os Entries" doc:id="09c9e8cc-2073-4d0a-8303-be9f759c75ad" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Remove Expired Eskill os Entries&quot; &#10;}]" />
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="ce561590-1a70-4628-bfb4-664603a859e1" variableName="defaultapplicationid" />
+				<set-variable value='${objecstoretypes.eskill.typeobject}' doc:name="objecttype" doc:id="5964d8ce-ddec-460b-963a-bba6418f4089" variableName="objecttype"/>
+				<set-variable value="#[vars.globalconfigvariable.ObjectStoreExpirationPeriod.Eskill default |P6M|]" doc:name="osExpirationPeriod" doc:id="1fcae308-28c0-4870-a92d-a104a81312af" variableName="osExpirationPeriod" />
+				<set-variable value="#[vars.globalconfigvariable.ObjectStoreExpirationPeriod.EskillReminder default |P1M|]" doc:name="reminderPeriod" doc:id="fcb0838f-8713-409d-ad41-1cee53bb23f7" variableName="reminderPeriod" />
+				<set-variable value="send-email-primary-recruiter-in-case-of-os-deletion-eskill" doc:name="sendEmailFlow" doc:id="f1689dc5-7c6b-4616-88ff-37a499831699" variableName="sendEmailFlow" />
+				<flow-ref doc:name="Generic OS Expired Entries Removal" doc:id="cb622c01-7136-4b6c-8a55-ec51555c09a2" name="generic-os-expired-entries-removal-process" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Do Not Start Scheduled Remove Expired Eskill Os Entries" doc:id="69aa4b8f-f716-4aaf-8a60-e1a137723b0e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not start Scheduled Remove Expired Eskill os Entries&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+	</flow>
+	<sub-flow name="send-email-primary-recruiter-in-case-of-os-deletion-eskill" doc:id="dd230825-46fc-4779-b0fd-0f8a9204a6eb" >
+		<set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [Int128] [Assessment Request &quot; ++ (if(payload.dateadded as Date == (now() - (vars.osExpirationPeriod as Period) + (vars.reminderPeriod as Period)) as Date) (&quot;expirig on &quot; ++ ((now() + (vars.reminderPeriod as Period)) as Date as String)) else (&quot;expired on &quot; ++ (now() as Date as String))) ++ &quot;]&quot;]" doc:name="emailSubject" doc:id="1147bb51-e679-444f-9589-81f85b014451" variableName="emailSubject" />
+		<set-variable value="${email.eskill.fromaddress}" doc:name="emailFromAddress" doc:id="d19f17d5-07b3-4e83-ac07-fcd97fcbfc55" variableName="fromAddress" />
+		<choice doc:name="Choice" doc:id="b229f579-4517-4040-b938-a39b6cee9d30" >
+			<when expression='#[(vars.globalconfigvariable.Notifications.WD.EskillNotificationEnabledSendToRecruiter default "no") == "yes"]' >
+				<logger level="INFO" doc:name="get primary recruiter from payload sent by WD" doc:id="6f855471-f21e-4bd1-85eb-4646096ce62f" />
+				<ee:transform doc:name="emailToAddress" doc:id="d3f513a4-3e73-4ea3-80f3-b4ebcf488379" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="toAddress" ><![CDATA[%dw 2.0
+/*
+ * 20250507 - aurelia cadar - primary recruiter to email address
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.WD.EskillNotificationToAddress default "" as String splitBy(';')
+var requesterEmail = payload."objectproperties".assessmentRequester default "" as String splitBy(';')
+---
+(if(!isEmpty(requesterEmail[0])) requesterEmail else defaultemail)
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.EskillNotificationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="ca7d88ee-5368-4297-aeb1-0775e110d6f3" variableName="toAddress" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Prepare email body" doc:id="360c3dd6-5d35-4a3f-ae8c-8e912e690470" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+import * from dw::core::URL
+output application/json
+/*
+ * 20250507 - Aurelia Cadar - email body for os deletion
+ */
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "128",
+	IntegrationAction: "ESKILL",
+	Messageinfo: "",
+	MessageDetails: if(payload.dateadded as Date == (now() - (vars.osExpirationPeriod as Period) + (vars.reminderPeriod as Period)) as Date) ("Please note that the integration related data objects with reference to the eSkill Assessment Invitation sent to this candidate will be deleted on " ++ ((now() + (vars.reminderPeriod as Period)) as Date as String) ++ ". The absence of these data objects will impact the receipt of results into Workday. Therefore, please ensure that the evaluations are completed and that the scores are Approved in eSkill prior to this date.") 
+		else ("Please note that the integration related data objects with reference to the eSkill Assessment invitation sent to this candidate have been deleted on " ++ (now() as Date as String) ++ ".<br><br>In case, the results of this eSkill Assessment have not yet been approved in eSkill and transmitted to Workday, you will need to re-trigger a new Assessment invitation for this candidate from within the Job Requisition. Please contact your HRT eSkill Administrator for further guidance."),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>Assessment Name:  " ++ (payload.objectproperties.assessmentName default "") ++
+"<br>Assessment Requestor: " ++ (payload.objectproperties.assessmentRequester default "") ++
+"<br>Candidate first name: " ++ (payload.objectproperties.candidateFirstName default "") ++
+"<br>Candidate last name: " ++ (payload.objectproperties.candidateLastName default "") ++
+"<br>Candidate email: " ++ (payload.objectproperties.assessmentRequester default "") ++
+"<br>Candidate ID: " ++ (payload.objectproperties.CandidateId default ""),
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/eskill/eskill-os-entries-removal.xml",
+	MessageUniqueId: "90275ae2-291b-43b0-b376-045f132ce7a4"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="ab73b29c-051f-43cb-a76e-612686b9e4b1" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="95f56890-95da-4d1d-800f-686a712057c1" name="sendEmail" />
+	</sub-flow>
+</mule>

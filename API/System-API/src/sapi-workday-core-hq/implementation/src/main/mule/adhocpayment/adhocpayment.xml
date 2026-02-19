@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+<!-- [STUDIO:"adhocpayment-post"]	<sub-flow name="adhocpayment-post" doc:id="16e7a355-fca1-4600-b7d5-d361bea717c6" >
+		<logger level="INFO" doc:name="Start Request Adhoc Payment" doc:id="bb174958-c3a2-49a6-b9d2-4e7e9460339f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;The URL to get the data from Workday is HTTPS://${workday.host}:${workday.port}${workday.basePath}${workday.adhocpayment.path}&quot; &#10;}]" />
+		<validation:is-true doc:name="Check adhoc payment" doc:id="b4ae4037-7ef1-44cf-a760-b3c826f0cf68" expression='#[!isBlank(payload.employeeId) or !isBlank(payload.supplierId) or !isBlank(payload.adhoc.newAdHocPayeeName)]' message="#['No available adhoc payment request']"/>
+		<ee:transform doc:name="Request Adhoc Payment" doc:id="2a436b06-7636-4fdf-ba10-c96ba6f3f306" >
+			<ee:message >
+				<ee:set-payload resource="dwl/transform/adhocPaymentRequest.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="49a19ea6-7a6d-47c2-b49d-a1ae7ba9da0b" variableName="calculateduration_startTime" />
+		<http:request method="POST" doc:name="Request Workday Post Adhoc Payment" doc:id="5b3f45f0-44ff-4c5c-bca5-dd8efcf05086" config-ref="AdhocPayment_Workday_HTTP_Request_configuration" path="${workday.adhocpayment.path}" >
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="e72202c0-6afb-4de4-a695-f02a3ff0b4bc" variableName="calculateduration_endTime" />
+		<set-variable value="#[payload]" doc:name="Set adhocPayment" doc:id="3c50fe63-bdfe-4aba-81de-8c28baea8c09" variableName="adhocPayment" />
+		<ee:transform doc:name="Response Adhoc Payment" doc:id="f458dd66-8c22-4ecc-abc1-c7c818be4884" >
+			<ee:message >
+				<ee:set-payload resource="dwl/transform/adhocPaymentResponse.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="additional info to the output payload" doc:id="84722623-0f7a-42c4-a7fe-f7bc4a01b786">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+* INT 166 - Mapping template file response Adhoc Payment
+* 20240410 - Marius Paraschiv + Add messages Adhoc Payment 
+*/
+
+output application/json
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wd urn:com.workday/bsvc
+
+var data =Mule::p('workday.adhocpayment.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+fun messagesResponse(messagesExcetions) = (
+    do {
+        var adhocRef = messagesExcetions.env#Envelope.env#Body.Submit_Ad_hoc_Payment_Response
+        var exceptionRef = adhocRef.wd#Exceptions_Response_Data.wd#Exceptions_Data
+    &#45;&#45;-
+    if (messagesExcetions != null)
+    {
+        'exceptionsData': {
+            'exceptionData': exceptionRef.*Exception_Data map (item, index) -> {
+                'classification': item.Classification,
+                'message': item.Message
+            }
+        }
+    }    
+    else
+        null
+})
+&#45;&#45;-
+{
+	records: 1,
+	tenant: (result default[])[0],
+	duration: ((vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	data: payload,
+	messages: (messagesResponse(vars.adhocPayment).exceptionsData.exceptionData) default []
+
+	
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Adhoc Payment" doc:id="bb68481c-a850-4a88-9200-78591feeaa66" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Adhoc Payment results&quot; &#10;}]" />
+	</sub-flow> [STUDIO] -->
+</mule>

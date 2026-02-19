@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+	<!--
+	    ========================================================================================
+		=== GET UNexchange Rates from Workday ===
+		========================================================================================
+
+	<sub-flow name="unexchangeRates_Flow" doc:id="a13e33c1-8678-4d2c-a54b-d7182b5a912a" >
+		<logger level="INFO" doc:name="Start Invoke - unexchangeRates from Workday" doc:id="775a85fd-df1c-4b24-bc84-b15d2a49e8cb" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start UNexchangeRates Invoke&quot; &#10;}]" />
+		<logger level="INFO" doc:name="QueryParameters" doc:id="125bf8c7-6166-43d0-a0fb-bdfede96922b" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;FromCurrency=&quot;++ vars.eventQueryParams.fromCurrency default &quot;&quot;++&quot;. ToCurrency=&quot;++ vars.eventQueryParams.toCurrency default &quot;&quot;++&quot;. CurrencyRateType=&quot;++ vars.eventQueryParams.currencyRateType default &quot;&quot; &#10;}]" />
+		<ee:transform doc:name="Prepare request POST WDIDs" doc:id="f53bb9c9-aabf-445b-b253-a36f2555500d">
+			<ee:message>
+				<ee:set-payload resource="dwl/transform/workdayPostRequestCurrency.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Before call to get Workday ids" doc:id="e004512b-b96e-403a-a08d-91d6045881f6" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before call to get Workday ids  &quot; ++ &quot;. Url: https://${workday.host}. Parameters: basePath - ${workday.unexchangeRates.pathPOST}, username - ${workday.unexchangeRates.username}&quot; &#10;}]" />
+		<http:request method="POST" doc:name="Get  Workday Id´s" doc:id="4e4ed9b1-7f79-4e8f-a0b0-63bf70fc1def" path="${workday.unexchangeRates.pathPOST}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" config-ref="HTTP_Request_configuration_Workday_unexchangeRates">
+			<reconnect count="3" />
+		</http:request>
+		<ee:transform doc:name="Set Currencies" doc:id="9976fab6-5b1d-4e4e-903f-a733d8b9f4bc">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="setParams" ><![CDATA[%dw 2.0
+output application/json
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wd urn:com.workday/bsvc
+-&#45;&#45;
+{
+	"effectiveTimestamp": if (!isEmpty(vars.eventQueryParams.effectiveTimestamp)) vars.eventQueryParams.effectiveTimestamp else now() as LocalDateTime ,
+	"targetCurrencies": if (!isEmpty(vars.eventQueryParams.toCurrency)) vars.eventQueryParams.toCurrency else ((payload.env#Envelope.env#Body.wd#Currency_List.*wd#Currency_Data.wd#Currency_ID) joinBy ","),
+	"sourceCurrencies": if (!isEmpty(vars.eventQueryParams.fromCurrency)) vars.eventQueryParams.fromCurrency else "USD"	
+	
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="After call to get Workday ids" doc:id="182eaf6b-40ad-4cf0-af24-dbabe95d9f7e" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After call to get Workday ids&quot; ++ &quot; target_currencies-&quot; ++ vars.setParams.targetCurrencies ++ &quot; source_currencies-&quot; ++ vars.setParams.sourceCurrencies &#10;}]" />
+		<ee:transform doc:name="Get WID filtering for target currency" doc:id="c1d888ba-6a82-4fc3-b0b1-131d16a60c73">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/transform/workdayCurrencyWID.dwl" variableName="currencies" />
+				<ee:set-variable variableName="currencyRateTypesPath" ><![CDATA[%dw 2.0
+output application/json
+var currencyRateTypes = vars.eventQueryParams.currencyRateType splitBy(",")
+-&#45;&#45;
+if(!isEmpty(currencyRateTypes)) 
+	(p('workday.unexchangeRates.path') ++ "?Currency_Rate_Types!Currency_Rate_Type_ID=" ++ (currencyRateTypes joinBy("!")))
+else p('workday.unexchangeRates.path')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="b7401ee6-5ce0-4c33-93af-b66b80818b70" >
+			<when expression="#[(isEmpty(vars.currencies.targetCurrencyID) and !isEmpty(vars.eventQueryParams.toCurrency))]">
+				<raise-error doc:name="Raise error" doc:id="91355f6d-3766-41d4-a11c-46bcd1fb1a19" type="WD:UNKNOWN_CURRENCY" description='Unknown Target Currency'/>
+			</when>
+			<when expression="#[(isEmpty(vars.currencies.sourceCurrencyID) and !isEmpty(vars.eventQueryParams.fromCurrency))]">
+				<raise-error doc:name="Raise error" doc:id="737bb66c-d942-44d3-baa0-8115bd8de812" type="WD:UNKNOWN_CURRENCY" description="Unknown Source Currency"/>
+			</when>
+		</choice>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="0b50a643-664f-4dcc-90c3-b1534c571c4f" variableName="calculateduration_startTime" />
+		<http:request method="GET" doc:name="Get unexchangeRates from Workday" doc:id="8339df49-878b-446c-995a-ab0e3721e4fc" path="#[vars.currencyRateTypesPath]" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" config-ref="HTTP_Request_configuration_Workday_unexchangeRates">
+			<reconnect count="3" />
+			<http:query-params ><![CDATA[#[output application/java
+-&#45;&#45;
+{
+	"Effective_Timestamp":vars.setParams.effectiveTimestamp,
+	"Target_Currencies!WID": vars.currencies.targetCurrencyID,
+	"Source_Currencies!WID":vars.currencies.sourceCurrencyID,
+	"format":"simplexml"	
+	
+}]]]></http:query-params>
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="f5102d48-412d-4954-bbab-8e34285c9ee7" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="After call to get report unexchangeRates" doc:id="e500cd07-3c32-416e-94dd-02d58d017bce" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After call to get report unexchangeRates  &quot; ++ &quot;.Number of records returned by WD-&quot; ++ sizeOf(payload.Report_Data.*Report_Entry) default 0 ++ &quot;. Url: https://${workday.host}. Parameters: basePath - ${workday.unexchangeRates.path}, username - ${workday.unexchangeRates.username}&quot; &#10;}]" />
+		<ee:transform doc:name="Currency Conversion" doc:id="5d984a4e-912e-428e-a605-a3ff341c7eb2" >
+			<ee:message >
+				<ee:set-payload resource="dwl/transform/workdayCurrencyConversion.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Additional info to the output payload" doc:id="8bc8af88-501f-4fa2-bc9d-9ddc6e4ff892">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var data =Mule::p('workday.unexchangeRates.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+-&#45;&#45;
+{
+	"records": sizeOf(payload.from_currency),
+	"tenant": (result default[])[0],
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": payload
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End mapping" doc:id="3b01b7db-39a5-42d4-92ce-2582b2936bc0" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End mapping&quot; &#10;}]" />
+		<logger level="INFO" doc:name="End Invoke - unexchangeRates from Workday" doc:id="962e1d2d-351a-4057-850c-a86cea4ffc7f" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Invoke - unexchangeRates from Workday&quot; &#10;}]" />
+	</sub-flow> 
+    -->
+</mule>

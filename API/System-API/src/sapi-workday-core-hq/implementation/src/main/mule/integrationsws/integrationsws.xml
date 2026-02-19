@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="integrationswsFlow" doc:id="594b42e1-eee0-4b0e-9148-0b46755fd7a6" >
+		<logger level="INFO" doc:name="Logger WD Integration call Web Services" doc:id="329cacbd-427b-4382-8f22-c4479a2edf92" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;WD Integration call Web Services&quot; &#10;}]" />
+		<ee:transform doc:name="get configs" doc:id="39ed6f06-d8fc-4f74-98af-fbcd7b612e6b" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="auth" ><![CDATA[%dw 2.0
+output application/java
+var intId = payload.intId
+var transactionName = payload.transactionName
+---
+{
+	username: p("workday.integrationsws.$(intId).$(transactionName).username"),
+	password: p("secure::workday.integrationsws.$(intId).$(transactionName).password")
+}]]></ee:set-variable>
+				<ee:set-variable variableName="file" ><![CDATA[%dw 2.0
+/*
+ * 20250908 - Aurelia Cadar - added logic to calculate path based on action parameter
+ * 20251013 - Aurelia Cadar - added processes path
+ */
+output application/java
+var intId = lower(payload.intId)
+var transactionName = lower(payload.transactionName)
+var action = lower(payload.action)
+var operation = p("workday.integrationsws.$(intId).$(transactionName).operation")
+var dwlPath= if(!isEmpty(action)) (action match {
+	case "startint" -> "classpath://dwl/int" ++ intId ++ "/" ++ intId ++ "_launch_integration"
+	case "status" -> "classpath://dwl/int" ++ intId ++ "/" ++ intId ++ "_status"
+	case "messages" -> "classpath://dwl/int" ++ intId ++ "/" ++ intId ++ "_messages"
+	case "processes" -> "classpath://dwl/int" ++ intId ++ "/" ++ intId ++ "_processes"
+	case "documents" -> "classpath://dwl/int" ++ intId ++ "/" ++ intId ++ "_documents"
+})
+	else if (!isEmpty(payload.wdInstanceId))
+	"classpath://dwl/int" ++ intId ++ "/" ++ intId ++ "_status"
+else	
+	"classpath://dwl/int" ++ intId ++ "/" ++ intId ++ "_" ++ transactionName ++ "_" ++ operation
+---
+{
+	path: p("workday.integrationsws.$(intId).path"),
+	requestDwl: readUrl(dwlPath ++ "_request.dwl", 'text/plain'),
+	responseDwl: readUrl(dwlPath ++ "_response.dwl", 'text/plain'),
+	transactionName: transactionName
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:dynamic-evaluate doc:name="Dynamic Evaluate" doc:id="3c29f5e6-02cf-4b72-8eec-e188fedff562" expression="#[vars.file.requestDwl]"/>
+		<http:request method="POST" doc:name="Request Workday Get Workers" doc:id="03f79a08-faae-4273-92cb-22647fe011a9" config-ref="IntegrationsWS_Workday_HTTP_Request_configuration" path="#[vars.file.path]">
+			<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+import toBase64 from dw::core::Binaries
+---
+{
+	Authorization : "Basic " ++ toBase64(vars.auth.username ++ ':' ++ vars.auth.password)
+}]]]></http:headers>
+		</http:request>
+		<ee:dynamic-evaluate doc:name="Dynamic Evaluate" doc:id="9c82f2d4-1377-4acc-a84d-0e1f19c3d1ca" expression="#[vars.file.responseDwl]"/>
+		<logger level="INFO" doc:name="Logger" doc:id="d82718b2-c871-4158-b777-cda1fe1850d8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': payload &#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d7f28952-b1b3-4ab3-b675-bab4bdd9b8a5" >
+				<ee:transform doc:name="error response" doc:id="bfd3d4b7-5a5a-4f4e-a0ac-96d69afa82e5" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[/*
+* 20250530 - Marius Paraschiv + Add the tenant mapping to response
+* 20251008 - Aurelia Cadar - Added error description
+*/
+output application/json
+---
+{
+	"status": "error",
+    "tenant": (Mule::p('workday.integrationsws.path') splitBy "/")[1],
+	"WDID": "",
+	"payload": payload,
+	"error": error.description default ""
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

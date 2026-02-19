@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="packinglist-get" doc:id="f408022a-71cc-40f6-9a82-a4687097672d" >
+		<logger level="INFO" doc:name="Start Packinglist" doc:id="4922ed01-95ed-442c-8acf-bca01fc4edbf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Packinglist results&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="cf9b7b85-58bf-4560-85f5-1a01cb993423" variableName="startTime" />
+		<ee:transform doc:name="initiate packingList" doc:id="ca88a1a1-30ce-47e2-98ec-caf307b2aa98">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="request"><![CDATA[%dw 2.0
+output application/json
+---
+{
+filters: payload ++ {"packingListState": ["Draft", "Awaiting", "ReadyToShip"]} 
+}
+]]></ee:set-variable>
+				<ee:set-variable variableName="packingList" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="packingListLoop" doc:id="954311b7-7b8a-4ff3-8ee2-5b6e54360c95" name="packingListLoop" />
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="e3d34c2e-83c2-40b6-94a3-e5795fb012d1" variableName="endTime" />
+		<ee:transform doc:name="Response" doc:id="4d406c96-1688-4726-8162-75f169e8c77d" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere", indent=false
+---
+if (!isEmpty(vars.packingList))
+{
+	records: sizeOf(vars.packingList),
+	duration: vars.endTime - vars.startTime,
+	data: vars.packingList
+}
+else {}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Packinglist" doc:id="4da9aa91-48f1-44fd-8656-71a7a46b560e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Packinglist results&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="packingListLoop" doc:id="039f5ca2-3091-485b-a7c0-a3ac65cad0d7" >
+		<choice doc:name="Choice" doc:id="1987fce7-1480-425b-bc8f-3e814b5d0963" >
+			<when expression="#[attributes.statusCode == 204]" >
+				<logger level="INFO" doc:name="All Packinglist returned successfully" doc:id="1105eee8-93a2-42c5-9786-c74891a096d1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;All Packinglist returned successfully&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="Request Packinglist" doc:id="c6512057-0aed-4219-ba25-1d51703ae11e" config-ref="Picklist_HTTP_Request_configuration" path="${one.packinglist.path}">
+						<reconnect count="3" />
+						<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.request]]]></http:body>
+						<http:headers ><![CDATA[#[output application/java
+---
+{
+	Authorization : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+					</http:request>
+				<ee:transform doc:name="acc results" doc:id="8bbc7b0a-a524-4b94-bec8-5f10b6625d09" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="request" ><![CDATA[%dw 2.0
+output application/json
+---
+if (!isEmpty(payload))
+vars.request - "cursor" ++ {
+	cursor: payload.cursor default null
+}
+else null
+]]></ee:set-variable>
+						<ee:set-variable variableName="packingList" ><![CDATA[%dw 2.0
+output application/json
+---
+if (!isEmpty(payload))
+  vars.packingList ++ payload.records map{
+  	organization: $.organization,
+  	site: {
+  		enterpriseName: $.site.enterpriseName,
+  		organizationName: $.site.organizationName,
+  		name: $.site.name,
+  		packListNo: $.packListNo,
+  		state: $.state,
+  	},
+  	location: $.location,
+  	pickList: $.pickList,
+  	shipment: $.shipment,
+  	
+  	packingLines: $.packingLines map{
+  		packingLineNo: $.packingLineNo,
+  		parentPackingLineNo: $.parentPackingLineNo,
+  		siteEnterpriseName: $.inventoryLocation.siteEnterpriseName,
+  		siteOrganizationName: $.inventoryLocation.siteOrganizationName,
+  		siteName: $.inventoryLocation.siteName,
+  		name: $.inventoryLocation.name,
+  		item: {
+  			enterpriseName: $.item.enterpriseName,
+  			name: $.item.name,
+  			description: $.itemDescription,
+  			qtyAmount: $.qtyAmount,
+  			qtyUOM: $.qtyUOM,
+  		},
+  		lot: {
+  			lotOwner: $.lot.lotOwner,
+  			lotNumber: $.lot.lotNumber,
+  			itemEnterpriseName: $.lot.itemEnterpriseName,
+  			itemName: $.lot.itemName,
+  			receiptDate: $.receiptDate,
+  			status: $.status,
+  			purposeCode: $.purposeCode,
+  			ownerCode: $.ownerCode
+  		},
+  		lPN: $.lPN,
+  		container: $.container,
+  		program: $.program,
+  		extraAttributes: $.extraAttributes.value,
+  		serialNo: $.serialNo,
+  		extSerialNo: $.extSerialNo,
+  		orderNumber: $.orderDeliverySchedule.orderNumber
+  	}
+  } else
+  vars.packingList]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="packingListLoop" doc:id="3faad1c7-9ce5-4502-bbec-d29e5fffd4e2" name="packingListLoop" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="packinglist-transfer" doc:id="768f3165-d501-4e91-a97f-1b059256e4e3" >
+		<logger level="INFO" doc:name="Start Packinglist Transfer" doc:id="d31cb820-cb2a-4da5-9adb-cda322d4fa70" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Packinglist Transfer&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="b19bf226-780e-4aee-ace3-c09eb24fed10" variableName="startTime" />
+		<http:request method="POST" doc:name="Request Packinglist Transfer" doc:id="4978ff1d-e15e-4aa1-8a60-005fd42c7ad4" config-ref="Picklist_HTTP_Request_configuration" path="${one.packingListTransfer.path}" >
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="fefe4f7a-8b9d-471d-9833-e9665982bf30" variableName="endTime" />
+		<logger level="INFO" doc:name="End Packinglist Transfer" doc:id="8efa0360-38f8-4853-849f-9f7759123e75" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Packinglist Transfer&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="packlist-write" doc:id="dc8a9c8e-721e-4f1f-b5c9-a95b9bdd4166" >
+		<logger level="INFO" doc:name="Start Packlist Write" doc:id="00fa4b06-4728-49e5-8036-42b1c28d274d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Packlist Write results&quot;&#10;}]" />
+		<foreach doc:name="For Each" doc:id="9ced5118-9b7f-4670-bdf2-9247a35764f3" collection="#[payload.records]">
+			<choice doc:name="Choice" doc:id="314e3a8d-bbb5-4b27-aac5-a4cdb03c68c6" >
+				<when expression='#[payload.action == "ReadyToShip"]'>
+					<http:request method="POST" doc:name="Request packlist ready to ship" doc:id="f333f6bb-44f3-48f3-a1bd-1c5f0ba9b6e2" config-ref="Picklist_HTTP_Request_configuration" path="${one.packlistReadyToShip.path}" >
+						<reconnect count="3" />
+						<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+records: [payload - "action"]]]]></http:body>
+						<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+					</http:request>
+				</when>
+				<otherwise >
+					<http:request method="POST" doc:name="Request packlist update" doc:id="8f72e956-f76d-4112-80d3-86991d77cc5b" config-ref="Picklist_HTTP_Request_configuration" path="${one.packlistUpdateLine.path}">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+records: [payload - "action"]]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+		</http:request>
+				</otherwise>
+			</choice>
+		</foreach>
+		<ee:transform doc:name="response" doc:id="2270e21e-1a1a-4a14-bba5-1fee88964c00" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Packlist Write" doc:id="816453d2-9e4f-4522-aa16-fef8444ead67" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Packlist Write results&quot; &#10;}]" />
+	</sub-flow>
+</mule>

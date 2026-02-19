@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2017.35">
+        <cc:workday-in id="StartHere" routes-to="AsyncMediation">
+            <cc:integration-system name="DC Get Reference IDs">
+        <cloud:param name="Local_retrival">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:boolean>false</cloud:boolean>
+          </cloud:default>
+        </cloud:param>
+        <cloud:attribute-map-service name="Attribute_Doc">
+          <cloud:attribute name="Reference ID Doc">
+            <cloud:type>
+              <cloud:class-report-field description="Repository Document" type="WID" singular="false">1265f2f1996d4325b898f2eafc88b589</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:sequence-generator-service name="Zip Filename">
+          <cloud:sequencer>Zip Filename Sequence</cloud:sequencer>
+        </cloud:sequence-generator-service>
+        <cloud:delivery-service name="GetReferenceIDs_Delivery"/>
+        <cloud:retrieval-service name="GetReferenceIDs_Retrieval"/>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:sync-mediation id="CheckForMissingFile" routes-to="Initialize" continue-after-error="rewind" handle-downstream-errors="false">
+            <cc:request-steps>
+                <cc:validate-exp id="ValidateExp0">
+                    <cc:expression failure-message="Make Sure Only a Single File Is Retrieved for Processing.  There Were @{da.size()} Files Retrieved." replace-message="true">da.size() == 1</cc:expression>
+                </cc:validate-exp>
+            </cc:request-steps>
+            <cc:response-steps>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="RecordErrorGettingFile"/>
+        </cc:sync-mediation>
+        <cc:local-out id="RecordErrorGettingFile" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="context.errorMessage"/><cc:set name="is.message.storage.enabled" value="false"/></cc:local-out>
+        <cc:local-in id="ProcessSourceFile" routes-to="InitializeProcessFile"/>
+        <cc:local-out id="CallProcessSourceFile" endpoint="vm://GetReferenceIDs/ProcessSourceFile"/>
+        <cc:sync-mediation id="InitializeProcessFile" routes-to="Splitter" continue-after-error="rewind" handle-downstream-errors="true">
+            <cc:request-steps>
+                <cc:copy id="Copy" output="variable" output-variable="backup.source.file"/>
+                <cc:csv-to-xml id="CsvToXml" separator="\r?\n"/>
+            </cc:request-steps>
+            <cc:response-steps/>
+            <cc:send-error id="SendError" routes-to="RecordErrorReadingFile"/>
+        </cc:sync-mediation>
+        <cc:splitter id="Splitter">
+            <cc:sub-route name="SubRoute" routes-to="ProcessRefID"/>
+            <cc:xml-stream-splitter xpath="/root/row"/>
+        </cc:splitter>
+        <cc:local-out id="RecordErrorReadingFile" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Could Not Read Any Data in the File: ' + props['sftp.file']"/>
+            <cc:set name="is.message.storage.enabled" value="false"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="ProcessRefID" routes-to="PutIntegrationEvent" continue-after-error="rewind" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['ref.id'] = parts[0].xpath('/row/col1')</cc:expression>
+                    <cc:expression>props['last.ref.id'] = util.isLastMessageInBatch() //last source ref ID?</cc:expression>
+                    <cc:expression>props['counter'] = props['counter'] + 1</cc:expression>
+                    <cc:expression>props['wd.esb.csv2xml.last.total.lines.processed'] > 0 ? props['percentage'] = (props['counter'] / props['wd.esb.csv2xml.last.total.lines.processed']) * 100 : 0</cc:expression>
+                    <cc:expression>props['found.ref.id'] = ''</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="RecordErrorCallingService"/>
+        </cc:async-mediation>
+        <cc:local-out id="PagedGetOfIDs" routes-response-to="ProcessIDs" endpoint="vm://wcc/PagedGet"><cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/wd:Get_References_Request/wd:Response_Filter/wd:Page'"/><cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/wd:Get_References_Response/wd:Response_Results/wd:Page'"/><cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/wd:Get_References_Response/wd:Response_Results/wd:Total_Pages'"/><cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/wd:Get_References_Response/wd:Response_Results/wd:Total_Results'"/><cc:set name="is.paged.get.application" value="'Integrations'"/><cc:set name="is.paged.get.version" value="'v29.0'"/><cc:set name="is.paged.get.parallel" value="true"/><cc:set name="is.paged.get.parallel.aggregation.endpoint" value="'vm://GetReferenceIDs/ProcessPage'"/><cc:set name="is.paged.get.aggregate.header" value="'&lt;root>'"/><cc:set name="is.paged.get.aggregate.footer" value="'&lt;/root>'"/></cc:local-out>
+        <cc:async-mediation id="BuildFile" routes-to="PopulateFiles">
+            <cc:steps>
+                <cc:xml-to-csv id="XmlToCsv" format="rfc4180" separator="|" writeHeaderLine="false"/>
+                <cc:eval id="FlagFoundRefID">
+                    <cc:expression>parts[0].text != '' ? props['found.ref.id'] = props['ref.id'] : props['found.ref.id'] = ''</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="RecordErrorCallingService" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'WARNING'"/>
+            <cc:set name="is.message.summary" value="'Error in Calling Web Service for ' + props['ref.id']"/>
+            <cc:set name="is.message.storage.enabled" value="false"/>
+            <cc:set name="is.message.detail" value="'Detailed Request: ' + vars['detailed.request'] + '\nError: ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationEvent" routes-response-to="PrepareRequest" endpoint="vm://wcc/PutIntegrationEvent"><cc:set name="is.percent.complete" value="props['percentage'] >= 100.0 ? 99 : props['percentage']"/></cc:local-out>
+        <cc:async-mediation id="PrepareRequest" routes-to="PagedGetOfIDs">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Get_References_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;v29.0&quot;>&#xD;
+            &lt;wd:Request_Criteria>&#xD;
+              &lt;wd:Reference_ID_Type>@{props['ref.id']}&lt;/wd:Reference_ID_Type>&#xD;
+            &lt;/wd:Request_Criteria>&#xD;
+            &lt;wd:Response_Filter>&#xD;
+                &lt;wd:Page>1&lt;/wd:Page>&#xD;
+                &lt;wd:Count>999&lt;/wd:Count>&#xD;
+            &lt;/wd:Response_Filter>&#xD;
+        &lt;/wd:Get_References_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:copy id="Copy" output="variable" output-variable="the.request"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="CombineAllRefs" routes-to="ZipIt" force-batch-on-last-message="true">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:message-content-collater>
+        <cc:header-text>type|instance_class|name|wid|ref_id@{'\r\n'}</cc:header-text>
+      </cc:message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="ProcessIDs" routes-to="BuildFile">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="IDTransformStreaming.xsl"/>
+            </cc:steps>
+            <cc:log-error id="LogError">
+                <cc:log-message>
+                    <cc:message-content/>
+                </cc:log-message>
+            </cc:log-error>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage" execute-when="props['Local_retrival']==false" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Result File Attached'"/><cc:set name="is.message.storage.enabled" value="false"/><cc:set name="is.document.variable.name" value="'stored.metadata'"/><cc:set name="is.document.deliverable" value="'true'"/></cc:local-out>
+        <cc:aggregator id="ZipIt" routes-to="SaveResult" force-batch-on-last-message="false" force-batch-when="true">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:zip-file-collater format="zip" message-entity-name="@{props['zip.filename'].toString().substring(0, props['zip.filename'].toString().indexOf('.'))}.txt"/>
+        </cc:aggregator>
+        <cc:async-mediation id="Initialize" routes-to="CallProcessSourceFile">
+            <cc:steps>
+                <cc:eval id="Init">
+                    <cc:expression>//props['datetime'] = new java.text.SimpleDateFormat(&quot;yyyy-MM-dd'T'HH:mm:ss&quot;).parse(util.currentDateTimeAsString('Z'))</cc:expression>
+                    <cc:expression>//props['formatted.datetime'] = new java.text.SimpleDateFormat('yyyy-MM-dd_HH-mm-ss').format(props['datetime']) + '-Z'</cc:expression>
+                    <cc:expression>//props['result.filename'] = props['cc.customer.id'] + '_' + props['formatted.datetime']</cc:expression>
+                    <cc:expression>props['counter'] = 0</cc:expression>
+                    <cc:expression>props['batched'] = false</cc:expression>
+                    <cc:expression>props['zip.filename'] = lp.getSequencedValue('Zip Filename Sequence')</cc:expression>
+                    <cc:expression>if( da.size() == 1 ) { da.toVar(0, 'wd.retrieve.variable') } </cc:expression>
+                    <cc:expression>props['Local_retrival']=lp.getSimpleData('Local_retrival')</cc:expression>
+                    <cc:expression>props['zip.filename'] = props['zip.filename'].toString().replaceAll('TENANTNAME', context.customerId)</cc:expression>
+                </cc:eval>
+                <cc:copy id="GetRefFile" input="variable" input-variable="wd.retrieve.variable"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="SaveResult" routes-to="PutIntegrationMessage">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['batched'] = true //flag indicating we've batched to use on found refs agg</cc:expression>
+                </cc:eval>
+                <cc:store id="Store" output="variable" output-variable="stored.metadata" createDocumentReference="true" title="@{props['zip.filename']}"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="PopulateFiles">
+            <cc:all-strategy/>
+            <cc:sub-route name="MainFile" routes-to="CombineAllRefs"/>
+            <cc:sub-route name="FoundRefsFile" routes-to="LoadMsgWithRefID"/>
+        </cc:route>
+        <cc:aggregator id="FoundRefsFile" routes-to="SaveResult0" collate-when="props['found.ref.id'] != ''" force-batch-on-last-message="false" force-batch-when="props['batched']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:message-content-collater>
+        <cc:separator>@{'\r\n'}</cc:separator>
+      </cc:message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="LoadMsgWithRefID" routes-to="FoundRefsFile">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>parts[0].text = props['found.ref.id']</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="SaveResult0" routes-to="PutIntegrationMessage">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="stored.metadata" createDocumentReference="true" title="reference_id_types_found.txt"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['Local_retrival']==true" route="SubRoute"/>
+                <cc:choose-route expression="true" route="Alternate"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="Alternate" routes-to="CheckForMissingFile"/>
+            <cc:sub-route name="SubRoute" routes-to="GetLocalRefIDFile"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation" routes-to="Route">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Local_retrival']=lp.getSimpleData('Local_retrival')</cc:expression>
+                    <cc:expression>props['counter'] = 0</cc:expression>
+                    <cc:expression>props['batched'] = false</cc:expression>
+                    <cc:expression>props['zip.filename'] = lp.getSequencedValue('Zip Filename Sequence')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="GetLocalRefIDFile" routes-to="CallProcessSourceFile">
+            <cc:steps>
+                <cc:eval id="Eval0"><cc:expression>props['input.document.reference'] = intsys.getAttributeReferenceData('Reference ID Doc', 'Document_ID')</cc:expression><cc:expression>props['index.of.separator'] = props['input.document.reference'].indexOf(&quot;/&quot;)</cc:expression></cc:eval>
+                <cc:eval id="Eval">
+                    <cc:expression>props['input.document.collection'] = props['input.document.reference'].substring(0, props['index.of.separator'])</cc:expression>
+                    <cc:expression>props['input.document.entry'] = props['input.document.reference'].substring(props['index.of.separator'] + 1)</cc:expression>
+                    <cc:expression>props['zip.filename'] = lp.getSequencedValue('Zip Filename Sequence')</cc:expression>
+                    <cc:expression>props['zip.filename'] = props['zip.filename'].toString().replaceAll('TENANTNAME', context.customerId)</cc:expression>
+                </cc:eval>
+                <cc:retrieve id="Retrieve" output="variable" output-variable="wd.retrieve.variable" collection="@{props['input.document.collection']}" entry="@{props['input.document.entry']}"/>
+                <cc:copy id="GetrefFile" input="variable" input-variable="wd.retrieve.variable"/>
+            </cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

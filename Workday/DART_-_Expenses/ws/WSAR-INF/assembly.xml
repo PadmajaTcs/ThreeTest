@@ -1,0 +1,839 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="20">
+        <cc:local-out id="CallSetUserInfo" store-message="none" routes-response-to="CallExecuteValidations" endpoint="vm://DART_-_Expenses/SetUserInfo"/>
+        <cc:async-mediation id="Initials" routes-to="PutDartVersion">
+            <cc:steps>
+                <cc:copy id="KeepLaunchReq" output="variable" output-variable="v.integration.launch.details"/>
+                <cc:eval id="InitialSet">
+					<cc:expression>props['p.user.account.id'] = props['wss.usernametoken.username'].replace('@' # props['cc.customer.id'],'')</cc:expression>
+					<cc:expression>props['p.dart.spreadsheet.column.width'] = 30 //intsys.getAttribute('Column Width on DART Spreadsheet') == null || intsys.getAttribute('Column Width on DART Spreadsheet').isEmpty() ? 30 : Integer.parseInt(intsys.getAttribute('Column Width on DART Spreadsheet'))</cc:expression>
+					<cc:expression>props['p.batch'] = false</cc:expression>
+					
+					
+					
+					
+					
+					
+					
+					
+					<cc:expression>props['p.wws.version'] = 'v29.0'</cc:expression>
+					
+					
+					
+					
+					
+					<cc:expression>props['p.run.in.debug.mode'] = true</cc:expression>
+                    <cc:expression>props['p.SpendAuth.scope'] = intsys.getAttribute('Spend Authorizations in scope?') == '1' ? true : false</cc:expression>
+                    <cc:expression>props['p.TravelBoking.scope'] = intsys.getAttribute('Travel Booking in scope?') == '1' ? true : false</cc:expression>
+                    <cc:expression>// props['p.countries.scope'] = props['p.countries.scope'].toString().replace('[', '')</cc:expression>
+                    <cc:expression>// props['p.countries.scope'] = props['p.countries.scope'].replace(']', '')</cc:expression>
+                    <cc:expression>// props['p.countries.scope'] = props['p.countries.scope'].replace(' ', '')</cc:expression>
+                    <cc:expression>props['p.counter'] = 0</cc:expression>
+                    <cc:expression>props['p.create.payload.files'] = false</cc:expression>
+                    <cc:expression>props['p.Tax.scope'] = intsys.getAttribute('Is Tax is enabled?') == '1' ? true : false</cc:expression>
+                    <cc:expression>props['p.dart.build.version'] = '20230316'</cc:expression>
+				</cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>
+
+###### DART EXPENSES RUN CONFIGURATION #####################
+DART Expenses Version: @{props['p.dart.build.version']}
+Customer ID: @{props['cc.customer.id']}
+#############################################################
+
+</cc:text>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="Write" output="variable" output-variable="ValidationMessages">
+                    <cc:message>
+                        <cc:static-file input-file="XML_Configs/ValidationMessages.xml"/>
+                    </cc:message>
+                </cc:write>
+                <cc:xslt id="Xslt" output="variable" output-variable="ValidationMessages" input="variable" input-variable="ValidationMessages" url="XSLT_CSVTransformers/FilterValidationMessages.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallExecuteValidations" store-message="none" routes-response-to="CallFinalAggregator" endpoint="vm://DART_-_Expenses/ExecuteValidations"/>
+        <cc:workday-in id="StartHere" routes-to="Initials">
+            <cc:integration-system name="DART - Expenses">
+        <cloud:attribute-map-service name="DART - Expenses - Attribute and Map Service - Functional Settings">
+          <cloud:attribute name="Is Tax enabled?">
+            <cloud:type>
+              <cloud:simple-type>boolean</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Spend Authorizations in scope?">
+            <cloud:type>
+              <cloud:simple-type>boolean</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Travel Booking in scope?">
+            <cloud:type>
+              <cloud:simple-type>boolean</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="DART - Expenses - Report Service">
+          <cloud:report-alias description="DART - Expenses - Extract Allowance Plans with Expense Items" name="DART - Expenses - Extract Allowance Plans with Expense Items"/>
+          <cloud:report-alias description="DART - Expenses - Extract Expense Items" name="DART - Expenses - Extract Expense Items"/>
+          <cloud:report-alias description="DART - Expenses - Extract Spend Categories" name="DART - Expenses - Extract Spend Categories"/>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:local-in id="ExecuteValidations" routes-to="CallReviewCreditCard"/>
+        <cc:local-out id="CallFinalAggregator" store-message="none" endpoint="vm://DART_-_Expenses/AggregateDataLines">
+            <cc:set name="p.batch" value="true"/>
+            <cc:set name="p.header" value="props['p.run.in.debug.mode'] ? 'Expenses Code,Category,Sub Category,Severity,Description,Details,Object Reference' : 'Category,Sub Category,Severity,Description,Details,Object Reference'"/>
+        </cc:local-out>
+        <cc:local-out id="PutDARTAttributesToWorkbook" store-message="none" endpoint="vm://DART_-_Expenses/AddCSVToDARTWorkbook">
+            <cc:set name="Sheet Name" value="&quot;DART Attribute Settings&quot;"/>
+            <cc:set name="Sheet Position" value="0"/>
+        </cc:local-out>
+        <cc:local-in id="OutputDARTAttributes" routes-to="WriteDARTAttributesCSV"/>
+        <cc:async-mediation id="WriteDARTAttributesCSV" routes-to="PutDARTAttributesToWorkbook" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt id="TransformToCSV" input="variable" input-variable="v.integration.launch.details" url="XSLT_CSVTransformers/ToCSV_DARTAttributes.xsl"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LogDARTBenefitAttributeErrors"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutSOAPError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred while getting data from Workday'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="CatchSOAPErrors" routes-to="WorkdayOutSoap" handle-downstream-errors="true">
+            <cc:steps>
+            </cc:steps>
+            <cc:send-error id="SendError0" routes-to="LogSOAPError"/>
+        </cc:async-mediation>
+        <cc:local-out id="ParallelPagedGet" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Data'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;root>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/root>'"/>
+            <cc:set name="is.paged.get.application" value="props['p.wws.pagedget.application']"/>
+            <cc:set name="is.paged.get.version" value="props['p.wws.version']"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+            <cc:set name="is.paged.get.parallel" value="props['p.page.get.parallel']"/>
+        <cc:set name="is.paged.get.process.endpoint" value="props['p.page.process.endpoint']"/></cc:local-out>
+        <cc:local-in id="CentralizedParallelPagedGet" routes-to="CatchedPageGetErrors">
+            <cc:parameter default="&quot;Core_Implementation_Service&quot;" name="p.wws.pagedget.application"/><cc:parameter name="p.page.process.endpoint" required="false"/><cc:parameter default="true" name="p.page.get.parallel" required="false"/>
+        </cc:local-in>
+        <cc:local-out id="PutPagedGetError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred while getting data from Workday'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="CatchedPageGetErrors" routes-to="ParallelPagedGet" handle-downstream-errors="true">
+            <cc:steps>
+				<!-- <cc:log id="logRequest">
+					<cc:log-message>
+						<cc:message-content/>
+					</cc:log-message>
+				</cc:log> -->
+			</cc:steps>
+            <cc:send-error id="SendError" routes-to="LogPagedGetError"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="LogPagedGetError" routes-to="PutPagedGetError">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>
+Context: @{context.errorMessage}
+</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="CentralizedSOAPGet" routes-to="CatchSOAPErrors">
+            <cc:parameter default="&quot;Core_Implementation_Service&quot;" name="p.wws.soap.application"/>
+        </cc:local-in>
+        <cc:async-mediation id="LogSOAPError" routes-to="PutSOAPError">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="WorkdayOutSoap" application="@{props['p.wws.soap.application']}" version="@{props['p.wws.version']}"/>
+        <cc:local-out id="PutXSLTError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred while process: ' + props['p.review.xslt']"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="AggregateData" store-message="none" endpoint="vm://DART_-_Expenses/AggregateDataLines"/>
+        <cc:local-in id="ReviewData" routes-to="ReviewDataMed">
+            <cc:parameter name="p.review.xslt"/>
+        </cc:local-in>
+        <cc:async-mediation id="LogReviewErrors" routes-to="PutXSLTError">
+            <cc:steps>
+                <cc:log id="LogErr">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="ReviewDataMed" routes-to="AggregateData">
+            <cc:steps>
+                <cc:xslt id="Xslt" url="XSLT_Reviewers/@{props['p.review.xslt']}"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LogReviewErrors"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="WriteCSVToExcelWorkbook">
+            <cc:steps>
+                <cc:eval id="Setup"><cc:expression>props['p.worksheet.to.be.added'] = props['Sheet Name']</cc:expression><cc:expression>props['p.worksheet.position'] = props['Sheet Position']</cc:expression></cc:eval>
+                <cc:custom id="WriteToDARTWorkbook" output="variable" output-variable="v.dart.workbook" method-name="process" ref="excelBean"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LogWorkbookErrors"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutWorkbookError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred while adding the spreadsheet to workbook: ' + props['p.worksheet.to.be.added']"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="WriteGetReportBaseRequest" routes-to="GetReportBase0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="SetReportDef"><cc:expression>vars['v.report.definition'] = parts[0]</cc:expression><cc:expression>props['p.report.name'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Put_Tenanted_Report_Definition_Base_Request/wd:Tenanted_Report_Definition_Base_Data/wd:Name&quot;)</cc:expression><cc:expression>props['p.report.exist'] = false</cc:expression></cc:eval>
+                <cc:write id="WriteGetReportReq">
+                    <cc:message>
+                        <cc:text>&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:bsvc=&quot;urn:com.workday/bsvc&quot;>&#xD;
+   &lt;env:Header/>&#xD;
+   &lt;env:Body>&#xD;
+      &lt;bsvc:Get_Tenanted_Report_Definitions_Request>         &#xD;
+         &lt;bsvc:Request_Criteria>&#xD;
+            &lt;bsvc:Report_Name>@{props['p.report.name']}&lt;/bsvc:Report_Name>&#xD;
+         &lt;/bsvc:Request_Criteria>       &#xD;
+      &lt;/bsvc:Get_Tenanted_Report_Definitions_Request>&#xD;
+   &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" rethrow-error="false" routes-to="PutReportBaseError"/>
+        </cc:async-mediation>
+        <cc:local-in id="MergeAdditionalResponse" routes-to="MergeXMLs">
+            <cc:parameter name="p.additional.response.to.add"/>
+        </cc:local-in>
+        <cc:async-mediation id="CheckReportBaseExistence" routes-to="SetReportBase" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="CheckReport"><cc:expression>props['p.report.exist'] = parts[0].xpathB(&quot;env:Envelope/env:Body/wd:Get_Tenanted_Report_Definitions_Response/wd:Response_Data/wd:Tenanted_Report_Definition/wd:Tenanted_Report_Definition_Data[wd:Tenanted_Report_Definition_System_User_Reference/wd:ID [@wd:type='System_User_ID'] = &quot; + props['p.user.account.id'] + &quot;]/wd:Tenanted_Report_Column_Data&quot;)</cc:expression><cc:expression>parts[0] = vars['v.report.definition']</cc:expression></cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="MergeXMLs" execute-steps-when="props['p.additional.response.to.add'] != empty">
+            <cc:steps>
+                <cc:eval id="Merge"><cc:expression>parts[0] = &quot;&lt;root>&quot; + parts[0].text.replaceAll(&quot;&lt;\\?xml(.+?)\\?>&quot;, &quot;&quot;).replaceAll(&quot;&lt;(.?)root>&quot;, &quot;&quot;) + props['p.additional.response.to.add'].replaceAll(&quot;&lt;\\?xml(.+?)\\?>&quot;, &quot;&quot;).replaceAll(&quot;&lt;(.?)root>&quot;, &quot;&quot;) + &quot;&lt;/root>&quot;</cc:expression></cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="SetReportBase" execute-when="!props['p.report.exist']" application="Core_Implementation_Service" version="@{props['p.wws.version']}"/>
+        <cc:async-mediation id="LogWorkbookErrors" routes-to="PutWorkbookError">
+            <cc:steps>
+                <cc:log id="LogErr">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="AddCSVToDARTWorkbook" routes-to="WriteCSVToExcelWorkbook">
+            <cc:parameter name="Sheet Name" required="true" type="string"/>
+            <cc:parameter default="0" documentation="if the default value is choosen, the sheet will be put at the last position on the workbook." name="Sheet Position" required="true" type="integer"/>
+        </cc:local-in>
+        <cc:workday-out-soap id="GetReportBase0" routes-response-to="CheckReportBaseExistence" application="Core_Implementation_Service" version="@{props['p.wws.version']}"/>
+        <cc:local-out id="PutReportBaseError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred on setting the report ' + props['p.report.name'] + ' on the tenant!'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:route id="ReportRouter">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['p.is.standard.report']" route="CallStandardReport"/>
+                <cc:choose-route expression="props['p.call.custom.report.staight']" route="StraightCallCustomReport"/>
+                <cc:choose-route expression="props['p.force.update.report'] &amp;&amp; parts[0].xpathB(&quot;env:Envelope/env:Body/wd:Put_Tenanted_Report_Definition_Request&quot;)" route="UpdateReport"/>
+                <cc:choose-route expression="!props['p.force.update.report'] &amp;&amp; !props['p.call.custom.report.staight'] &amp;&amp; parts[0].xpathB(&quot;env:Envelope/env:Body/wd:Put_Tenanted_Report_Definition_Base_Request&quot;)" route="FullReportBase"/>
+                <cc:choose-route expression="!props['p.force.update.report'] &amp;&amp; !props['p.call.custom.report.staight'] &amp;&amp; parts[0].xpathB(&quot;env:Envelope/env:Body/wd:Put_Tenanted_Report_Definition_Request&quot;)" route="FullReport"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="FullReportBase" routes-to="WriteGetReportBaseRequest"/>
+            <cc:sub-route name="FullReport" routes-to="WriteGetReportRequest"/>
+            <cc:sub-route name="UpdateReport" routes-to="CatchUpdateReportErr"/>
+            <cc:sub-route name="StraightCallCustomReport" routes-to="CatchCallCustomReportErr"/>
+            <cc:sub-route name="CallStandardReport" routes-to="CatchCallStandardReportErr"/>
+        </cc:route>
+        <cc:local-out id="PutCallCustomReportErr" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred on calling the report ' + props['p.report.name'] + ' on the tenant!'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="CatchCallStandardReportErr" routes-to="RunStandardReport" handle-downstream-errors="true">
+            <cc:steps>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutCallStandardReportErr"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutReportErr" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred on setting the report ' + props['p.report.name'] + ' on the tenant!'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="CatchCallCustomReportErr" routes-to="RunReport" handle-downstream-errors="true">
+            <cc:steps>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutCallCustomReportErr"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="CheckReportExistence" routes-to="SetReport" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="CheckReport"><cc:expression>props['p.report.exist'] = parts[0].xpathB(&quot;env:Envelope/env:Body/wd:Get_Tenanted_Report_Definitions_Response/wd:Response_Data/wd:Tenanted_Report_Definition/wd:Tenanted_Report_Definition_Data[wd:Tenanted_Report_Definition_System_User_Reference/wd:ID [@wd:type='System_User_ID'] = &quot; + props['p.user.account.id'] + &quot;]/wd:Tenanted_Report_Column_Data&quot;)</cc:expression><cc:expression>parts[0] = vars['v.report.definition']</cc:expression></cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="WriteGetReportRequest" routes-to="GetReport" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="SetReportDef"><cc:expression>vars['v.report.definition'] = parts[0]</cc:expression><cc:expression>props['p.report.name'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Put_Tenanted_Report_Definition_Request/wd:Tenanted_Report_Definition_Data/wd:Name&quot;)</cc:expression><cc:expression>props['p.report.exist'] = false</cc:expression></cc:eval>
+                <cc:write id="WriteGetReportReq">
+                    <cc:message>
+                        <cc:text>&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:bsvc=&quot;urn:com.workday/bsvc&quot;>&#xD;
+   &lt;env:Header/>&#xD;
+   &lt;env:Body>&#xD;
+      &lt;bsvc:Get_Tenanted_Report_Definitions_Request>         &#xD;
+         &lt;bsvc:Request_Criteria>&#xD;
+            &lt;bsvc:Report_Name>@{props['p.report.name']}&lt;/bsvc:Report_Name>&#xD;
+         &lt;/bsvc:Request_Criteria>       &#xD;
+      &lt;/bsvc:Get_Tenanted_Report_Definitions_Request>&#xD;
+   &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" rethrow-error="false" routes-to="PutReportErr"/>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="RunReport" execute-when="!props['p.create.custom.report.only']" extra-path="/customreport2/@{props['cc.customer.id']}/@{props['p.call.custom.report.owner']}/@{props['p.report.name'].replace(' ', '_')}@{props['p.report.parameters.str']}"/>
+        <cc:local-out id="PutCallStandardReportErr" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred on calling the report ' + props['p.report.name'] + ' on the tenant!'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="PutUpdateReportErr" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred on updating the report ' + props['p.report.name'] + ' on the tenant!'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="CatchUpdateReportErr" routes-to="SetReport" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="SetReportRef"><cc:expression>props['p.report.name'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Put_Tenanted_Report_Definition_Request/wd:Tenanted_Report_Definition_Data/wd:Name&quot;)</cc:expression></cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutUpdateReportErr"/>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="GetReport" routes-response-to="CheckReportExistence" application="Core_Implementation_Service" version="@{props['p.wws.version']}"/>
+        <cc:workday-out-soap id="SetReport" execute-when="!props['p.report.exist'] || props['p.force.update.report']" routes-response-to="RunReport" application="Core_Implementation_Service" version="@{props['p.wws.version']}"/>
+        <cc:workday-out-rest id="RunStandardReport" routes-response-to="CallRenameNameSpace" extra-path="/systemreport2/@{props['cc.customer.id']}/@{props['p.report.name'].replace(' ', '_')}@{props['p.report.parameters.str']}"/>
+        <cc:local-in id="SetUserInfo" routes-to="WriteFindSystemUserReportDefinition"/>
+        <cc:async-mediation id="WriteFindSystemUserReportDefinition" routes-to="GetSystemUserInfo">
+            <cc:steps>
+                <cc:write id="WriteReportDefinition">
+                    <cc:message>
+                        <cc:text>&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:wd=&quot;urn:com.workday/bsvc&quot;>&#xD;
+    &lt;env:Header/>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Put_Tenanted_Report_Definition_Request>&#xD;
+            &lt;wd:Tenanted_Report_Definition_Data>&#xD;
+                &lt;wd:Name>DART - Find System User&lt;/wd:Name>&#xD;
+                &lt;wd:Tenanted_Report_Definition_System_User_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;System_User_ID&quot;>@{props['p.user.account.id']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Tenanted_Report_Definition_System_User_Reference>&#xD;
+                &lt;wd:Tenanted_Report_Definition_Type_Reference wd:Descriptor=&quot;Advanced&quot;>&#xD;
+                    &lt;wd:ID wd:type=&quot;Report_Type_ID&quot;>Advanced&lt;/wd:ID>&#xD;
+                &lt;/wd:Tenanted_Report_Definition_Type_Reference>&#xD;
+                &lt;wd:Enable_As_Worklet>0&lt;/wd:Enable_As_Worklet>&#xD;
+                &lt;wd:Web_Service_API_Version_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;Version&quot;>@{props['p.wws.version']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Web_Service_API_Version_Reference>&#xD;
+                &lt;wd:Data_Source_Reference wd:Descriptor=&quot;All Workday Accounts&quot;>&#xD;
+                    &lt;wd:ID wd:type=&quot;WID&quot;>d846e5df57824d33a3c642d635cc6662&lt;/wd:ID>&#xD;
+                &lt;/wd:Data_Source_Reference>&#xD;
+                &lt;wd:Enable_Compare>0&lt;/wd:Enable_Compare>&#xD;
+                &lt;wd:Enable_Save_Parameters>0&lt;/wd:Enable_Save_Parameters>&#xD;
+                &lt;wd:Enforce_Web_Service_Validations>1&lt;/wd:Enforce_Web_Service_Validations>&#xD;
+                &lt;wd:Web_Service_Namespace_Suffix>urn:com.workday/bsvc&lt;/wd:Web_Service_Namespace_Suffix>&#xD;
+                &lt;wd:Tenanted_Report_Column_Data>&#xD;
+                    &lt;wd:Wide_Order>b&lt;/wd:Wide_Order>&#xD;
+                    &lt;wd:Label_Override_XML_Alias>userName&lt;/wd:Label_Override_XML_Alias>&#xD;
+                    &lt;wd:Business_Object_Reference wd:Descriptor=&quot;Workday Account&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>1cf06f1ca6174eafa347ea47fbfcb94d&lt;/wd:ID>&#xD;
+                    &lt;/wd:Business_Object_Reference>&#xD;
+                    &lt;wd:External_Field_Reference wd:Descriptor=&quot;User Name&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>49229e819db2412498cea5baa551c2ca&lt;/wd:ID>&#xD;
+                    &lt;/wd:External_Field_Reference>&#xD;
+                    &lt;wd:Report_Column_Type_Reference wd:Descriptor=&quot;Field&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>27d374ad81e04b4e9405ed3bd6579286&lt;/wd:ID>&#xD;
+                    &lt;/wd:Report_Column_Type_Reference>&#xD;
+                &lt;/wd:Tenanted_Report_Column_Data>&#xD;
+                &lt;wd:Tenanted_Report_Column_Data>&#xD;
+                    &lt;wd:Wide_Order>a&lt;/wd:Wide_Order>&#xD;
+                    &lt;wd:Label_Override_XML_Alias>referenceID&lt;/wd:Label_Override_XML_Alias>&#xD;
+                    &lt;wd:Business_Object_Reference wd:Descriptor=&quot;Workday Account&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>1cf06f1ca6174eafa347ea47fbfcb94d&lt;/wd:ID>&#xD;
+                    &lt;/wd:Business_Object_Reference>&#xD;
+                    &lt;wd:External_Field_Reference wd:Descriptor=&quot;Reference ID&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>a1c29b3f6fa84d54a00d66c6521cf4eb&lt;/wd:ID>&#xD;
+                    &lt;/wd:External_Field_Reference>&#xD;
+                    &lt;wd:Report_Column_Type_Reference wd:Descriptor=&quot;Field&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>27d374ad81e04b4e9405ed3bd6579286&lt;/wd:ID>&#xD;
+                    &lt;/wd:Report_Column_Type_Reference>&#xD;
+                &lt;/wd:Tenanted_Report_Column_Data>&#xD;
+                &lt;wd:Tenanted_Report_Column_Data>&#xD;
+                    &lt;wd:Wide_Order>c&lt;/wd:Wide_Order>&#xD;
+                    &lt;wd:Label_Override_XML_Alias>Workday_Account&lt;/wd:Label_Override_XML_Alias>&#xD;
+                    &lt;wd:Business_Object_Reference wd:Descriptor=&quot;Workday Account&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>1cf06f1ca6174eafa347ea47fbfcb94d&lt;/wd:ID>&#xD;
+                    &lt;/wd:Business_Object_Reference>&#xD;
+                    &lt;wd:External_Field_Reference wd:Descriptor=&quot;Workday Account&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>6665dfdb08ed4dd2b6b164615de59df7&lt;/wd:ID>&#xD;
+                    &lt;/wd:External_Field_Reference>&#xD;
+                    &lt;wd:Report_Column_Type_Reference wd:Descriptor=&quot;Field&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>27d374ad81e04b4e9405ed3bd6579286&lt;/wd:ID>&#xD;
+                    &lt;/wd:Report_Column_Type_Reference>&#xD;
+                &lt;/wd:Tenanted_Report_Column_Data>&#xD;
+                &lt;wd:Tenanted_Report_Column_Data>&#xD;
+                    &lt;wd:Wide_Order>d&lt;/wd:Wide_Order>&#xD;
+                    &lt;wd:Label_Override_XML_Alias>Global_Person_Names&lt;/wd:Label_Override_XML_Alias>&#xD;
+                    &lt;wd:Business_Object_Reference wd:Descriptor=&quot;Workday Account&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>1cf06f1ca6174eafa347ea47fbfcb94d&lt;/wd:ID>&#xD;
+                    &lt;/wd:Business_Object_Reference>&#xD;
+                    &lt;wd:External_Field_Reference wd:Descriptor=&quot;Global Person Names&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>577c754f18c14077a1c7328a0cf779bb&lt;/wd:ID>&#xD;
+                    &lt;/wd:External_Field_Reference>&#xD;
+                    &lt;wd:Report_Column_Type_Reference wd:Descriptor=&quot;Field&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>27d374ad81e04b4e9405ed3bd6579286&lt;/wd:ID>&#xD;
+                    &lt;/wd:Report_Column_Type_Reference>&#xD;
+                &lt;/wd:Tenanted_Report_Column_Data>&#xD;
+                &lt;wd:Freeze_Column_Count>0&lt;/wd:Freeze_Column_Count>&#xD;
+                &lt;wd:Tenanted_Report_Sort_Descriptor_Data>&#xD;
+                    &lt;wd:Display_Grand_Totals>0&lt;/wd:Display_Grand_Totals>&#xD;
+                    &lt;wd:Detail-Summary_Reporting_Reference>&#xD;
+                        &lt;wd:Sort_Group_Summary_Option_Name>Display detail lines&lt;/wd:Sort_Group_Summary_Option_Name>&#xD;
+                    &lt;/wd:Detail-Summary_Reporting_Reference>&#xD;
+                    &lt;wd:Enable_Outlining>0&lt;/wd:Enable_Outlining>&#xD;
+                    &lt;wd:Suppress_Group_Name_in_Sort_Breaks>1&lt;/wd:Suppress_Group_Name_in_Sort_Breaks>&#xD;
+                    &lt;wd:Suppress_Total_in_Subtotal_Breaks>1&lt;/wd:Suppress_Total_in_Subtotal_Breaks>&#xD;
+                &lt;/wd:Tenanted_Report_Sort_Descriptor_Data>&#xD;
+                &lt;wd:Tenanted_Report_Parameter_Options_Data>&#xD;
+                    &lt;wd:Parameter_Order>a&lt;/wd:Parameter_Order>&#xD;
+                    &lt;wd:Label_for_Prompt_XML_Alias>User_Name&lt;/wd:Label_for_Prompt_XML_Alias>&#xD;
+                    &lt;wd:Condition_Prompt_Qualifier_Reference wd:Descriptor=&quot;Default Prompt&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>db4bdbbc446c11de98360015c5e6daf6&lt;/wd:ID>&#xD;
+                        &lt;wd:ID wd:type=&quot;Condition_Prompt_Qualifier_ID&quot;>Default&lt;/wd:ID>&#xD;
+                    &lt;/wd:Condition_Prompt_Qualifier_Reference>&#xD;
+                    &lt;wd:Prompt_External_Field>&#xD;
+                        &lt;wd:External_Field>&#xD;
+                            &lt;wd:Class_Report_Field_Reference wd:Descriptor=&quot;User Name&quot;>&#xD;
+                                &lt;wd:ID wd:type=&quot;WID&quot;>49229e819db2412498cea5baa551c2ca&lt;/wd:ID>&#xD;
+                            &lt;/wd:Class_Report_Field_Reference>&#xD;
+                        &lt;/wd:External_Field>&#xD;
+                    &lt;/wd:Prompt_External_Field>&#xD;
+                    &lt;wd:Do_Not_Include_in_Subtitle>0&lt;/wd:Do_Not_Include_in_Subtitle>&#xD;
+                    &lt;wd:Do_Not_Prompt_at_Runtime>0&lt;/wd:Do_Not_Prompt_at_Runtime>&#xD;
+                    &lt;wd:Parameter_Initialization_Operator_Reference wd:Descriptor=&quot;Use System Default&quot;>&#xD;
+                        &lt;wd:ID wd:type=&quot;WID&quot;>dc0df3a0446c11de98360015c5e6daf6&lt;/wd:ID>&#xD;
+                        &lt;wd:ID wd:type=&quot;Parameter_Initialization_Operator_ID&quot;>DEFAULT&lt;/wd:ID>&#xD;
+                    &lt;/wd:Parameter_Initialization_Operator_Reference>&#xD;
+                &lt;/wd:Tenanted_Report_Parameter_Options_Data>&#xD;
+                &lt;wd:Tenanted_Report_Definition_Top_Level_Filter_Data>&#xD;
+                    &lt;wd:Tenanted_Report_Filter_Data>&#xD;
+                        &lt;wd:Condition_Item_Data>&#xD;
+                            &lt;wd:Order>a&lt;/wd:Order>&#xD;
+                            &lt;wd:And_Or_Reference wd:Descriptor=&quot;And&quot;>&#xD;
+                                &lt;wd:ID wd:type=&quot;WID&quot;>da4e1c34446c11de98360015c5e6daf6&lt;/wd:ID>&#xD;
+                                &lt;wd:ID wd:type=&quot;And_Or_Operator_Name&quot;>And&lt;/wd:ID>&#xD;
+                            &lt;/wd:And_Or_Reference>&#xD;
+                            &lt;wd:Filter_Boolean>0&lt;/wd:Filter_Boolean>&#xD;
+                            &lt;wd:Filter_Number>0&lt;/wd:Filter_Number>&#xD;
+                            &lt;wd:Condition_Item_Source_External_Field>&#xD;
+                                &lt;wd:External_Field>&#xD;
+                                    &lt;wd:Class_Report_Field_Reference wd:Descriptor=&quot;User Name&quot;>&#xD;
+                                        &lt;wd:ID wd:type=&quot;WID&quot;>49229e819db2412498cea5baa551c2ca&lt;/wd:ID>&#xD;
+                                    &lt;/wd:Class_Report_Field_Reference>&#xD;
+                                &lt;/wd:External_Field>&#xD;
+                            &lt;/wd:Condition_Item_Source_External_Field>&#xD;
+                            &lt;wd:Condition_Prompt_Qualifier_Reference wd:Descriptor=&quot;Default Prompt&quot;>&#xD;
+                                &lt;wd:ID wd:type=&quot;WID&quot;>db4bdbbc446c11de98360015c5e6daf6&lt;/wd:ID>&#xD;
+                                &lt;wd:ID wd:type=&quot;Condition_Prompt_Qualifier_ID&quot;>Default&lt;/wd:ID>&#xD;
+                            &lt;/wd:Condition_Prompt_Qualifier_Reference>&#xD;
+                            &lt;wd:Relational_Operator_Reference_Data>&#xD;
+                                &lt;wd:Operator_Name>equal to&lt;/wd:Operator_Name>&#xD;
+                            &lt;/wd:Relational_Operator_Reference_Data>&#xD;
+                            &lt;wd:Condition_Entry_Option_Reference_Data>&#xD;
+                                &lt;wd:Name>Prompt the user for the value&lt;/wd:Name>&#xD;
+                            &lt;/wd:Condition_Entry_Option_Reference_Data>&#xD;
+                            &lt;wd:Ignore_When_No_Target_Value>0&lt;/wd:Ignore_When_No_Target_Value>&#xD;
+                        &lt;/wd:Condition_Item_Data>&#xD;
+                    &lt;/wd:Tenanted_Report_Filter_Data>&#xD;
+                &lt;/wd:Tenanted_Report_Definition_Top_Level_Filter_Data>&#xD;
+                &lt;wd:Worklet_Max_Rows>0&lt;/wd:Worklet_Max_Rows>&#xD;
+                &lt;wd:Disable_All_Drilling>0&lt;/wd:Disable_All_Drilling>&#xD;
+                &lt;wd:Matrix_Enable_Drilling_to_Detail_Data>0&lt;/wd:Matrix_Enable_Drilling_to_Detail_Data>&#xD;
+                &lt;wd:Tenanted_Report_Worklet_Layout_Data>&#xD;
+                    &lt;wd:Enable_as_Worklet>1&lt;/wd:Enable_as_Worklet>&#xD;
+                &lt;/wd:Tenanted_Report_Worklet_Layout_Data>&#xD;
+                &lt;wd:Date_Report_Definition_will_be_Deleted>@{util.currentDateAsString()}&lt;/wd:Date_Report_Definition_will_be_Deleted>&#xD;
+                &lt;wd:Use_Specified_Facet_Sort>1&lt;/wd:Use_Specified_Facet_Sort>&#xD;
+                &lt;wd:Use_Specified_Dimension_Sort>0&lt;/wd:Use_Specified_Dimension_Sort>&#xD;
+                &lt;wd:Transpose_Left_Justify_Numerics>0&lt;/wd:Transpose_Left_Justify_Numerics>&#xD;
+                &lt;wd:Uses_Optional_Row_Effective_Date>0&lt;/wd:Uses_Optional_Row_Effective_Date>&#xD;
+                &lt;wd:Shared>0&lt;/wd:Shared>&#xD;
+                &lt;wd:Include_All_Time_Periods>0&lt;/wd:Include_All_Time_Periods>&#xD;
+                &lt;wd:Counter_for_Reference_ID>0&lt;/wd:Counter_for_Reference_ID>&#xD;
+            &lt;/wd:Tenanted_Report_Definition_Data>            &#xD;
+        &lt;/wd:Put_Tenanted_Report_Definition_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="GetSystemUserInfo" store-message="none" routes-response-to="SetUserInformation" endpoint="vm://DART_-_Expenses/GetReportData">
+            <cc:set name="p.report.parameters.str" value="&quot;?User_Name=&quot; +  props['p.user.account.id']"/>
+        </cc:local-out>
+        <cc:async-mediation id="SetUserInformation">
+            <cc:steps>
+                <cc:eval id="SetInfo"><cc:expression>props['p.user.name'] = parts[0].xpath(&quot;wd:Report_Data/wd:Report_Entry/wd:Global_Person_Names/@wd:Descriptor&quot;)</cc:expression></cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="StoreDAExcel">
+            <cc:steps>
+                <cc:store id="Store" output-mimetype="text/xml" input="variable" input-variable="v.dart.workbook" expiresIn="P5D" title="expenses_review_@{props['cc.customer.id']}_@{new java.util.Date()}.xlsx"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="AddValidationMsgToDARTWorkBook" store-message="none" routes-response-to="StoreDAExcel" endpoint="vm://DART_-_Expenses/AddCSVToDARTWorkbook">
+            <cc:set name="Sheet Name" value="&quot;DA Validated&quot;"/>
+            <cc:set name="Sheet Position" value="1"/>
+        </cc:local-out>
+        <cc:async-mediation id="InjectValidationMsgToMain" routes-to="AddValidationMsgToDARTWorkBook">
+            <cc:steps>
+                <cc:eval id="Inject"><cc:expression>parts[0] = vars['v.validate.messages']</cc:expression></cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="LogXMLCSVConvertErrors" routes-to="PutCoversionError">
+            <cc:steps>
+                <cc:log id="LogErr">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator" routes-to="ConvertDARTXMLToCSV" collate-when="!props['p.batch']" force-batch-on-last-message="false" force-batch-when="props['p.batch']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="AggregateDataLines" routes-to="Aggregator"/>
+        <cc:local-out id="PutCoversionError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="&quot;An error occurred while convert DART review results from XML to CSV!&quot;"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="CallAddCSVToDARTWorkbook" store-message="none" routes-response-to="InjectValidationMsgToMain" endpoint="vm://DART_-_Expenses/AddCSVToDARTWorkbook">
+            <cc:set name="Sheet Name" value="&quot;DA Review&quot;"/>
+            <cc:set name="Sheet Position" value="0"/>
+        </cc:local-out>
+        <cc:async-mediation id="ConvertDARTXMLToCSV" routes-to="CallAddCSVToDARTWorkbook">
+            <cc:steps>
+                <cc:xslt id="ValidateMsgToCSV" output="variable" output-variable="v.validate.messages" url="XSLT_CSVTransformers/ValidateMsgXMLtoCSV.xsl"/>
+                <cc:xslt id="SortNotes" url="XSLT_General/DARTXML_Sort.xsl"/>
+                
+                <cc:xslt id="NotesToCSV" url="XSLT_CSVTransformers/DARTXMLtoCSV.xsl"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LogXMLCSVConvertErrors"/>
+        </cc:async-mediation>
+        <cc:send-error id="Global-Error-Handler" rethrow-error="false" routes-to="Log-Error"/>
+        <cc:local-out id="Log-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="&quot;Unexpected Error!&quot;"/>
+        <cc:set name="is.message.detail" value="context.errorMessage"/></cc:local-out>
+        <cc:local-out id="LogDARTBenefitAttributeErrors" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="&quot;An error occurred when getting DART Benefit attributes' data&quot;"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-in id="CreateSheetOnDARTWorkbook" routes-to="WriteCSVSet"><cc:parameter name="p.csv.transformer.xslt"/><cc:parameter name="p.dart.sheet.name"/><cc:parameter default="0" name="p.dart.sheet.position"/></cc:local-in>
+        <cc:async-mediation id="WriteCSVSet" routes-to="PutCSVSheetToDARTWorkbook" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt id="WriteCSV" url="XSLT_CSVTransformers/@{props['p.csv.transformer.xslt']}"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LogCSVSheetCreationErrors"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutCSVSheetToDARTWorkbook" store-message="none" endpoint="vm://DART_-_Expenses/AddCSVToDARTWorkbook"><cc:set name="Sheet Name" value="props['p.dart.sheet.name']"/><cc:set name="Sheet Position" value="props['p.dart.sheet.position']"/></cc:local-out>
+        <cc:local-out id="LogCSVSheetCreationErrors" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="&quot;An error occurred when creating the spreadsheet &quot; + props['p.dart.sheet.name']"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="PutXSLTNamespaceError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'An error occurred while modify the xml namespace.'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-in id="ModifyXMLNameSpace" routes-to="SetNewNamespaceOnXML">
+            <cc:parameter name="namespace.change.target.url"/>
+            <cc:parameter name="namespace.change.prefix"/>
+        </cc:local-in>
+        <cc:async-mediation id="LogXMLNSChangeErrors" routes-to="PutXSLTNamespaceError">
+            <cc:steps>
+                <cc:log id="LogErr">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="SetNewNamespaceOnXML">
+            <cc:steps>
+                <cc:xslt id="SetNamespace" url="XSLT_General/DARTXML_Namespace_Modifier.xsl"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LogXMLNSChangeErrors"/>
+        </cc:async-mediation>
+        <cc:local-in id="GetReportData" routes-to="ReportRouter">
+            <cc:parameter default="''" name="p.report.parameters.str" required="false"/>
+            <cc:parameter default="false" name="p.force.update.report" required="false"/>
+            <cc:parameter default="false" name="p.call.custom.report.staight" required="false"/>
+            <cc:parameter default="&quot;&quot;" name="p.report.name" required="false"/>
+            <cc:parameter default="false" name="p.is.standard.report"/>
+            <cc:parameter default="false" name="p.create.custom.report.only"/>
+            <cc:parameter default="props['p.user.account.id']" name="p.call.custom.report.owner" required="false"/>
+        </cc:local-in>
+        <cc:local-in id="ReviewViaRaaS" routes-to="CallGetReportDataOnly">
+            <cc:parameter name="ReportName" type="string"/>
+            <cc:parameter name="ReportOwner" type="string"/>
+            <cc:parameter name="XSLReviewFilename" type="string"/>
+        </cc:local-in>
+        <cc:local-out id="CallGetReportDataOnly" store-message="none" routes-response-to="CallReviewRaaSData" endpoint="vm://DART_-_Expenses/GetReportData">
+            <cc:set name="p.call.custom.report.staight" value="true"/>
+            <cc:set name="p.report.name" value="props['ReportName']"/>
+            <cc:set name="p.call.custom.report.owner" value="props['ReportOwner']"/>
+        </cc:local-out>
+        <cc:async-mediation id="SetDataSources" routes-to="CallGetDataSources">
+            <cc:steps>
+                <cc:write id="Write" output="message">
+                    <cc:message>
+                        <cc:static-file input-file="XML_Configs/@{props['DataSourcesFilename']}"/>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallReviewData" store-message="none" endpoint="vm://DART_-_Expenses/ReviewData">
+            <cc:set name="p.review.xslt" value="props['XSLReviewFilename']"/>
+        </cc:local-out>
+        <cc:local-out id="CallGetDataSources" store-message="none" routes-response-to="AsyncMediation1" endpoint="vm://DART_-_Expenses/GetDataSources">
+            
+        </cc:local-out>
+        <cc:local-in id="ReviewViaWWS" routes-to="SetDataSources">
+            <cc:parameter name="DataSourcesFilename" type="string"/>
+            <cc:parameter name="XSLReviewFilename" type="string"/>
+        </cc:local-in>
+        <cc:local-out id="CallReviewRaaSData" store-message="none" endpoint="vm://DART_-_Expenses/ReviewData">
+            <cc:set name="p.review.xslt" value="props['XSLReviewFilename']"/>
+        </cc:local-out>
+        <cc:aggregator id="DataSourceAggregator">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater xpath="//wd:Response_Data">
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation" routes-to="DataSourceAggregator" execute-steps-when="props['WSType'] != 'WWS'">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>parts[0] = parts[0].text.replaceAll(props['AggregationXPath'], &quot;wd:Response_Data&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallParallelPagedGet" store-message="none" execute-when="props['WSType'] == 'WWS'" routes-response-to="CallGetReportData" endpoint="vm://DART_-_Expenses/CentralizedParallelPagedGet">
+            <cc:set name="p.wws.pagedget.application" value="props['WebService']"/>
+        </cc:local-out>
+        <cc:local-out id="CallGetReportData" store-message="none" execute-when="props['WSType'] == 'RAAS'" routes-response-to="CallWDSOAPGet" endpoint="vm://DART_-_Expenses/GetReportData">
+            <cc:set name="p.call.custom.report.staight" value="true"/>
+            <cc:set name="p.report.name" value="props['DataSourceID']"/>
+            <cc:set name="p.call.custom.report.owner" value="props['ReportOwner']"/>
+        <cc:set name="p.is.standard.report" value="props['IsStandardReport']"/></cc:local-out>
+        <cc:local-in id="GetDataSources" routes-to="LoadDataSourceConfig">
+            <cc:parameter default="''" name="DataSourcesXML" type="string"/>
+            <cc:parameter default="''" name="DataSourceID" type="string"/>
+            <cc:parameter default="''" name="DataSourceType" type="string"/>
+            <cc:parameter default="''" name="WebService" type="string"/>
+            <cc:parameter default="''" name="WebServiceRequest" type="string"/>
+            <cc:parameter default="''" name="WSType" type="string"/>
+            <cc:parameter default="''" name="ReportOwner" type="string"/>
+            <cc:parameter default="''" name="AggregationXPath" type="string"/>
+        </cc:local-in>
+        <cc:splitter id="Splitter">
+            <cc:sub-route name="SubRoute" routes-to="DataSourceProps"/>
+            <cc:xml-stream-splitter xpath="/DataSources/Source"/>
+        </cc:splitter>
+        <cc:local-out id="CallWDSOAPGet" store-message="none" execute-when="props['WSType'] == 'GetAllWS'" routes-response-to="AsyncMediation" endpoint="vm://DART_-_Expenses/CentralizedSOAPGet">
+            <cc:set name="p.wws.soap.application" value="props['WebService']"/>
+        </cc:local-out>
+        <cc:async-mediation id="LoadDataSourceConfig" routes-to="Splitter" execute-steps-when="props['DataSourcesXML'] != ''">
+            <cc:steps>
+                <cc:write id="Write" input="message">
+                    <cc:message>
+                        <cc:text>@{props['DataSourcesXML']}</cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="DataSourceProps" routes-to="WriteWSRequest">
+            <cc:steps>
+                <cc:eval id="Eval"><cc:expression>props['DataSourceID'] = parts[0].xpath('Source/ID')</cc:expression><cc:expression>props['WebService'] = parts[0].xpath('Source/Service')</cc:expression><cc:expression>props['WebServiceRequest'] = parts[0].xpath('Source/Request')</cc:expression>
+                    <cc:expression>props['WSType'] = parts[0].xpath('Source/Type')</cc:expression>
+                    <cc:expression>props['ReportOwner'] = parts[0].xpath('Source/Owner')</cc:expression>
+                    <cc:expression>props['AggregationXPath'] = props['WSType'] == 'WWS' ? 'wd:Response_Data' : (props['WSType'] == 'GetAllWS' ? 'wd:' + props['DataSourceID'] : 'wd:Report_Data')</cc:expression>
+                    <cc:expression>props['Payload'] = parts[0].xpathF('Source/Payload/child::*')</cc:expression>
+                    <cc:expression>props['IncludeRef'] = parts[0].xpathB('Source/IncludeRef')</cc:expression>
+                    <cc:expression>props['IsStandardReport'] = parts[0].xpath('Source/StandardReport') == 1 ? true : false</cc:expression></cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>props['Payload']  @{props['Payload'] }</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="WriteWSRequest" routes-to="CallParallelPagedGet" execute-steps-when="props['WSType'] == 'WWS' || props['WSType'] == 'GetAllWS'">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;soapenv:Envelope xmlns:soapenv=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:bsvc=&quot;urn:com.workday/bsvc&quot;>&#xD;
+   &lt;soapenv:Header>&#xD;
+            @if{props['IncludeRef'] = true}&#xD;
+        &lt;bsvc:Workday_Common_Header>&#xD;
+&#xD;
+            &lt;bsvc:Include_Reference_Descriptors_In_Response>1&lt;/bsvc:Include_Reference_Descriptors_In_Response>&#xD;
+        &lt;/bsvc:Workday_Common_Header>&#xD;
+         @end{}&#xD;
+   &lt;/soapenv:Header>&#xD;
+   &lt;soapenv:Body>&#xD;
+      &lt;bsvc:@{props['WebServiceRequest']}>&#xD;
+            @{props['Payload']}&#xD;
+         @if{props['WSType'] != 'GetAllWS'}&#xD;
+         &lt;bsvc:Response_Filter>&#xD;
+            &lt;bsvc:Page>1&lt;/bsvc:Page>&#xD;
+            &lt;bsvc:Count>100&lt;/bsvc:Count>&#xD;
+         &lt;/bsvc:Response_Filter>&#xD;
+         @end{}&#xD;
+      &lt;/bsvc:@{props['WebServiceRequest']}>&#xD;
+   &lt;/soapenv:Body>&#xD;
+&lt;/soapenv:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallReviewCreditCard" store-message="none" routes-response-to="CallReviewExpenseReport" endpoint="vm://DART_-_Expenses/ReviewViaWWS"><cc:set name="DataSourcesFilename" value="'ExpenseReportDataSource.xml'"/><cc:set name="XSLReviewFilename" value="'ReviewExpenseReportEventBPandPolicy.xsl'"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation1" routes-to="CallReviewData" execute-steps-when="props['p.create.payload.files'] == true">
+            <cc:steps>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.counter'] = props['p.counter']+1</cc:expression>
+                </cc:eval>
+                <cc:copy id="Copy" output="variable" output-variable="vResponseData"/>
+                <cc:store id="StoreFile" output="message" input="variable" input-variable="vResponseData" createDocumentReference="true" expiresIn="P1M" summary="Payload_@{props['p.counter']}.xml" title="Payload_@{props['p.counter']}.xml"/>
+                <cc:copy id="Copy0" output="message" input="variable" input-variable="vResponseData"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>props['XSLReviewFilename'] @{props['XSLReviewFilename']}</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallReviewExpenseReport" store-message="none" routes-response-to="CallReviewExpenseItems" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'CreditCardDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewCorporateCardAccounts.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewExpenseItems" store-message="none" routes-response-to="CallReviewSpendAuth" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'ExpenseItemsDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewExpenseItems.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallRenameNameSpace" store-message="none" endpoint="vm://DART_-_Expenses/ModifyXMLNameSpace">
+            <cc:set name="p.wws.soap.application" value="props['WebService']"/>
+            <cc:set name="namespace.change.target.url" value="'urn:com.workday/bsvc'"/>
+            <cc:set name="namespace.change.prefix" value="'wd'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewSpendAuth" store-message="none" routes-response-to="CallReviewBankAccounts" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'SpendAuthDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewSpendAuth.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewBankAccounts" store-message="none" routes-response-to="CallReviewAccountPostingAndSequenceGenerators" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'BankAccountsDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewBankAccounts.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewAccountPostingAndSequenceGenerators" store-message="none" routes-response-to="CallReviewSecurity" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'SeqGenAccountPostingDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewAccountPostingSeqGen.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewSecurity" store-message="none" routes-response-to="CallReviewSpendCategories" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'SecurityDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewSecurity.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewSpendCategories" store-message="none" routes-response-to="CallReviewSpendTransactions" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'SpendCategoriesDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewSpendCategories.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewSpendTransactions" store-message="none" routes-response-to="CallReviewPaymentElections" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'SpendTransactionsDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewSpendTransactions.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewPaymentElections" store-message="none" routes-response-to="CallReviewDataAuditReports" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'PaymentElectionsDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewPaymentElections.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallReviewDataAuditReports" store-message="none" endpoint="vm://DART_-_Expenses/ReviewViaWWS">
+            <cc:set name="DataSourcesFilename" value="'DataAuditDataSource.xml'"/>
+            <cc:set name="XSLReviewFilename" value="'ReviewDataAuditReports.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="PutDartVersion" routes-response-to="CallSetUserInfo" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'DART - Expenses Version: ' # props['p.dart.build.version']"/>
+        </cc:local-out>
+    </cc:assembly>
+	<bean id="utilBean" class="com.wd.dart.util.UtilBean"/>
+    <bean id="excelBean" class="com.wd.dart.excel.ExcelWriter"/>
+</beans>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+	<sub-flow name="timeoff-get" doc:id="4b544e25-ab44-4ad8-a1ff-5c64a63f1bd7" >
+		<logger level="INFO" doc:name="Start Request Leaveevents Time Off" doc:id="4a66fcae-f1da-4403-b652-7db7aeb53231" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;The URL to get the data from Workday is HTTPS://${workday.host}:${workday.port}${workday.basePath}${workday.leaveevents.timeoff.path}&quot; &#10;}]" />
+		<set-variable value='#[lower((vars.eventHeaders["original_client_id"] default ""))]' doc:name="Get client id from header" doc:id="296207a1-b451-4f4f-aeec-e1a7dda9768c" variableName="clientidvalue" />
+		<sftp:list doc:name="List dwl files from SFTP" doc:id="088257f3-b18c-494c-9a62-1dcc79136782" config-ref="Workday_LeaveEvents_SFTP_Config" directoryPath="${leaveevents.timeoff.filepath}" >
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}dwl" />
+		</sftp:list>
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(payload map $.attributes.name contains (vars.clientidvalue ++ ".dwl")) (vars.clientidvalue ++ ".dwl") else "default.dwl"]' doc:name="Set dwl filename" doc:id="f12ea049-51f6-40f1-8362-d1c264776644" variableName="fileName" />
+		<sftp:read doc:name="Read dwl file" doc:id="e7d234d9-506e-4676-9ec3-68da80df92d9" config-ref="Workday_LeaveEvents_SFTP_Config" path='#[p("leaveevents.timeoff.filepath") ++ "/" ++ vars.fileName]' target="dwlFile" />
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="ab364dcb-cc02-426f-b264-611f3049607f" variableName="calculateduration_startTime" />
+		<http:request method="GET" doc:name="Request Workday Get Time Off" doc:id="a65b61a6-a265-4249-af7a-4b286da51028" config-ref="Leave_Events_TimeOff_Workday_HTTP_Request_configuration" path="${workday.leaveevents.timeoff.path}">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{	
+	("Organizations!Organization_Reference_ID" : vars.eventQueryParams.organization) if (vars.eventQueryParams.organization != null),
+	("End_Date" : vars.eventQueryParams.endDate) if (vars.eventQueryParams.endDate != null),
+	("Start_Date" : vars.eventQueryParams.startDate) if (vars.eventQueryParams.startDate != null),
+	("Approval_Date" : vars.eventQueryParams.approvalDate) if (vars.eventQueryParams.approvalDate != null),
+	("Last_Functionally_Updated" : vars.eventQueryParams.lastUpdated) if (vars.eventQueryParams.lastUpdated != null),
+	("Region!Region_Reference_ID" : vars.eventQueryParams.majorOfficeId) if (vars.eventQueryParams.majorOfficeId != null)
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Request Leaveevents Time Off" doc:id="da75b116-e57e-4b5f-9499-0ee2b2be68a2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot; Workday returned &quot;++ (sizeOf(payload.Report_Data.Report_Entry) default 0) ++ &quot; report entries within the report data.&quot; &#10;}]" />
+		<ee:dynamic-evaluate doc:name="Mapping Time Off" doc:id="f25769ba-f7ab-4f69-9307-59a22bada39b" expression="#[vars.dwlFile]" />
+		<set-payload value="#[%dw 2.0&#10;import utilities::tenant&#10;output application/json&#10;/*&#10;* Transform the Aggregated Response&#10;* 2024-03-26 - Leonardo Fernandes - Map the payload to final TENANT output&#10;*/&#10;---&#10;utilities::tenant::tenantImpl (Mule::p('workday.leaveevents.timeoff.path'),sizeOf(payload),vars.calculateduration_startTime default now(), payload)]" doc:name="Final Payload" doc:id="d433d160-a926-4729-bc96-63d594a7a132" />
+		<logger level="INFO" doc:name="End Mapping Time Off" doc:id="1851fc3d-484b-4e4f-8dd0-545e598f27a8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Mapping Time Off&quot; &#10;}]" />
+	</sub-flow>
+</mule>

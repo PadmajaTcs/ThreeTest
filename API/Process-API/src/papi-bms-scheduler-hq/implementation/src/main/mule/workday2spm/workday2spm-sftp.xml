@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+ 
+http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<!-- [STUDIO:"workday2spm-sftpFlow"]<flow name="workday2spm-sftpFlow" doc:id="1a7856bb-d48b-4972-b368-2d7beb7eebad" >
+		<sftp:listener doc:name="On New or Updated File" doc:id="ede684b6-6642-4aca-9a73-2e6a066107a3" config-ref="Workday_SFTP_Actuals_Commitment_Obligations_Config" timeBetweenSizeCheckUnit="SECONDS" timeBetweenSizeCheck="1" watermarkEnabled="true" directory="${workday.actualsCommitmentsObligations.sftp.path}" renameTo='#[vars.savefilenameforint27error&#93;' recursive="false">
+			<scheduling-strategy >
+				<fixed-frequency startDelay="3" frequency="5" timeUnit="SECONDS"/>
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}xml" />
+		</sftp:listener>
+		<logger level="INFO" doc:name="INT27 will be replaced by GSM to SPM instead of WD to SPM. I have commented the sFTP listener" doc:id="cb9eb97e-86a1-436a-bacf-d215ea5d7286" />
+		<set-variable value='#[attributes.fileName&#93;' doc:name="Set Variable savefilenameforint27" doc:id="88d76a39-080e-4d80-a4d7-5620ca96f33a" variableName="savefilenameforint27"/>
+		<set-variable value='#[(attributes.fileName[0 to -5&#93;) ++ "_error.xml"&#93;' doc:name="Set Variable savefilenameforint27error" doc:id="b58f0896-3bb2-45e4-abff-9fe1cadf3016" variableName="savefilenameforint27error"/>
+		<set-variable value='#[attributes.fileName ++ ".error"&#93;' doc:name="Set Variable savefilenameforint27error" doc:id="d0547342-79d2-4826-b820-d11c1b03d4b5" variableName="savefilenameforint27error" />
+		<set-variable value='#[attributes.path&#93;' doc:name="Set Variable savefilenameforint27path" doc:id="1263f644-f885-4675-9693-b9aa49e8759d" variableName="savefilenameforint27path" />
+		<logger level="INFO" doc:name="Logger" doc:id="a428dea9-b046-4271-bd1c-68452acc583b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT27 File detection in sftp://${workday.actualsCommitmentsObligations.sftp.username}@${workday.actualsCommitmentsObligations.sftp.hostname}/${workday.actualsCommitmentsObligations.sftp.path}, file is &quot; ++ vars.savefilenameforint27 &#10;}&#93;" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="cace0a3b-4e89-4676-a4cd-05581cc4a776">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT27" doc:id="9b347995-7438-4108-af8b-1d99a5f7d377">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT27",
+	"action": "Workday Actuals, Commitments and Obligations",
+	"status": "File detection on sFTP",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/implementation/src/main/mule/workday2spm/workday2spm-sftp.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="174a010a-c6e4-4338-830b-bae777da8862" name="azurestorageFlow" />
+		<ee:transform doc:name="Is Line ID attribute present ?" doc:id="1604b2f8-4255-41b7-a9ee-96df58c17b29" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="isLineIdMissing" ><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+sizeOf(payload.Report_Data.*Report_Entry filter isBlank($.Line_ID)) > 0&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name='Check Report Entry contains "Line_ID" attribute' doc:id="d0f122e5-df6d-41ab-bce6-d1c61f7f6787" >
+			<when expression="#[vars.isLineIdMissing&#93;">
+				<logger level="INFO" doc:name="INT27 will be replaced by GSM to SPM instead of WD to SPM. I have commented the sFTP rename" doc:id="6f9658ab-87bc-40e4-9fe0-9d4520000352" />
+				<sftp:rename doc:name="Rename" doc:id="f58f0292-51ab-4160-b40e-74ca7fd25c8e" config-ref="Workday_SFTP_Actuals_Commitment_Obligations_Config" to="#[vars.savefilenameforint27error&#93;" path="#[vars.savefilenameforint27path&#93;" />
+								<logger level="INFO" doc:name="Send Email with error notification, rename file to failed" doc:id="d9100e86-f573-4d55-84eb-bfe9ae4ee9cd" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;email &quot; &#10;}&#93;" />
+				<set-variable value='#[""&#93;' doc:name="deleteme" doc:id="0cd14465-72e3-4eda-902f-591aa9e29580" variableName="deleteme"/>
+			</when>
+			<otherwise>
+				<flow-ref doc:name="Prepare data for batch processing" doc:id="d68bce79-9110-4ffe-8fed-08bfcc7f0768" name="workday2spm-sftpSub_Flow" />
+			</otherwise>
+		</choice>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"workday2spm-sftpFlow1"]	<flow name="workday2spm-sftpFlow1" doc:id="ef406289-a6a6-4f57-b59f-50189319b430" >
+		<scheduler doc:name="Scheduler" doc:id="79036ced-c14a-403d-a673-6fa8a2f80172" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="50" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="fde48608-6313-4da1-99c9-8aade371e02a">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-payload value='#["my value"]' doc:name="Set Payload" doc:id="0b6cba69-93d9-4ae3-9f05-71c4abc765cd" />
+		<flow-ref doc:name="Flow Reference" doc:id="dbe1148f-68b7-4816-8770-7912c97589cc" name="workday2spm-sftpSub_sendemail"/>
+		<logger level="INFO" doc:name="Logger" doc:id="7fa8dc96-1ec4-44d5-9dc0-6202e8704fa0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': payload &#10;}]" />
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"workday2spm-sftpSub_sendemail"]<sub-flow name="workday2spm-sftpSub_sendemail" doc:id="719caf67-f5ba-43bf-9588-f332ab559838" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [INT27 File detected&#93; [Informative&#93;&quot;&#93;" doc:name="emailSubject" doc:id="6f19c3cf-d00d-4dae-82b0-94ed0d9bc2ba" variableName="emailSubject" />
+		<set-variable value="${email.actualsCommitmentsObligations.fromaddress}" doc:name="emailFromAddress" doc:id="b47c29fe-8fe5-4c69-aac6-8d066d521748" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.ActualsCommitmentsObligationsNotificationsToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="8256f853-97e0-4c98-aecf-1ca3b2d098b5" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="16956dda-e8a0-415b-b14b-0f94ebb05ee4" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Informative",
+	IntegrationID:  "27",
+	IntegrationAction: "n/a",
+	Messageinfo: "INT27 File detection in sftp://${workday.actualsCommitmentsObligations.sftp.username}@${workday.actualsCommitmentsObligations.sftp.hostname}/${workday.actualsCommitmentsObligations.sftp.path}, file is " ++ (vars.savefilenameforint27 default ""),
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/workday2spm/workday2spm-sftp.xml",
+	MessageUniqueId: "a20cee0b-5e11-4ce1-83ac-c1246016a448"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="de433921-5a50-4e7f-b46d-6d06edfe10ba" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="26a28130-520f-42c9-926b-c72ecc78ddc3" name="sendEmail" />
+	</sub-flow> [STUDIO] -->
+	<!-- [STUDIO:"workday2spm-sftpSub_Flow"]<sub-flow name="workday2spm-sftpSub_Flow" doc:id="683e3c9c-aa72-41f6-acf2-c92a1ebd57e1" >
+		<ee:transform doc:name="Set mapping logic" doc:id="4cc61ab1-2f63-4835-872f-40ed58d1faed" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="mappingLogic" ><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+attributes.fileName[5&#93; match {
+	case "a" -> Mule::p('file::dwl/mapping/workday2spm/actualscommitmentsobligations/report-entry-a.dwl')
+	case "b" -> Mule::p('file::dwl/mapping/workday2spm/actualscommitmentsobligations/report-entry-b.dwl')
+	case "c" -> Mule::p('file::dwl/mapping/workday2spm/actualscommitmentsobligations/report-entry-c.dwl')
+	case "d" -> Mule::p('file::dwl/mapping/workday2spm/actualscommitmentsobligations/report-entry-d.dwl')
+	case "e" -> Mule::p('file::dwl/mapping/workday2spm/actualscommitmentsobligations/report-entry-e.dwl')
+	else -> ""
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="SPM_Expenditure__c" doc:name="spmObjectType" doc:id="680d5358-e56d-414a-9074-746d8e1bf594" variableName="spmObjectType" />
+		<set-variable value="SPM_ExternalID__c" doc:name="spmExternalId" doc:id="cc6a8fdf-daa8-42dd-a683-4886141cb885" variableName="spmExternalId" />
+		<set-variable value="#[[&#93;&#93;" doc:name="Set Variable" doc:id="afd47f8b-e87c-453e-87c9-6251a0ca264a" variableName="salesforceEntries"/>
+		<flow-ref doc:name="Invoke Generic SFTP Workday SPM Batch Processing" doc:id="2e13e30a-4454-43ad-aec8-3ece81ba5784" name="sftp-generic-workday-batch-process"/>
+	</sub-flow> [STUDIO] -->
+</mule>

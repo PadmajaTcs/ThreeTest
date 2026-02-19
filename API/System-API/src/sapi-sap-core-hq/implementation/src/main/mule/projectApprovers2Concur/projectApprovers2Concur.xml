@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+	<flow name="post-project-approvers-to-concur" doc:id="3ae999b7-bd01-4aaf-8087-bb574564cdf3" >
+		<logger level="INFO" doc:name="start posting project approvers to concur" doc:id="f0f29893-080f-4bb6-9666-aa9c0b884c37" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start posting Project Approvers to Concur&quot;&#10;}]" />
+		<set-variable value="#[output text/plain&#10;var basePath = Mule::p('sap.concur.sftp.properties.projectApprovers.basePath')&#10;---&#10;basePath ++ &quot;/&quot; ++ Mule::p('sap.concur.sftp.properties.projectApprovers.importType') &#10;++ &quot;_&quot; ++ &#10;Mule::p('sap.concur.sftp.username') &#10;++ &quot;_&quot; ++ &#10;(now() as String {format: &quot;yyyyMMddHHmmss&quot;}) ++ &quot;.txt.pgp&quot;]" doc:name="file name" doc:id="b03223e2-1757-470f-afed-214eb02ba469" variableName="fileName" />
+		<ee:transform doc:name="txt format" doc:id="05949900-17e0-4f3b-ba4e-531326f5bee4" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/projectApprovers/post_to_concur.dwl" variableName="transformedPayload" />
+			</ee:variables>
+		</ee:transform>
+		<crypto:pgp-encrypt doc:name="pgp encrypt" doc:id="edac622b-4a66-4b71-80c4-2f4a9ab7e61b" config-ref="Crypto_Pgp_Concur" keyId="${sap.concur.sftp.pgp.keyId}">
+			<crypto:content ><![CDATA[#[vars.transformedPayload]]]></crypto:content>
+		</crypto:pgp-encrypt>
+		<logger level="INFO" doc:name="before posting to sftp" doc:id="697b9bf4-2f06-4838-b15f-2666d1b9d94a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before posting file &quot; ++ vars.fileName ++ &quot; to sFTP.&quot;&#10;}]"/>
+		<sftp:write doc:id="48a3aaca-45ed-4dd5-8f25-c47f55022be6" config-ref="SFTP_Config_Concur" path="#[vars.fileName]" doc:name="write file to sftp" doc:description="SFTP Connector to write project approvers records to Concur">
+			<reconnect count="3" />
+		</sftp:write>
+		<logger level="INFO" doc:name="after posting to sftp" doc:id="53fffb6a-d789-4df9-9709-75b1eb0170b4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After posting file &quot; ++ vars.fileName ++ &quot; to sFTP.&quot;&#10;}]"/>
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Success",&#10;	message: "Project Approvers records were published to Concur SFTP"&#10;}]' doc:name="success payload" doc:id="0df1a638-cdb2-45b1-a46f-cd40b4cc1dae" />
+		<logger level="INFO" doc:name="end posting project approvers to concur" doc:id="ac7eb06f-5944-4e44-b15a-70e26674cd65" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End posting Project Approvers to Concur&quot;&#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="fdaeb217-d040-45df-9786-cf52e9ea7f48" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Failure",&#10;	message: (error.description) default "Project Approvers records were not published to Concur SFTP",&#10;	fileName: ((vars.fileName splitBy  "/")[-1])[0 to -5],&#10;	(fileContent: vars.transformedPayload) if(!isEmpty(vars.transformedPayload))&#10;}]' doc:name="error payload" doc:id="fd0841c4-a4a2-466c-a2fc-9124264eb1e3" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

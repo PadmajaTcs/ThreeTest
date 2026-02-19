@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+	<flow name="post-item-price-update" doc:id="1b4f7fca-8f8d-41e0-9d21-6b65016894cc" >
+		<logger level="INFO" doc:name="info logger" doc:id="412af0bb-0e06-49a6-be8f-2a67f9fb8491" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start post item price update papi&quot; &#10;}]"/>
+		<ee:transform doc:name="query params for obj store and current date time" doc:id="9aaaaa39-61cf-4a96-8a76-b0cc4055fb9d">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="objstoreQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": Mule::p('objecstoretypes.itemPriceUpdate.getTime.type'),
+	"action": Mule::p('objecstoretypes.itemPriceUpdate.getTime.action'),
+	"intId": vars.eventQueryParams.intId
+}]]></ee:set-variable>
+						<ee:set-variable variableName="currentDateTime"><![CDATA[%dw 2.0
+output application/java
+---
+(now())]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+		<flow-ref doc:name="get last run date from object store" doc:id="1372d592-52bc-4e11-9d11-c5199617c1fa" name="request-get-papi-bms-objectstore" />
+		<set-variable value="#[payload.objectproperties.lastdatetimerun[0] default (now())]" doc:name="last run date" doc:id="c4785288-fca5-4c68-aaac-6393060fe3ba" variableName="lastRunDate" />
+		<set-variable value="#[uuid()]" doc:name="batchId" doc:id="ecd4a5f7-f775-41f8-8eba-8adaea8f98b4" variableName="batchId"/>
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	"intId": vars.eventQueryParams.intId,&#10;	"batchId" : vars.batchId,&#10;	"lastRunDate": vars.lastRunDate&#10;}]' doc:name="query params for sapi gsm" doc:id="69bc70dd-8acf-4bde-afb8-898357649bec" variableName="queryParams" />
+		<flow-ref doc:name="get sapi gsm generic outbound data" doc:id="7b8c4e13-d746-48b3-8dc6-9811686b15ca" name="request-sapi-gsm-genericoutbound"/>
+		<choice doc:name="delta data available ?" doc:id="07ddda22-0a47-4f82-96d4-d70d88964293" >
+			<when expression="#[sizeOf(payload) &gt; 0]">
+				<logger level="INFO" doc:name="data received from GSM" doc:id="c3bb9e20-5eb3-4fc1-be85-9b43fb7ac691" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Data received from GSM for item price updates&quot; &#10;}]"/>
+				<set-variable value='#["SCC_Item_IBv6__" ++ vars.batchId ++ "__" ++  (vars.currentDateTime as String {format : "YYYYddMM"}) ++ ".csv"]' doc:name="file name" doc:id="177d9ec0-0316-4d26-8f54-8f0c2687dcb7" variableName="fileName"/>
+				<ee:transform doc:name="one sftp payloads" doc:id="f79272b7-477a-40f3-89b1-5806b5ac2f6c" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable resource="dwl/mapping/itemPriceUpdate/one_sftp_request_payload.dwl" variableName="oneSftpPayload" />
+						<ee:set-variable resource="dwl/mapping/itemPriceUpdate/one_sftp_json_request_payload.dwl" variableName="oneSftpJsonPayload" />
+					</ee:variables>
+				</ee:transform>
+				<sftp:write doc:name="write csv files to one sftp folder" doc:id="f1bcc4f0-e2dc-4a68-a0a6-d173ccf23f72" config-ref="Workday_SFTP" path="#[p('onenetwork.directorypathazure') ++ vars.fileName]" >
+					<sftp:content ><![CDATA[#[vars.oneSftpPayload]]]></sftp:content>
+				</sftp:write>
+				<sftp:write doc:name="write json files to one sftp folder" doc:id="d52e548b-414f-441d-beed-257ecae7b97b" config-ref="Workday_SFTP" path="#[p('onenetwork.directorypathazure') ++ vars.batchId ++ &quot;.json&quot;]" >
+					<sftp:content ><![CDATA[#[vars.oneSftpJsonPayload]]]></sftp:content>
+				</sftp:write>				
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no delta logger" doc:id="265d6706-cab0-4596-bbf5-1ef99f99c5ab" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No delta data received from GSM for item price updates&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.itemPriceUpdate.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.itemPriceUpdate.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.itemPriceUpdate.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime&#10;    } &#10;}]" doc:name="object store payload to update last run date time" doc:id="ab645b07-8b3b-40dd-a506-a2cf6ccc6a52" />
+		<flow-ref doc:name="update last run date time to object store" doc:id="339cdc20-c5cf-47e2-9088-d098dabc93ff" name="request-post-papi-bms-objectstore" />
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "status" : "success"&#10;}]' doc:name="response payload" doc:id="fe688516-baa6-4fa4-baa1-cb8f5120cc25" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="71793355-e683-48bf-bd75-88248349087e" >
+				<flow-ref doc:name="email trigger" doc:id="57c70b00-0ac2-4955-b8e1-4dc4c792ab2e" name="email-trigger-item-price-update-subflow"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="email-trigger-item-price-update-subflow" doc:id="9176bb94-6029-4c5e-94f0-b3e4a64a66b3" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1043] [Item Price Update] [Error]&quot;]" doc:name="email subject" doc:id="6ee67050-faf7-42fb-859e-915c3957c3de" variableName="emailSubject" />
+		<set-variable value='${email.itemPriceUpdate.fromAddress}' doc:name="email from address" doc:id="c71a8f51-52bf-4885-99c7-4f94974e3025" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.itemPriceUpdate default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="b9f96f3d-9061-4240-b8ff-374de2d1156e" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="f626d3ce-5807-4fb9-9e7c-26145ad76829" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/itemPriceUpdate/prepare_failure_emailbody.dwl" variableName="emailContentDetails" />
+			
+
+
+</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="9e4c2822-d3b1-4d9e-9e01-ae665cf948b5" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			
+
+</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="0b256897-8594-4735-83ee-7e902a1c1b5e" name="sendEmail" />
+			
+	</sub-flow>
+</mule>

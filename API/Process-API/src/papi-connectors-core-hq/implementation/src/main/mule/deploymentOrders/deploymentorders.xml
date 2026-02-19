@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="deployment-orders-gsm" doc:id="6a2db146-4f1b-4967-95ae-389837d11899" >
+		<logger level="INFO" doc:name="start file processing" doc:id="8e225e56-fd02-4a48-ad71-c547c5fa6a38" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.fileName, &#10;'message': &quot;Started processing file &quot; &#10;}]" />
+		<sftp:read doc:name="read file data" doc:id="6e6d6d62-7a20-4c82-a9e2-a008e273e703" config-ref="Workday_SFTP" path='#[Mule::p("onenetwork.outputoutbox") ++ (vars.fileName replace ".csv.pgp" with ".csv")]' outputMimeType='application/csv; escape="\""' />
+		<set-variable value="#[payload]" doc:name="file content" doc:id="b3a1e6b3-aa9c-4612-a1f7-48cd61e3e7c3" variableName="fileContent" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;import * from dw::core::Arrays&#10;import isNumeric from dw::core::Strings&#10;var values = (attributes.fileName splitBy  ("__"))&#10;---&#10;values[1]]' doc:name="runId" doc:id="55022453-5191-4acd-819c-42fd5b50622b" variableName="runId" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	intId : p('integrationId.deploymentOrders.181-5'),&#10;	batchId: vars.runId	&#10;}]" doc:name="queryParams" doc:id="57470010-7578-40cd-be7c-67373b40883d" variableName="queryParams" />
+		<ee:transform doc:name="Transform Payload for GSM" doc:id="f0537bf9-ce41-4a88-b886-bd22d2f6829f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="GSM Generic Delete" doc:id="b87fc124-9f8d-4be6-ad80-dc3649feb67e" name="request-sapi-gsm-gsmgenericdelete" />
+		<ee:transform doc:name="Transform Payload for GSM" doc:id="3b9547fa-6df9-42fe-aa45-592c1a568425" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.fileContent]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<sftp:rename doc:name="rename the file to .inprogress" doc:id="28a6ebd0-ea23-421e-add5-b847976fc8b7" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.outputoutbox') ++ (vars.fileName replace &quot;.csv.pgp&quot; with &quot;.csv&quot;)]" to='#[(vars.fileName splitBy(".csv"))[0] ++ ".inprogress"]' overwrite="true" />
+		<set-variable value='#[(vars.fileName splitBy(".csv"))[0] ++ ".inprogress"]' doc:name="new file name" doc:id="2239c172-fb52-4efb-85ae-92c3a3e0cdfe" variableName="fileName" />
+		<flow-ref doc:name="GSM Generic Inbound" doc:id="2f8ba076-8fc8-4a04-8b64-a45dc4d9c013" name="request-sapi-gsm-genericinbound" />
+		<flow-ref doc:name="Success Email" doc:id="b8e8e290-7a12-4dfe-ad74-5818ce8d36cf" name="deployment-orders-success-email" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="080e8163-cb18-47e4-b065-490773877608" >
+				<flow-ref doc:name="Send Error Email" doc:id="a2759f7e-dd8f-4f60-a534-aee23ed1e774" name="deployment-orders-error-email" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="deployment-orders-error-email" doc:id="cdfa7040-d2af-42f1-8c5e-b34acebed061" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [181-5] [Deployment Orders Outbound] [Error]&quot;]" doc:name="emailSubject" doc:id="dd68b0bd-6d80-4f6b-b7b2-0afcb0027340" variableName="emailSubject" />
+		<set-variable value="${email.deploymentOrders.fromAddress}" doc:name="emailFromAddress" doc:id="47a97b51-31dd-434a-ab6e-7c972d5c78f6" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.deploymentOrders default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="da5bd815-d14d-46b6-80a2-7fb9d08ed911" variableName="toAddress" />
+		<set-variable value='#[(vars.fileName replace "inprogress" with "csv") default ""]' doc:name="attachmentName" doc:id="a0224016-cc5e-4822-902f-c900639e38e5" variableName="attachmentName" />
+		<set-variable value='#[vars.fileContent default ""]' doc:name="emailAttachment" doc:id="2ed174fd-bbf9-4acf-9eb1-9412fda0d4c1" variableName="emailAttachment" />
+		<ee:transform doc:name="Prepare email body" doc:id="6db9033f-ffe9-4334-b6b1-f8155f8bb375" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "181-5",
+	IntegrationAction: "File detected on the outbox folder",
+	Messageinfo: "Error",
+	MessageDetails: (error.errorMessage.payload.message default error.description) default "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+File name:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/papi-connectors-core-hq/implementation/src/main/mule/deploymentOrders/deploymentorders.xml",
+	MessageUniqueId: "46867a40-d405-4040-a285-812c0c6f5d63"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="cb9e09e2-6d50-432c-ba93-fadb5caabadc" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="256b3e0e-a7fb-466c-bb6e-237d264d552f" name="sendEmail" />
+		<choice doc:name="file name is exist?" doc:id="77d70427-bb26-45d2-bda5-70bc7aced555" >
+			<when expression="#[vars.fileName != null]" >
+				<sftp:move doc:name="rename and move the file to results folder" doc:id="db7d1cfe-a7c0-4410-9589-337e5db63205" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.outputoutbox') ++ (vars.fileName replace &quot;.csv.pgp&quot; with &quot;.csv&quot;)]" targetPath='#[p("onenetwork.processedoutone")]' createParentDirectories="false" overwrite="true" renameTo='#[(vars.fileName splitBy(".inprogress"))[0] ++ ".mulesofterror"]' />
+			</when>
+		</choice>
+	</sub-flow>
+	<sub-flow name="deployment-orders-success-email" doc:id="948009a6-f7bb-440c-bc34-5430e26340b7" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [181-5] [Deployment Orders Outbound] [Success]&quot;]" doc:name="emailSubject" doc:id="5a60aab1-43c1-46bb-afb1-241dc6910061" variableName="emailSubject" />
+		<set-variable value="${email.deploymentOrders.fromAddress}" doc:name="emailFromAddress" doc:id="81210893-c43e-475f-bf51-44a933a3f177" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.deploymentOrders default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="a00569e4-9d01-438c-9a58-bc566c4b6443" variableName="toAddress" />
+		<set-variable value='#[(vars.fileName replace "inprogress" with "csv") default ""]' doc:name="attachmentName" doc:id="2ba310c8-e749-48f7-a088-bd859cf900f4" variableName="attachmentName" />
+		<set-variable value='#[vars.fileContent default ""]' doc:name="emailAttachment" doc:id="db41b416-b9fd-4bdd-88d0-55c684e90d0e" variableName="emailAttachment" />
+		<ee:transform doc:name="Prepare email body" doc:id="03104d9d-68ed-42b3-a2bd-6993912b00f2" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Success",
+	IntegrationID: "181-5",
+	IntegrationAction: "File detected on the outbox folder",
+	Messageinfo: "Success",
+	MessageDetails: "Process completed",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+File name:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/papi-connectors-core-hq/implementation/src/main/mule/deploymentOrders/deploymentorders.xml",
+	MessageUniqueId: "790ddf24-855a-4edb-ae56-1ad74c6a77e2"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="cb54a599-3fc4-4ce7-a3a4-907a5b7aef85" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="7ed54218-a794-45d8-b3a3-c72b85726687" name="sendEmail" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <sub-flow name="get-guest-contacts" doc:id="93e1e7a4-7b0d-4e12-9e73-e854c09a9d50">
+    <ee:transform doc:name="build filter" doc:id="b975c207-0a30-4ce0-9b0f-b4429778c7c7">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+var lastModified = if (!isEmpty(attributes.queryParams.lastRunDate))
+	"lastModified ge '" ++ attributes.queryParams.lastRunDate ++ "' and "
+	else ""
+---
+{
+	token: attributes.queryParams.currentToken,
+	filter: 
+lastModified ++ "("
+++ "${cvent.contacts.approved}" ++ " eq 'Supplier Approved' or " 
+++ "${cvent.contacts.deactivated}" ++ " eq 'Supplier Deactivated')" ++ " and (" 
+++ "${cvent.contacts.externalConsultant}" ++ " eq 'EXTERNAL CONSULTANT' or " 
+++ "${cvent.contacts.fellowship}" ++ " eq 'FELLOWSHIP' or " 
+++ "${cvent.contacts.contractor}" ++ " eq 'INDIVIDUAL SERVICE CONTRACTOR' or " 
+++ "${cvent.contacts.jpo}" ++ " eq 'JPO' or " 
+++ "${cvent.contacts.ssa}" ++ " eq 'SSA' or " 
+++ "${cvent.contacts.partner}" ++ " eq 'STANDBY PARTNER' or " 
+++ "${cvent.contacts.whoIntern}" ++ " eq 'WHO INTERN' or " 
+++ "${cvent.contacts.whoVolunteer}" ++ " eq 'WHO VOLUNTEER' or "
+++ "${cvent.contacts.nonStaff}" ++ " eq 'NON STAFF MEETING PARTICIPANT')",
+	limit: attributes.queryParams.limit
+} ]]></ee:set-variable>
+        <ee:set-variable variableName="authorization"><![CDATA[%dw 2.0
+output application/java
+---
+attributes.headers.Authorization]]></ee:set-variable>
+        <ee:set-variable variableName="email"><![CDATA[%dw 2.0
+output application/java
+---
+attributes.queryParams.email]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="invoke-get-contacts" doc:id="a64428c6-991e-4c26-82bf-7bef3b681fa8" name="invoke-get-contacts"/>
+    <ee:transform doc:name="response" doc:id="9f1913c9-6d9f-4801-bf60-e78e1db0d928">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/json
+var statusApproved = substringAfter("${cvent.contacts.approved}",".")
+var statusDeactivated = substringAfter("${cvent.contacts.deactivated}",".")
+fun getStatus(customFields) = (((customFields groupBy $.id)[statusApproved] ++ (customFields groupBy $.id)[statusDeactivated])distinctBy $.id)
+var env = "${mule.env}"
+---
+{
+	records: sizeOf(payload.data),
+	totalCount: payload.paging.totalCount,
+	nextToken: payload.paging.nextToken,
+	data: payload.data map {
+		id: $.id,		
+		lastName: $.lastName,
+		firstName: $.firstName,
+		email: if ((["pro"] contains env) or vars.email == $.email) $.email
+				else
+			substringBefore($.email, '@') ++ '-invalid@bms.who.int',
+		status: getStatus($.customFields).value reduce $ reduce $
+	}
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <logger level="INFO" doc:name="Logger" doc:id="aa38479b-6fd6-4fa5-a96e-036cb300c604" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': payload,&#10;'message': &quot;List of contacts (refer to payload)&quot;&#10;}]"/>
+  </sub-flow>
+</mule>

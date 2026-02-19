@@ -1,0 +1,650 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+	
+	xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+ 
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+	<flow name="currency-conversion-rates-writeFlow" doc:id="f590d8a4-88c7-49e5-94e4-e5703ed79216" >
+<!-- [STUDIO:"Scheduler"]		<scheduler doc:name="Scheduler" doc:id="6fca78c5-603b-44b3-bbec-7e084e7fbd43" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="50" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler> [STUDIO] -->
+		<flow-ref doc:name="Flow currency-conversion-rates" doc:id="420cebcb-bfba-412b-aa2b-61130b52f2f2" name="currency-conversion-rates" />
+	</flow>
+	<flow name="currency-conversion-rates-job-status-scheduler" doc:id="f699326d-a6fe-45a5-91e5-d890fcf41710" maxConcurrency="1">
+		<scheduler doc:name="Scheduler" doc:id="d0897ffa-5fc0-40cc-8934-d3988a54b6f3" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2workday.conversionrates.wdJobStatus}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="2107168b-7d35-4293-8848-dcbc2cd2c489">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="fb531549-afa9-4ade-81d8-24b1fa2aa28a" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.currencyConversionWdStatus as String == "On"]' >
+				<logger level="INFO" doc:name="Start scheduled WD job status check" doc:id="e98facba-ef2a-427e-a2e6-ce2c2ad71be4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled Workday job status check&quot; &#10;}]" />
+				<ee:transform doc:name="Build info to be loged in Azure Table INT90" doc:id="68a17367-c0a2-4db7-b772-10f30fe9e966">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT90",
+	"action": "Sync exchange rates to WD - check status of running job",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2workday/currency-conversion-rates-write.xml",
+	"message": ""
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="8a563b32-8f35-4d5c-92b5-1d3ebe9e3dbb" variableName="defaultapplicationid" />
+				<flow-ref doc:name="Add record in Azure Table" doc:id="463f6a38-b423-40bd-ac94-eb09dcefc885" name="azurestorageFlow" />
+				<flow-ref doc:name="Check Workday job status" doc:id="a951106f-4443-4efe-a260-0901fe225199" name="get-workday-job-status" />
+			
+</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Scheduled WD status check" doc:id="cb913007-a308-462c-89de-144ccb7dbf35" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Workday job status check because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler>
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="8f9c30a3-902d-4e0c-ae3e-911ea8b3bc16" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [FIN - Wd Job] [Int#90 (Exchange Rates)] [Error]&quot;]" doc:name="Error email subject" doc:id="16e62d3a-05dc-4f6d-9536-98d1f6f375a8" variableName="emailSubject" />
+				<set-variable value="${email.exchangeratessystem.fromaddress}" doc:name="emailFromAddress" doc:id="eb4ce39b-843a-4af4-888e-0e2d0bb1ed86" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.ExchangeRatesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="fa6a370e-7803-40f2-975a-a82add8228dd" variableName="toAddress" />
+				<ee:transform doc:name="Prepare email body" doc:id="9a6f26a7-876a-4b2f-b43c-75ef51bcc467">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/mapping/gsm2workday/exchangerates/job-status-failure-email.dwl" variableName="emailContentdetails" />
+					
+</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="6586ca32-e41d-42b4-8353-3167d903ba67">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<set-variable doc:name="emailAttachment" doc:id="ea2c6ce6-262a-4b56-a7c0-543acf0f8d43" variableName="emailAttachment" value='""'/>
+				<flow-ref doc:name="sendEmail" doc:id="200ddf68-4610-4c44-90e8-c3c8cdd7b302" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="currency-conversion-rates-addjobinqueue" doc:id="ce1b49e0-7e9c-4ed6-8805-20cf80bd7897" >
+		<choice doc:name="Choice" doc:id="dca643d4-40c3-49bf-8e94-cb26fbf09f1b">
+			<when expression='#[(attributes.queryParams.donotusequeue == "yes") or (vars.donotusequeue == "yes")]'>
+				<flow-ref doc:name="Flow Reference" doc:id="1d964881-91b3-4bb4-bde3-6bcb1deed5e1" name="currency-conversion-rates"/>
+			</when>
+			<otherwise >
+				<set-payload doc:name="Set Payload" doc:id="5370e578-14d2-4ba3-a8ed-60cd8e7984c5" value='#[output application/json&#10;---&#10;{&#10;		"waitintervalminutes": (vars.globalconfigvariable.Schedulers.WD.ExchangeRatesQueueing.waitintervalminutes default 1),&#10;		"removefromqueueafterminutes": (vars.globalconfigvariable.Schedulers.WD.ExchangeRatesQueueing.removefromqueueafterminutes default 15),&#10;		"maxretries": (vars.globalconfigvariable.Schedulers.WD.ExchangeRatesQueueing.maxretries default 5),&#10;        "flowonremove": "queueflowevent_remove",&#10;        "flowonabort": "queueflowevent_abort",&#10;		"flowonsuccess": "queueflowevent_success",&#10;		"flowonfailure": "queueflowevent_failure",&#10;        "flowstep1": "currency-conversion-rates-job1fromqueue",&#10;        "flowstep2": "currency-conversion-rates-job2fromqueue",&#10;        "timeoutflowms": (vars.globalconfigvariable.Schedulers.WD.ExchangeRatesQueueing.timeoutflowms default 600000),&#10;		"timeoutminutes": (vars.globalconfigvariable.Schedulers.WD.ExchangeRatesQueueing.timeoutminutes default 50),&#10;        "flowtype": "2 steps",&#10;		"title": (vars.globalconfigvariable.Schedulers.WD.ExchangeRatesQueueing.title default "Update exchange rates into Workday")&#10;}]' />
+				<flow-ref doc:name="Flow Reference" doc:id="ac2c5070-b3f4-413f-bf30-c6090510147f" name="queuingflow_additeminqueue" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<flow name="currency-conversion-rates-job1fromqueue" doc:id="a6caac9f-1c4f-4460-8b84-c94ae3111436" >
+		<flow-ref doc:name="Flow Reference" doc:id="bb566a13-7d4a-4eb1-be29-f1b879bcc47d" name="currency-conversion-rates"/>
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;  "whointid": "90",&#10;  "wdintegration": "INT90UNORECurrencyConversionRatesInbound",&#10;  "wdinstanceid": "",&#10;  "action": "Launch_Integration_Event_Request"&#10;}]' doc:name="Set Payload1" doc:id="d0a1f72c-a123-41a6-83fb-3690f0e2cda9" />
+		<logger level="INFO" doc:name="Logger" doc:id="5448e20e-4260-4c4a-9c74-9a31866e9fd7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;POST&quot; ++ p(&quot;sapi.workday.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;sapi.workday.config.port&quot;) ++ p(&quot;sapi.workday.config.basePath&quot;) ++ p(&quot;sapi.workday.resources.wsintegrations.path&quot;) ++ &quot;, client_secret=&quot; ++ p(&quot;secure::papi.bmsScheduler.config.clientId&quot;) ++ &quot;, client_id=&quot; ++ p(&quot;secure::papi.bmsScheduler.config.clientId&quot;) &#10;}]" />
+		<http:request method="POST" doc:name="Request SAPI WS integration" doc:id="245b0c71-7660-42ae-a94d-863d3d7b6d37" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.wsintegrations.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+<logger level="INFO" doc:name="Log payload" doc:id="b1a9887c-2c31-4ec8-957f-a8ec14174ee3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;payload returned by WD web service&quot; &#10;}]" />
+		<!-- [STUDIO:"Simulate call to WD"]		<set-payload value='#[output application/json&#10;&#45;&#45;-&#10;{&#10;    "action": "",&#10;    "status": "started",&#10;    "WDID": [&#10;        "dac481058976101a8bfdbab826490000"&#10;    ],&#10;    "payload": {&#10;        "Envelope": {&#10;            "Body": {&#10;                "Launch_Integration_Event_Response": {&#10;                    "Integration_Event": {&#10;                        "Integration_Event_Reference": {&#10;                            "ID": "dac481058976101a8bfdbab826490000",&#10;                            "ID": "INTEGRATION_ESB_INVOCATION-6-5822"&#10;                        },&#10;                        "Integration_Event_Data": {&#10;                            "Integration_System_Reference": {&#10;                                "ID": "17b91c3f3527100d7d5df63800820000",&#10;                                "ID": "INT90UNORECurrencyConversionRatesInbound"&#10;                            },&#10;                            "Process_Description": "INT90 UNORE Currency Conversion Rates Inbound",&#10;                            "Initiated_DateTime": "2023-05-08T08:48:13.094-07:00",&#10;                            "Initiated_By_System_Account_Reference": {&#10;                                "ID": "04218ae2c3fa10106b92d9ec95cc0000",&#10;                                "ID": "MuleSoft_Launch_Integration_ISU",&#10;                                "ID": "MuleSoft_Launch_Integration_ISU"&#10;                            },&#10;                            "Percent_Complete": "0"&#10;                        },&#10;                        "Background_Process_Instance_Data": {&#10;                            "Background_Process_Instance_Status_Reference": {&#10;                                "ID": "d8b0c17e446c11de98360015c5e6daf6",&#10;                                "ID": "Processing"&#10;                            },&#10;                            "Parent_Event_Reference": {&#10;                                "ID": "dac481058976101a8bfdbc859b000000"&#10;                            }&#10;                        }&#10;                    },&#10;                    "Launch_Integration_Event_Data": {&#10;                        "Integration_Event_Reference": {&#10;                            "ID": "dac481058976101a8bfdbab826490000",&#10;                            "ID": "INTEGRATION_ESB_INVOCATION-6-5822"&#10;                        },&#10;                        "Integration_System_Reference": {&#10;                            "ID": "17b91c3f3527100d7d5df63800820000",&#10;                            "ID": "INT90UNORECurrencyConversionRatesInbound"&#10;                        },&#10;                        "Integration_Service_Endpoint": "/INTFIN/CurrencyExchangeRateConnector/StartHere",&#10;                        "Integration_Template_Reference": {&#10;                            "ID": "9be456136c7b1000097b2ec4c07d3910",&#10;                            "ID": "Core Connector : Currency Rates"&#10;                        },&#10;                        "Sent_On": "2023-05-08T08:48:13.094-07:00",&#10;                        "System_User_Reference": {&#10;                            "ID": "04218ae2c3fa10106b92d9ec95cc0000",&#10;                            "ID": "MuleSoft_Launch_Integration_ISU",&#10;                            "ID": "MuleSoft_Launch_Integration_ISU"&#10;                        },&#10;                        "Parent_Event_Reference": {&#10;                            "ID": "dac481058976101a8bfdbc859b000000"&#10;                        }&#10;                    }&#10;                }&#10;            }&#10;        }&#10;    }&#10;}]' doc:name="Simulate call to WD" doc:id="0ffa9ae0-2de4-4783-875e-16457a5239c8" /> [STUDIO] -->
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;	"result": "success",&#10;	"message": "Flow currency-conversion-rates-job1fromqueue completed successfuly",&#10;	"payload": payload&#10;}]' doc:name="Set Payload" doc:id="fee8e257-f43d-4a88-97c0-e49494e98f26" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="5678dc65-ab5d-478b-94b4-c0a3020441aa" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"result": "error",&#10;	"message": (error.description default "")&#10;}]' doc:name="Set Payload" doc:id="495ae508-d75e-4b78-8b0c-b2c6ae07fb27" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="currency-conversion-rates-job2fromqueue" doc:id="03688c8d-901a-445a-a8e3-30cbbf6616cd" >
+		<logger level="INFO" doc:name="Logger" doc:id="e7036f7a-0032-4a67-aefa-5e152332fce7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Calling currency-conversion-rates-job2fromqueue&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="821f9501-f5cd-4d68-bb03-76a6dcd948f9" >
+			<when expression='#[payload.executions[sizeOf(payload.executions)-1].outputmessage.payload.status == "started"]'>
+				<set-variable value="#[payload.executions[sizeOf(payload.executions)-1].outputmessage.payload.WDID[0]]" doc:name="Set varlastWDID" doc:id="82237b51-cc91-40fd-9a90-7baec37e4cec" variableName="varlastWDID" />
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;  "whointid": "90",&#10;  "wdintegration": "",&#10;  "wdinstanceid": (vars.varlastWDID default ""),&#10;  "action": "Get_Integration_Events_Request"&#10;}]' doc:name="Set Payload" doc:id="aef71951-6dab-426e-b93a-9aad1ec4e85d" />
+				<logger level="INFO" doc:name="Logger" doc:id="6fbaf94b-2a85-4d6f-adbf-294b763e58f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;WDID=&quot; ++ (vars.varlastWDID default &quot;&quot;) &#10;}]" />
+				<http:request method="POST" doc:name="Request SAPI WS integration" doc:id="a24ff258-d186-4174-891f-aa222a491c7c" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.wsintegrations.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+				<ee:transform doc:name="Param instance" doc:id="220f380f-2f34-4ecd-a045-b6ec5641a307">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="instance"><![CDATA[payload.tenant]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<logger level="INFO" doc:name="Log payload" doc:id="5e534dfe-085c-48be-b8bf-1c61f887985a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;payload returned by WD web service&quot; &#10;}]" />
+				<choice doc:name="Choice" doc:id="191b79cc-b5ac-44fa-b8c4-86be06a6d8ac">
+					<when expression='#[payload.status == "Completed"]'>
+						<set-payload value='#[output application/json&#10;---&#10;{&#10;	"result": "success",&#10;	"message": "Flow currency-conversion-rates-job2fromqueue completed successfuly",&#10;	"payload": payload&#10;}]' doc:name="Set Payload1" doc:id="6c52f9bc-1994-4e41-8517-0db5e0dbab4b" />
+						<ee:transform doc:name="Prepare email body" doc:id="785ff490-0f06-4275-ae88-644378d75b3c" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+/*
+* INT 90 - Mapping file Sync exchange rates
+* 20250530 - Marius Paraschiv + Add the connection mapping to response
+* 20250925 - Marius Paraschiv + Add the integration action parameter
+*/
+output application/json
+var connection = "https://wd3-impl.workday.com/instance/d/search.htmld?q=wid%3Aidentifier&state=searchCategory-Workday"
+    replace 'instance' with (vars.instance default '') 
+    replace 'identifier' with (vars.lastWdid default '')
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "90",
+	IntegrationAction: "gsm to workday",
+	WorkdayTenant: vars.instance default '',
+	Messageinfo: "Process completed",
+	MessageDetails: "The import process was completed successfully from Workday",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+WDID: " ++ (payload.WDID default "") ++ "<br>
+status: " ++ (payload.status default "") ++ "<br>
+status2: " ++ (payload.status2 default "") ++ "<br>
+Link: " ++ connection ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2workday/currency-conversion-rates-write.xml",
+	MessageUniqueId: "42542fc0-ebc7-486f-be0c-74a9041f364d"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<flow-ref doc:name="email-building" doc:id="a8813e5b-5830-45a9-8f43-5f1c2936dfca" name="email-building" />
+						<flow-ref doc:name="sendEmail" doc:id="bedf872c-a92e-4c1b-a409-bda6d443320d" name="sendEmail" />
+					</when>
+					<otherwise >
+						<set-payload value='#[output application/json&#10;---&#10;{&#10;	"result": "error",&#10;	"message": "Flow currency-conversion-rates-job2fromqueue, job in WD not completed. Look at payload below",&#10;	"payload": payload&#10;}]' doc:name="Set Payload" doc:id="d7f72eba-7e8e-4051-bd9a-8da3e83f00d1" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"result": "error",&#10;	"message": "Flow currency-conversion-rates-job2fromqueue could not complete because WDID is null",&#10;	"payload": payload&#10;}]' doc:name="Set Payload" doc:id="fdf1d0f4-f2f3-494e-87d8-0f137d3d2b94" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="7c1edc50-4c2a-4934-abe6-339ab4409533" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"result": "error",&#10;	"message": (error.description default "")&#10;}]' doc:name="Set Payload" doc:id="9ec68aa1-bd43-49fd-a80e-5517e2ab0ccb" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="currency-conversion-rates" doc:id="7e424ac8-2231-4722-9ce5-3d780e7f200e" >
+		<flow-ref doc:name="Retrieve wdid from Object Store" doc:id="b2416730-75a1-40d0-8232-9af25ecaec67" name="retrieve-wdid-from-object-store"/>
+		<choice doc:name="Check if a job is running" doc:id="652a43f0-0aa0-4360-89e1-c9c15c2e76c1" >
+			<when expression="#[isEmpty(vars.lastWdid)]">
+				<flow-ref doc:name="Flow gsm exchange rates" doc:id="1eb9e1d7-aa69-4205-9065-379f12bd11c6" name="exchangerates-gsm" />
+				<set-variable value="${file::dwl/mapping/gsm2workday/exchangerates/exchangeratesAll.dwl}" doc:name="Mapping logic" doc:id="5ae1591f-e2d7-453d-80c0-094c1ccbc533" variableName="mappingLogic" />
+				<ee:transform doc:name="Set message and payload" doc:id="24e7d35b-b8a6-479a-94ff-d282fb3cfd15">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+/*
+* INT 90 - Mapping file Sync exchange rates
+* 20250512 - Marius Paraschiv + Update operational rates fields
+*/
+output application/xml
+---
+UN_OPERATIONAL_RATES_DATASET:
+    UN_OPERATIONAL_RATES: payload map () -> $ - 'MAXRECORDS']]></ee:set-payload>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="messageId" ><![CDATA[correlationId]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="file creation and sending" doc:id="35634f21-5f87-4355-b686-28f2c24d56c0" name="file-creation" />
+				<flow-ref doc:name="Start Workday Integration" doc:id="83e7e6f8-14e9-4980-8fb3-0155373689c6" name="start-workday-integration" />
+				<ee:transform doc:name="Prepare email body" doc:id="00410758-3eaf-484c-99fc-66ebb763a282">
+			<ee:message />
+			<ee:variables>
+						<ee:set-variable resource="dwl/mapping/gsm2workday/exchangerates/file-posting-success-email.dwl" variableName="emailContentdetails" />
+			
+</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="email-building" doc:id="c6e5eda4-42ca-40f8-b94b-c233537ad586" name="email-building" />
+				<flow-ref doc:name="sendEmail" doc:id="4bea36fa-829e-45be-8d6d-df774388f853" name="sendEmail" />
+			
+</when>
+			<otherwise >
+				<ee:transform doc:name="Prepare email body" doc:id="c58b6140-9364-4c20-8604-645af4e58f7f" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/mapping/gsm2workday/exchangerates/job-running-info-email.dwl" variableName="emailContentdetails" />
+					
+</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="email-building" doc:id="b67bf555-d5a5-4b20-a7f7-377dc59128dd" name="email-building" />
+				<flow-ref doc:name="sendEmail" doc:id="b289f910-0b6f-4e10-bae4-605c3b2c5310" name="sendEmail" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="start-workday-integration" doc:id="b0fe72bc-730d-483a-a03a-fbc2770f6e8e" >
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;  "intId": "90",&#10;  "transactionName": "exchangerates"&#10;}]' doc:name="Set WD Integration request" doc:id="b69b3b2b-224e-4c36-943c-cb37f11975bf" />
+		<logger level="INFO" doc:name="Before SAPI Workday Call" doc:id="596eca75-38be-4911-9dc0-667c1c885d26" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;POST&quot; ++ p(&quot;sapi.workday.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;sapi.workday.config.port&quot;) ++ p(&quot;sapi.workday.config.basePath&quot;) ++ p(&quot;sapi.workday.resources.wsintegrations.path&quot;) ++ &quot;, client_secret=&quot; ++ p(&quot;secure::papi.bmsScheduler.config.clientId&quot;) ++ &quot;, client_id=&quot; ++ p(&quot;secure::papi.bmsScheduler.config.clientId&quot;) &#10;}]" />
+		<http:request method="POST" doc:name="Request SAPI WS integration" doc:id="bdfb1eb5-04e8-4801-a923-0422761fec09" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.wsintegrations.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="Log payload" doc:id="acedeb35-8b57-4a82-9a72-f3f4e6bfd7dd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;payload returned by WD web service&quot; &#10;}]" />
+		<ee:transform doc:name="Object Store Request Input" doc:id="f7eceb27-e269-4ae1-bb5e-58dd27472853" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="updateWdID" ><![CDATA[%dw 2.0
+var wdIntegrationId = payload.WDID[0]
+output application/json
+---
+{
+    "typeobject": p('objecstoretypes.currencyconversion.postId.typeobject'),
+    "uniquekey": p('objecstoretypes.currencyconversion.postId.uniquekey'),
+    "objectproperties":
+    {
+        "inetgrationid": p('objecstoretypes.currencyconversion.postId.integrationid'),
+        "wdid": wdIntegrationId
+
+    }
+}]]></ee:set-variable>
+				<ee:set-variable variableName="wdJobId" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.WDID[0]]]></ee:set-variable>
+				<ee:set-variable variableName="instance" ><![CDATA[payload.tenant]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Store Workday Id in Object Store" doc:id="f7655071-cc2b-422e-9446-49ffa6193809" name="add-wdid-in-object-store"/>
+	</sub-flow>
+	<sub-flow name="get-workday-job-status" doc:id="fe300f94-b310-465a-85e3-e7580c0979aa" >
+		<flow-ref doc:name="Retrieve WDID from Object Store" doc:id="369c82b9-884b-411c-b974-50457b327921" name="retrieve-wdid-from-object-store"/>
+		<choice doc:name="Choice" doc:id="e6b0b62c-40bc-4517-9efc-f5f706063419" >
+			<when expression="#[!isEmpty(vars.lastWdid)]">
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;  "intId": "90",&#10;  "transactionName": "exchangerates",&#10;  "wdInstanceId": (vars.lastWdid default "")&#10;}]' doc:name="Set WD Integration request" doc:id="fe9a22ac-4adf-4f6c-8262-a23080269788" />
+				<logger level="INFO" doc:name="Before SAPI Workday Call" doc:id="9c7ca059-58e7-4242-bcdf-739feb4444a2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;POST&quot; ++ p(&quot;sapi.workday.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;sapi.workday.config.port&quot;) ++ p(&quot;sapi.workday.config.basePath&quot;) ++ p(&quot;sapi.workday.resources.wsintegrations.path&quot;) ++ &quot;, client_secret=&quot; ++ p(&quot;secure::papi.bmsScheduler.config.clientId&quot;) ++ &quot;, client_id=&quot; ++ p(&quot;secure::papi.bmsScheduler.config.clientId&quot;) &#10;}]" />
+				<http:request method="POST" doc:name="Request SAPI WS integration" doc:id="c1842001-d387-4382-81c5-044895175b82" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.wsintegrations.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+				<logger level="INFO" doc:name="Log payload" doc:id="cb352fea-16bb-4214-8c91-df12e7faa1f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;payload returned by WD web service&quot; &#10;}]" />
+				<ee:transform doc:name="Workday Job Params" doc:id="bfb70a29-3233-4559-97e6-1ee7eeb0a5f1">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="jobStatus" ><![CDATA[payload.status2]]></ee:set-variable>
+						<ee:set-variable variableName="instance" ><![CDATA[payload.tenant]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<choice doc:name="Check job status" doc:id="39fada10-32ca-46b0-a73a-7eb7e844accd">
+			<when expression='#[vars.jobStatus == "Processing"]'>
+				<logger level="INFO" doc:name="Log status" doc:id="4009bd1e-3e28-49dd-90be-21be1d00476f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Workday job is running&quot; &#10;}]">
+				</logger>
+						<ee:transform doc:name="Prepare email body" doc:id="402b1402-c577-4a08-9309-406384f47e46" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+/*
+* INT 90 - Mapping Sync exchange rates
+* 20250530 - Marius Paraschiv + Add the connection mapping to response
+* 20250925 - Marius Paraschiv + Add the integration action parameter
+*/
+var connection = "https://wd3-impl.workday.com/instance/d/search.htmld?q=wid%3Aidentifier&state=searchCategory-Workday"
+    replace 'instance' with (vars.instance default '') 
+    replace 'identifier' with (vars.lastWdid default '')
+output application/json
+
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "90",
+	IntegrationAction: "gsm to workday",
+	WorkdayTenant: vars.instance default '',
+	Messageinfo: "Job running",
+	MessageDetails: "Workday job running.",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Id: " ++ (vars.lastWdid default "") ++ "<br>
+sFTP: " ++ ( Mule::p("wdexchangerates.sftp.username") default "") ++ "@" ++ ( Mule::p("wdexchangerates.sftp.hostname") default "") ++ "<br>
+Link: " ++ connection ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2workday/currency-conversion-rates-write.xml",
+	MessageUniqueId: "3a2f3767-d764-4c50-9146-a0148f9b0e851"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<flow-ref doc:name="email-building" doc:id="a0209d83-9e54-4001-bc2d-166626bcd328" name="email-building" />
+						<flow-ref doc:name="sendEmail" doc:id="c6e43de1-b913-407d-b7d3-4acb3cd4b93a" name="sendEmail" />
+			
+</when>
+			<otherwise>
+				<set-variable value='#[payload.Details default ""]' doc:name="Workday Error Message" doc:id="f5fe0f31-5ee1-4a2a-94e8-6eda07fce9af" variableName="errorMessage" />
+				<flow-ref doc:name="Remove wdid from object store" doc:id="c8436653-371d-4205-927c-98bd7b584f24" name="remove-wdid-from-object-store" />
+				<ee:transform doc:name="Prepare email body" doc:id="4bc623ae-fa93-49ea-ac01-551725412b4f">
+					<ee:message />
+					<ee:variables>
+								<ee:set-variable resource="dwl/mapping/gsm2workday/exchangerates/job-completed-email.dwl" variableName="emailContentdetails" />
+					
+</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="email-building" doc:id="ff151250-d052-40b1-8780-eb8fb86c5032" name="email-building" />
+				<flow-ref doc:name="sendEmail" doc:id="58af3966-cd31-46b8-8581-8cafcad74581" name="sendEmail" />
+			</otherwise>
+		</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="No wdid in object store" doc:id="2e6977e7-f0b0-48be-9895-ec1a12689eab" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No Workday job Id found in object store&quot; &#10;}]">
+				</logger>
+				<ee:transform doc:name="Prepare email body" doc:id="8714790d-1ca3-4f13-8e6c-a899bbbad539" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+/*
+* INT 90 - Mapping Sync exchange rates
+* 20250430 - Marius Paraschiv + Add the mapping field for tenant
+* 20250925 - Marius Paraschiv + Add the integration action parameter
+*/
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "90",
+	IntegrationAction: "gsm to workday",
+	WorkdayTenant: 'n/a',
+	Messageinfo: "No job running",
+	MessageDetails: "No Workday job running.",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Id: <br>
+sFTP: " ++ ( Mule::p("wdexchangerates.sftp.username") default "") ++ "@" ++ ( Mule::p("wdexchangerates.sftp.hostname") default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2workday/currency-conversion-rates-write.xml",
+	MessageUniqueId: "3a2f3767-d764-4c50-9146-a0148f9b0e851"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="email-building" doc:id="eb8dd339-4bab-44df-8cdb-482f2f6692de" name="email-building" />
+				<flow-ref doc:name="sendEmail" doc:id="2d03f523-f368-436d-bbe3-44c9027d9a34" name="sendEmail" />
+			
+</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="retrieve-wdid-from-object-store" doc:id="adb6a911-2563-4f5f-8f5e-3715bebd292f" >
+		<logger level="INFO" doc:name="Start of retrieve wd id" doc:id="485fa4bf-d3ca-4bd2-a6b4-a844ed55b224" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of retrieve workday job id from object store&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Request to retrieve wd id" doc:id="7fe7c79e-1d24-49a0-8f26-adc52c3ea18f" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.currencyconversion.getId.action'),
+	"objecttype": p('objecstoretypes.currencyconversion.getId.type')
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End of retrieving wd id" doc:id="1ef102f6-2e49-47d2-9353-c041397b38db" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieving workday job id&quot; &#10;}]" />
+		<ee:transform doc:name="Object store wdid" doc:id="fb0b5bb3-fcd7-454c-bb1d-a2d4d71034e8">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="lastWdid" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.objectproperties.wdid[0]]]></ee:set-variable>
+				<ee:set-variable variableName="osUid" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.uid]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="add-wdid-in-object-store" doc:id="1665a33b-22be-405b-ada2-e143a563beed" >
+		<logger level="INFO" doc:name="Start of store wd id" doc:id="1616165c-0ec3-496b-8693-5022f8b0a1a6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start adding workday job id in object store&quot; &#10;}]" />
+		<http:request method="POST" doc:name="Request to object store to update" doc:id="8f1acd6f-0bd4-465a-832c-cfa6e770e38b" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.updateWdid]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End of storing wd id" doc:id="2185d676-b22f-4220-b87b-25af7d135c22" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of storing workday job id&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="remove-wdid-from-object-store" doc:id="9f1bd16c-02d1-4530-b660-4e699ffb1c52" >
+		<logger level="INFO" doc:name="Start of remove wd id" doc:id="3744ceb3-c46f-4c82-80ab-f5014e506f17" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start removing workday job id from object store&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Request to remove wd id" doc:id="edc00cf2-f698-4df5-a37a-7ec9b1b48a70" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": "delete",
+	"propertyvalue": vars.osUid[0]
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End of removing wd id" doc:id="88c46a1b-0f92-4565-a88f-da64e911deb1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of removing workday job id&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="email-building" doc:id="bd7d140f-44e3-44a0-87b0-2c5b62022f88" >
+		<ee:transform doc:name="Create email body" doc:id="a2967bbb-203b-4871-8ffc-071b6781d1f7">
+			<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+		</ee:transform>
+<!-- [STUDIO:"Transform Error object into json and store it in the payload"]		<ee:transform doc:name="Transform Error object into json and store it in the payload" doc:id="544c4f4d-e6a5-4aa1-875a-4fae31b9eefb">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContent"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	environment: Mule::p('mule.env'),
+	sourcodedetails: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2workday/currency-conversion-rates-write.xml"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+<!-- [STUDIO:"emailContent"]		<set-variable value="Email sent from Mulesoft" doc:name="emailContent" doc:id="32ef9f29-6379-41dd-afe2-b0f14480a0a1" variableName="emailContent"/> [STUDIO] -->
+		<set-variable value="${email.exchangeratessystem.fromaddress}" doc:name="Email from address" doc:id="97f1005d-fe37-4710-9ff8-f9d41dfc4ca5" variableName="fromAddress"/>
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.ExchangeRatesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="Email to address" doc:id="cffb9345-5b88-4b2a-9032-96b4b1b7bb85" variableName="toAddress"/>
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [FIN - GSM2Workday] [Int#90 (Exchange Rates)] [Informative]&quot;]" doc:name="Email subject" doc:id="4e4349fa-7760-4998-8fb3-3f3ce5c497a8" variableName="emailSubject"/>
+<!-- [STUDIO:"emailSubject1"]		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] UNORE Currency Conversion Rates Inbound was correctly written to SFTP&quot;]" doc:name="emailSubject1" doc:id="d6da0182-9070-4ee1-91d9-d27b97c0000e" variableName="emailSubject" /> [STUDIO] -->
+	</sub-flow>
+	<flow name="file-creation" doc:id="e54634bc-145b-4037-b7fa-d6b31dfa39e0" >
+		<logger level="INFO" doc:name="Before Creating and Sending Currency Conversion Rates File" doc:id="a118cea7-d4c2-4691-831a-7d541fabeb53" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Creating and Sending Currency Conversion Rates File&quot; &#10;}]" />
+		<ee:transform doc:name="fileName" doc:id="993cac4a-e118-45a3-b514-13f42b45a0b0">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="fileName"><![CDATA[%dw 2.0
+output application/json
+---
+
+"exchangerates" ++ "__" ++ vars.messageId ++ "__" ++ (now() as String {format: "uuuuMMdd_HHmm"}) ++ ".csv"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Writing to SFTP (debug, write xml source file)" doc:id="253dc0cc-b0a6-41c8-9b95-0cd777372ce8" name="currency-conversion-rates-writing-xmlsource" />
+		<ee:transform doc:name="Transform source as is for debug" doc:id="2a95b08c-4672-4f6f-aef6-82d83dcd300c" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="debuginputrates" ><![CDATA[%dw 2.0
+output application/csv 
+/*
+ * 20230501 - Jerome Carton: 
+ * 20250430 - Marius Paraschiv + Update the mapping according to gsm data set
+ */
+var readyPayload = (payload.UN_OPERATIONAL_RATES_DATASET pluck (value, key, index) -> {
+  (key): value
+} )
+---
+readyPayload map
+{
+    fromCurrency: $.UN_OPERATIONAL_RATES.FROM_CURRENCY,
+    toCurrency: $.UN_OPERATIONAL_RATES.TO_CURRENCY,
+    conversionRate: $.UN_OPERATIONAL_RATES.CURRENCY_RATE,
+    conversionDate: $.UN_OPERATIONAL_RATES.CONVERSION_START_DATE,
+    conversionType: $.UN_OPERATIONAL_RATES.CURRENCY_RATE_TYPE,
+    unCurrencyCode: $.UN_OPERATIONAL_RATES.TO_CURRENCY,
+    conversionRate: $.UN_OPERATIONAL_RATES.CURRENCY_RATE,
+    effectiveTimestamp: $.UN_OPERATIONAL_RATES.CONVERSION_START_DATE
+}
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Mapping current rates to csv" doc:id="e39f81db-1a52-44a6-9aa1-e9d6a7b28086" name="currency-conversion-rates-mapping"/>
+		<flow-ref doc:name="Writing to SFTP  (debug, write non encrypted file)" doc:id="e19f614a-cfea-4577-bdee-1c81d4ba5b4a" name="currency-conversion-rates-writing-nonencrypted" />
+		<set-variable value="#[vars.fileName]" doc:name="attachmentName" doc:id="8b0fee94-6ddf-41e1-bf2d-cd77490be879" variableName="attachmentName" />
+		<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="10f5df16-c1f9-4ac4-985e-14196de5e090" variableName="emailAttachment" />
+		<crypto:pgp-encrypt doc:name="Pgp encrypt" doc:id="2aaf8e00-47aa-4134-8629-ec64c17afaf1" config-ref="Crypto_Pgp_WD" keyId="${onenetwork.pgp.keyid}" />
+		<flow-ref doc:name="Writing to SFTP" doc:id="298fddfb-28b4-4460-911b-4839e169c447" name="currency-conversion-rates-writing"/>
+		<logger level="INFO" doc:name="After Creating and Sending Currency Conversion Rates File" doc:id="c204bb97-2aa9-490c-9467-b5921f287cf1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Creating and Sending Currency Conversion Rates File&quot; &#10;}]" />
+		<error-handler>
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="1eeefafb-3000-4535-b806-4ea084fc6095" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [FIN] [Int#90:Exchange Rates] [Error]&quot;]" doc:name="Error email subject" doc:id="f248cbe4-2960-4d5c-8251-e5c6fcd4f18f" variableName="emailSubject" />
+<!-- [STUDIO:"Error email subject1"]				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] UNORE Currency Conversion Rates Inbound was not correctly written to SFTP&quot;]" doc:name="Error email subject1" doc:id="6ac6cacb-fe53-4473-88b4-efc9fc7ec186" variableName="emailSubject" /> [STUDIO] -->
+				<ee:transform doc:name="Prepare email body" doc:id="db300d0e-54f9-40c9-8b70-3c47587a4c4e">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+/*
+* INT 90 - Mapping file Sync exchange rates
+* 20250925 - Marius Paraschiv + Add the integration action parameter
+*/
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "90",
+	IntegrationAction: "gsm to workday",
+	Messageinfo: "Error",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+ImportFile:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2workday/currency-conversion-rates-write.xml",
+	MessageUniqueId: "ae391542-d7d0-4570-a2ab-19799a64999e"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="20995929-d5ff-4aa4-bb6e-e5fefb234c38">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+<!-- [STUDIO:"Transform Error object into json and store it in the payload"]				<ee:transform doc:name="Transform Error object into json and store it in the payload" doc:id="071df45a-c29d-4341-b060-2144804214a8">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContent"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	environment: Mule::p('mule.env'),
+	sourcodedetails: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2workday/currency-conversion-rates-write.xml",
+	filename: vars.fileName,
+	errorobject: error
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+<!-- [STUDIO:"Error email content"]				<set-variable value='#["File " ++ vars.fileName ++ " had an error while being written"]' doc:name="Error email content" doc:id="c432997c-2b5d-452a-98e0-dce289c19021" variableName="emailContent"/> [STUDIO] -->
+				<set-variable doc:name="emailAttachment" doc:id="80bde51c-8c9e-453c-bcfc-7b93819b8e51" variableName="emailAttachment" value='""'/>
+				<!-- [STUDIO:"sendEmail"]<flow-ref doc:name="sendEmail" doc:id="7b77e493-2e6d-420e-b4f8-a0a62f1772fb" name="sendEmail" /> [STUDIO] -->
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="currency-conversion-rates-mapping" doc:id="3af3e67d-9f0a-4fce-9b4d-26084861ca10" >
+		<logger level="INFO" doc:name="Before Mapping to CSV" doc:id="c149f0fc-0bf2-4ed6-af93-c4576e721581" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Mapping to CSV&quot; &#10;}]" />
+		<ee:dynamic-evaluate doc:name="Gsm to Workday mapping" doc:id="1a6ea4ad-d92b-4bc7-975f-01a50eef76fe" expression="#[vars.mappingLogic]"/>
+		<logger level="INFO" doc:name="After Mapping to CSV" doc:id="a309c8a5-b5fd-4fbf-9fee-7f8a89eda819" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Mapping to CSV&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="currency-conversion-rates-writing" doc:id="018dadc7-affe-41fc-9a5f-f87f9f946715" >
+		<logger level="INFO" doc:name="Before Writing to SFTP" doc:id="a8b2a732-77d1-43a1-b3af-4f11caf8cb36" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing to SFTP&quot; ++ Mule::p(&quot;wdexchangerates.sftp.username&quot;) ++ &quot;@&quot; ++ Mule::p(&quot;wdexchangerates.sftp.hostname&quot;) ++ Mule::p(&quot;wdexchangerates.filepath&quot;) ++ vars.fileName &#10;}]" />
+		<sftp:write doc:name="Write to SFTP" doc:id="fc12f07a-bcfa-413c-8c38-9442330f88c1" config-ref="Workday_SFTP_ExchangeRates_Config" path="#[Mule::p('wdexchangerates.filepath') ++ vars.fileName]" />
+		<logger level="INFO" doc:name="After Writing to SFTP" doc:id="1c3b8724-d2a9-4237-b8c3-394626d24094" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Writing to SFTP&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="currency-conversion-rates-writing-xmlsource" doc:id="31db2064-8676-49ed-adfb-1cabe269fb39" >
+		<logger level="INFO" doc:name="Before Writing to SFTP" doc:id="5cbc2c55-7fc7-4b10-931f-9154e56d8ce8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing to SFTP&quot; ++ Mule::p(&quot;wdexchangerates.sftp.username&quot;) ++ &quot;@&quot; ++ Mule::p(&quot;wdexchangerates.sftp.hostname&quot;) ++ Mule::p(&quot;wdexchangerates.filepath&quot;) ++ vars.fileName ++ &quot;.xml&quot; &#10;}]" />
+		<sftp:write doc:name="Write to SFTP" doc:id="3add3014-0578-453e-96bc-5c303b3fc79f" config-ref="Workday_SFTP_ExchangeRates_Config" path="#[Mule::p('wdexchangerates.filepath') ++ vars.fileName ++ &quot;.xml&quot;]" />
+		<logger level="INFO" doc:name="After Writing to SFTP" doc:id="27f47538-fbeb-438a-97d9-de426d768778" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Writing to SFTP&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="currency-conversion-rates-writing-nonencrypted" doc:id="d59ebbac-b74e-4603-830c-15e639dab9a9" >
+		<logger level="INFO" doc:name="Before Writing to SFTP" doc:id="45a72926-6970-446b-a0fc-0a4a996c86b9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing to SFTP&quot; ++ Mule::p(&quot;wdexchangerates.sftp.username&quot;) ++ &quot;@&quot; ++ Mule::p(&quot;wdexchangerates.sftp.hostname&quot;) ++ Mule::p(&quot;wdexchangerates.filepath&quot;) ++ vars.fileName ++ &quot;.nonencrypted&quot; ++ &quot; + a second file: &quot; ++ Mule::p(&quot;wdexchangerates.filepath&quot;) ++ vars.fileName ++ &quot;.source&quot; &#10;}]" />
+		<sftp:write doc:name="Write to SFTP" doc:id="daaafff5-67d1-4025-97cb-2dd99e8acf83" config-ref="Workday_SFTP_ExchangeRates_Config" path="#[Mule::p('wdexchangerates.filepath') ++ vars.fileName ++ &quot;.nonencrypted&quot;]" />
+		<sftp:write doc:name="Write to SFTP1" doc:id="faefa928-3f5e-4c24-88a2-5a84b8a779b5" config-ref="Workday_SFTP_ExchangeRates_Config" path="#[Mule::p('wdexchangerates.filepath') ++ vars.fileName ++ &quot;.source&quot;]" >
+			<sftp:content ><![CDATA[#[vars.debuginputrates]]]></sftp:content>
+		</sftp:write>
+		<logger level="INFO" doc:name="After Writing to SFTP" doc:id="17e0cdd8-e8f7-4e2c-81db-34273a9f4367" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Writing to SFTP&quot; &#10;}]" />
+	</sub-flow>
+</mule>

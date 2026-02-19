@@ -1,0 +1,44 @@
+INSERT INTO [SUP].[MS_UpdateWdBpStepStatus]
+(
+    [integrationID],
+    [batchID],
+    [eventWID],
+    [gsmStatus],
+    [wdStatus],
+    [processFlag],
+    [manualEntry],
+    [attribute1],
+    [attribute2],
+    [attribute3],
+    [attribute4],
+    [attribute5],
+    [attribute6],
+    [attribute7],
+    [attribute8],
+    [attribute9],
+    [attribute10],
+    [creationDatetime],
+    [lastUpdateTime]
+)
+VALUES
+(
+    :integrationID,
+    :batchID,
+    :eventWID,
+    :gsmStatus,
+    :wdStatus,
+    :processFlag,
+    :manualEntry,
+    :attribute1,
+    :attribute2,
+    :attribute3,
+    :attribute4,
+    :attribute5,
+    :attribute6,
+    :attribute7,
+    :attribute8,
+    :attribute9,
+    :attribute10,
+    CONVERT(VARCHAR, CAST(:creationDatetime AS DATETIME), 120),
+    CONVERT(VARCHAR, CAST(:lastUpdateTime AS DATETIME), 120)
+)

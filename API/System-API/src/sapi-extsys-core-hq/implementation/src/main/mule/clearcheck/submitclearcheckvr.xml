@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="submitclearcheckvrFlow" doc:id="b5fb1092-7033-4898-b34b-1e405bfdf90d" >
+		<set-variable value="#[payload]" doc:name="OriginalPayload" doc:id="8b32e01d-49c1-49ab-9abd-a8129da6d7e5" variableName="originalPayload" />
+		<flow-ref doc:name="gettoken" doc:id="0bbe33d9-b6ae-4cb9-b6d5-667596755a48" name="gettokenFlow"/>
+		<ee:transform doc:name="SubmitClearCheckVrRequest" doc:id="8ed94658-a957-4bab-a0de-ee498b827347">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ * 20240306 - Leonardo Fernandes
+ * updated from "token": vars.storeOauthToken.access_token,
+ * 			to "token": vars.storeOauthToken,
+ *  because it's an old storeOuathTaken object version, currently
+ * it is a String only 
+ */
+---
+{
+	"token": vars.storeOauthToken,
+	"payload": vars.originalPayload
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="b9421e0d-e6cb-407b-9785-fadd8444751c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': payload.payload default &quot;&quot;,&#10;'message': &quot;Check payload that should contain what is sent to Clearcheck for submit VR&quot;&#10;}]" />
+		<http:request method="POST" doc:name="SubmitClearCheckVrHttpRequest" doc:id="4e302eac-54a5-48b7-a7f0-5727a6f9d777" config-ref="ClearCheck_HTTP_Request_configuration" path="${clearcheck.submitclearcheckvr.path}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[payload.payload]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Bearer " ++ payload.token
+}]]]></http:headers>
+		</http:request>
+	</flow>
+</mule>

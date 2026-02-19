@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="sync-location-data-schedular" doc:id="0c9ebbad-f724-4d26-8261-f7f9093fcbdf" maxConcurrency="1">
+    <scheduler doc:name="sync location data scheduler" doc:id="effc6dd0-48b3-4ed5-8289-3c3d0ac2c73d">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2gsm.postLocationData}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="b0fe750f-8771-466c-9e81-9acec1873c60">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="da7496bc-6bde-4daa-b861-1561acf9e944">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.postLocationData as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler location data" doc:id="ded88681-7cb4-4db8-bd7e-733917efbe84" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled sync location data&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1088" doc:id="b71159e8-8c41-4de2-b40a-74d68322c248">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1088",
+	"action": "Sync location data from Workday to GSM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncLocationData/syncLocationData.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="55ac64fc-fd8a-4587-b4c8-41f56fad5079" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="95d04a94-d0e8-48b9-9d78-7571316368b5" name="azurestorageFlow"/>
+        <flow-ref doc:name="request to send location data" doc:id="4a98bc11-2e89-4da9-9cae-8454cbe932e7" name="request-post-location-data"/>
+        <logger level="INFO" doc:name="end scheduler location data" doc:id="404ad049-cfe8-47ef-8466-65bbe6c201c3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled sync location data&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler location data" doc:id="edef78cb-ade8-41ee-9a14-1ac482d564b8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled location data because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="get-location-data-status-schedular" doc:id="7c869cf5-22ba-4ab1-bf9b-2882292525b9" maxConcurrency="1">
+    <scheduler doc:name="get location data status scheduler" doc:id="917aae24-37df-4d95-b687-b3ec42697858">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2gsm.getLocationDataStatus}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="84513297-7723-47f2-a5fe-77f369b4e4c6">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="e0ee50e4-0829-42f7-8553-8798936b41f1">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.getLocationDataStatus as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler get location data status" doc:id="4227fde2-099a-47cf-a4b7-d0e79ec9828a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled get location data status&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1088" doc:id="e9c6e809-eba0-4891-b02c-2e7cfb5afdfa">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1088",
+	"action": "Sync location data status from GSM to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncLocationData/syncLocationData.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="136a3439-f04f-45a2-8c87-1e763da6521c" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="0c4e6965-323d-49b5-9c13-164e779c1d90" name="azurestorageFlow"/>
+        <flow-ref doc:name="get location data status" doc:id="3e3e8e8f-1428-4081-9dcb-4779ed623518" name="request-get-location-data-status"/>
+        <logger level="INFO" doc:name="end scheduler get location data status" doc:id="0c1bd871-289c-4b72-8b2a-92775a02bdd1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled get location data status&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler get location data status" doc:id="ebc378c0-5670-4b2c-a894-262252563bee" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled get location data status because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="request-post-location-data" doc:id="fa9b34f6-690b-4fdb-b346-8a947cb54d88">
+    <set-variable value="${integrationId.1088}" doc:name="integration id" doc:id="3d3b57ed-16c4-4a51-968d-2aa3544c207b" variableName="intId"/>
+    <logger level="INFO" doc:name="call to send location data" doc:id="53592910-b555-4fef-b218-3b70651bb0d2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call post location data of PAPI https://&quot; ++ p('papi.connectors.config.host') ++ &quot;:&quot; ++ p('papi.connectors.config.port') ++ p('papi.connectors.config.basePath') ++ p('papi.connectors.resources.locationData.path') &#10;}]"/>
+    <http:request method="POST" doc:name="post location data" doc:id="d125433f-a4ed-4ace-bf6b-aad602d851f5" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.locationData.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end call to send location data" doc:id="f4c78c42-ac3c-4ca0-95b7-dc309e4d0a52" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End call to post location data&quot;&#10;}]"/>
+  </sub-flow>
+  <sub-flow name="request-get-location-data-status" doc:id="1847640d-eedc-41e0-b698-3d2c3e68ee74">
+    <set-variable value="${integrationId.1088}" doc:name="integration id" doc:id="34def6c2-187e-4304-a6c1-b46ea983767e" variableName="intId"/>
+    <logger level="INFO" doc:name="call to get location data status" doc:id="9c1a2957-4c22-4947-b69b-1cf0d22591cd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call to get status of location data from PAPI https://&quot; ++ p('papi.connectors.config.host') ++ &quot;:&quot; ++ p('papi.connectors.config.port') ++ p('papi.connectors.config.basePath') ++ p('papi.connectors.resources.locationData.path') &#10;}]"/>
+    <http:request method="GET" doc:name="get location data status" doc:id="ceac8bf5-c03f-4532-b98e-7bc8de64146d" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.locationData.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end call to get location data status" doc:id="4eaadd29-9212-49e5-84b3-239639f06ae1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End call to get status of location data&quot;&#10;}]"/>
+  </sub-flow>
+</mule>

@@ -1,0 +1,729 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd">
+  <sub-flow name="storeprocedure-channel" doc:id="2f218d48-9dfa-4c43-85bc-abae4d526644">
+    <ee:transform doc:name="Set data parameters" doc:id="43984757-cd4c-49ff-a3df-31ed179f0608">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[3]
+}]]></ee:set-variable>
+        <ee:set-variable variableName="initData"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Generic execute outbound gsm" doc:id="afaa5a19-b01c-44fd-81e7-eb212aeba027" name="generic-execute-gsm-outbound-querySub_Flow" target="gsmCount"/>
+    <choice doc:name="Choice" doc:id="08327bbf-b0de-4098-8c69-3fa1b70222a4">
+      <when expression="#[vars.gsmCount[0].errorCount == 0]">
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.queryParams update {&#10;    case .transactionName -&gt; vars.workercore[1]&#10;}]" doc:name="Update parameter" doc:id="6c205e85-d880-4259-8fe8-4736e5d716ce" variableName="queryParams"/>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="0e70589c-0f48-4d45-82ff-7fd322452970" name="generic-execute-gsm-outbound-querySub_Flow" target="gsmWorker1"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.queryParams update {&#10;    case .transactionName -&gt; vars.workercore[2]&#10;}]" doc:name="Update parameter1" doc:id="201ace29-35b0-45b3-915b-f262c5a6e85f" variableName="queryParams"/>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="6cc2b8f7-287f-4fb4-a4fd-e5c4a5fc1c69" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow reference status data" doc:id="e010b33a-ccad-42dd-836b-f55acfd18d53" name="spm-gsm-common-data-status"/>
+        <flow-ref doc:name="sendBusinessEmail" doc:id="d55eae1d-5f6a-4010-be5c-4a8e8a1658c5" name="sendBusinessEmail"/>
+				<remove-variable doc:name="Remove errorStatus" doc:id="abb63b5d-fadf-4011-9174-84ecb8653760" variableName="errorStatus"/>
+				<remove-variable doc:name="Remove emailAttachment" doc:id="d005c5c9-c4d5-44ae-8425-68ba8470c0f6" variableName="emailAttachment"/>
+				<remove-variable doc:name="Remove attachmentName" doc:id="d8ecffaa-83fa-4edb-84d0-f958d6fdef5a" variableName="attachmentName"/>
+      </when>
+      <when expression="#[vars.gsmCount[0].errorCount &gt; 0]">
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.queryParams update {&#10;    case .transactionName -&gt; vars.workercore[0]&#10;}]" doc:name="Update parameter" doc:id="60a97e9e-d96b-4e1e-b264-3133b8cee2e1" variableName="queryParams"/>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="b8463242-313a-4833-94a9-58b4e46b0bdf" name="generic-execute-gsm-outbound-querySub_Flow" target="outputCore"/>
+        <ee:transform doc:name="Set info status  paramters" doc:id="2519a622-f56a-47d7-9a51-10b77b910960">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailAttachment"><![CDATA[%dw 2.0
+output application/csv
+---
+vars.outputCore]]></ee:set-variable>
+            <ee:set-variable variableName="attachmentName"><![CDATA[(vars.emailData.integrationId default '') ++ "-report.csv"]]></ee:set-variable>
+            <ee:set-variable variableName="errorStatus"><![CDATA[true]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Flow reference status and email" doc:id="dab9b12a-92c0-4fc0-a38b-1b8c92be03f4" name="spm-status-email-common-data"/>
+        <flow-ref doc:name="sendBusinessEmail" doc:id="b37d7b05-1f82-4dde-8ff9-8a20fb7a4dd9" name="sendBusinessEmail"/>
+				<remove-variable doc:name="Remove errorStatus" doc:id="e3b87953-0f41-4a29-b14b-5c6657580645" variableName="errorStatus" />
+				<remove-variable doc:name="Remove emailAttachment" doc:id="16f583db-7cec-41da-a740-c5128e669203" variableName="emailAttachment" />
+				<remove-variable doc:name="Remove attachmentName" doc:id="8d224fda-f902-4658-9940-8742e1ff950e" variableName="attachmentName" />
+      </when>
+      <otherwise>
+        <raise-error doc:name="Raise error message" doc:id="d558c3e6-7075-40ba-87c8-b9eafa2a203b" type="ANY" description="&quot;No error count from table details&quot;"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+  <sub-flow name="storeprocedure-channel-plan" doc:id="17a3bea5-405f-44eb-8d56-abb73641072f">
+    <ee:transform doc:name="Set data parameters" doc:id="42ccfc45-e882-475c-bdab-9397c5006c3b">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[6]
+}]]></ee:set-variable>
+        <ee:set-variable variableName="initData"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Generic execute outbound gsm" doc:id="89ef69dc-177e-4693-9a8d-dcf540298e01" name="generic-execute-gsm-outbound-querySub_Flow" target="gsmCount"/>
+    <choice doc:name="Choice" doc:id="f2a545dc-2004-4723-94d0-35278ac6f0e9">
+      <when expression="#[vars.gsmCount[0].errorCount == 0]">
+        <ee:transform doc:name="Update data parameters" doc:id="e3477bb6-55be-4a02-92a3-4c439b735ca6">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[1]
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="106392a9-2d1f-4b74-938a-fd9a2cb4d034" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow reference status" doc:id="e401e01a-3d50-4107-9944-8fa193805dfa" name="spm-gsm-common-data-status"/>
+        <ee:transform doc:name="Update data parameters1" doc:id="ef66609a-1edf-4026-8412-c7824e41f0da">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.initData]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[2]
+}]]></ee:set-variable>
+						<ee:set-variable variableName="salesforceOfIntegrationStatus" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.salesforceOfIntegrationStatus update {
+    case .objectName -> 'SPM_WorkplanFinancialApprover__c'
+}]]></ee:set-variable>
+						<ee:set-variable variableName="initSalesforceOfStatus" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.salesforceOfIntegrationStatus]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="4d7afdee-113e-4ba7-b039-58f5e6cbd19c" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow reference status" doc:id="6d6aca8c-ba36-478b-b45c-d142edebe224" name="spm-gsm-common-data-status" />
+				<ee:transform doc:name="Update data parameters2" doc:id="4f05c47a-ef26-4730-8ac6-7fa14776c605">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.initData]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[3]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+output application/json
+---
+vars.initSalesforceOfStatus update {
+    case .objectName -> 'ampi__Activity__c'
+    case .details -> vars.initSalesforceOfStatus.details ++ {
+        "SPM_WD_WorkplanTask_ID__C": "",
+        "SPM_WD_WorkplanTopTask_ID__C": ""
+    }
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="8370ae6a-cfd5-4ebd-9c0e-b5e1e75cc9f9" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow reference status" doc:id="dbb12224-4d59-4955-b71b-2c89f20900e2" name="spm-gsm-common-data-status"/>
+				<ee:transform doc:name="Update data parameters3" doc:id="a5ed5da6-0a4a-4d6c-a985-038906255489">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.initData]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[4]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+output application/json
+---
+vars.initSalesforceOfStatus update {
+    case .objectName -> 'SPM_PlannedCost__c'
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="3702b694-b36e-4664-adaf-bbef80357d37" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow reference status" doc:id="c052bb90-26df-41b3-88b3-bb0b5dcab5e6" name="spm-gsm-common-data-status"/>
+        <ee:transform doc:name="Update data parameters4" doc:id="4e5c626f-0647-4ce1-a1d6-81c0d619f348">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.initData]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[5]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+output application/json
+---
+vars.initSalesforceOfStatus update {
+    case .objectName -> 'SPM_FundingSource__c'
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+				<flow-ref doc:name="Generic execute outbound gsm" doc:id="40be13e5-d6a1-4bcc-bb0a-3aa3fbb1a65d" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow reference status" doc:id="8faca723-dd6d-438a-9923-cb37c01eec50" name="spm-gsm-common-data-status"/>
+        <flow-ref doc:name="sendBusinessEmail" doc:id="e137cc96-7fa7-4323-92fd-82e1798b4845" name="sendBusinessEmail"/>
+				<remove-variable doc:name="Remove errorStatus" doc:id="3eb91f18-006e-45be-936e-078bdb1e6d97" variableName="errorStatus" />
+				<remove-variable doc:name="Remove emailAttachment" doc:id="8cb3d0d3-6b9a-46bb-ab4e-68edf8208cb4" variableName="emailAttachment" />
+				<remove-variable doc:name="Remove attachmentName" doc:id="dc99a24b-d63c-457d-88e4-3106c5b85c5c" variableName="attachmentName" />
+      </when>
+      <when expression="#[vars.gsmCount[0].errorCount &gt; 0]">
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.queryParams update {&#10;    case .transactionName -&gt; vars.workercore[0]&#10;}]" doc:name="Update parameter" doc:id="5ae54fa6-43e1-4714-b319-7257ac8d7ffc" variableName="queryParams"/>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="46eca472-1405-404b-8cd0-d13f0613bbd0" name="generic-execute-gsm-outbound-querySub_Flow" target="outputCore"/>
+        <ee:transform doc:name="Set info status  paramters" doc:id="11151f38-3337-4d2c-93a7-7371b9b9c3a6">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailAttachment"><![CDATA[%dw 2.0
+output application/csv
+---
+vars.outputCore]]></ee:set-variable>
+            <ee:set-variable variableName="attachmentName"><![CDATA[(vars.emailData.integrationId default '') ++ "-report.csv"]]></ee:set-variable>
+            <ee:set-variable variableName="errorStatus"><![CDATA[true]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Flow reference status and email" doc:id="5da3663c-52df-4c64-a880-550e022309c1" name="spm-status-email-common-data"/>
+        <flow-ref doc:name="sendBusinessEmail" doc:id="88ec582a-1b29-4d74-b9e8-9bddf0b445d2" name="sendBusinessEmail"/>
+				<remove-variable doc:name="Remove errorStatus" doc:id="a8aa0b24-156c-40de-8cdb-992b3d4a25a9" variableName="errorStatus" />
+				<remove-variable doc:name="Remove emailAttachment" doc:id="c91062ff-1e60-4e6b-85d0-aae025681b3b" variableName="emailAttachment" />
+				<remove-variable doc:name="Remove attachmentName" doc:id="cdfd5390-d7fe-44d0-80e5-26e19aa58a95" variableName="attachmentName" />
+      </when>
+      <otherwise>
+        <raise-error doc:name="Raise error message" doc:id="77ee099e-c49b-4504-9101-a522ded3d653" type="ANY" description="&quot;No error count from table details&quot;"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+  <sub-flow name="storeprocedure-channel-pe-approval" doc:id="c4cea333-dab0-40c1-b532-8bca650bd138">
+    <ee:transform doc:name="Set data parameters" doc:id="44955185-23cf-490c-9b1e-595784bb6f5d">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[4]
+}]]></ee:set-variable>
+        <ee:set-variable variableName="initData"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Generic execute outbound gsm" doc:id="1ca42d7c-4315-4352-b719-0bc5bdc39773" name="generic-execute-gsm-outbound-querySub_Flow" target="gsmCount"/>
+    <choice doc:name="Choice" doc:id="c5774845-1ef5-4d67-abea-d6c0c095444f">
+      <when expression="#[vars.gsmCount[0].errorCount == 0]">
+        <ee:transform doc:name="Update data parameters" doc:id="37477831-7f14-4ffa-ab69-d8123e841d82">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[1]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+output application/json
+---
+vars.salesforceOfIntegrationStatus update {
+    case .details -> vars.salesforceOfIntegrationStatus.details ++ {
+        "SPM_WD_WorkplanTask_ID__C": "",
+        "SPM_WD_WorkplanTopTask_ID__C": ""
+    }
+}]]></ee:set-variable>
+            <ee:set-variable variableName="initSalesforceOfStatus"><![CDATA[%dw 2.0
+output application/json
+---
+vars.salesforceOfIntegrationStatus]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="2e2bca08-809a-43a4-88af-a06272994251" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow reference status" doc:id="1f8dbd81-c7ec-4527-b73a-cf8f83d175f7" name="spm-gsm-common-data-status"/>
+        <ee:transform doc:name="Update data parameters1" doc:id="ac3bbf43-28f9-4582-afc9-3c615ab6194e">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.initData]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[2]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+output application/json
+---
+vars.initSalesforceOfStatus update {
+    case .objectName -> 'SPM_PlannedCost__c'
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Generic execute outbound gsms" doc:id="ec963837-b005-4d95-a75e-1977dd9e26fb" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow reference status" doc:id="16cdebcc-7feb-4137-a528-a8b615e698c3" name="spm-gsm-common-data-status"/>
+        <ee:transform doc:name="Update data parameters2" doc:id="4a8be542-4b5e-4509-8eb6-4921dd348be6">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.initData]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercore[3]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+output application/json
+---
+vars.initSalesforceOfStatus update {
+    case .objectName -> 'SPM_FundingSource__c'
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="a0f9bd4d-72bd-4686-b130-36fe45460fa4" name="generic-execute-gsm-outbound-querySub_Flow"/>
+        <flow-ref doc:name="Flow status of integration" doc:id="edf6825c-c6a4-44b2-ad2a-3b0c388b184e" name="spm-gsm-common-data-status"/>
+        <flow-ref doc:name="sendBusinessEmail" doc:id="3d423141-d5b3-4b79-ba05-6735816bc222" name="sendBusinessEmail"/>
+				<remove-variable doc:name="Remove errorStatus" doc:id="df41eae7-ac68-43f4-a251-4c96b5d5f0a9" variableName="errorStatus" />
+				<remove-variable doc:name="Remove emailAttachment" doc:id="da8eabcf-679e-457d-a60a-b4438d90fcb8" variableName="emailAttachment" />
+				<remove-variable doc:name="Remove attachmentName" doc:id="1348d2cb-0f28-4fcb-8942-ef8552ba657a" variableName="attachmentName" />
+      </when>
+      <when expression="#[vars.gsmCount[0].errorCount &gt; 0]">
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.queryParams update {&#10;    case .transactionName -&gt; vars.workercore[0]&#10;}]" doc:name="Update parameter" doc:id="0c413a57-3016-4547-ad01-644648b77ab3" variableName="queryParams"/>
+        <flow-ref doc:name="Generic execute outbound gsm" doc:id="eb54d64c-e662-4bdf-bff4-cebc99f7f887" name="generic-execute-gsm-outbound-querySub_Flow" target="outputCore"/>
+        <ee:transform doc:name="Set info status  paramters" doc:id="33e7e6b7-317b-4058-be12-9bf2543b5b66">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailAttachment"><![CDATA[%dw 2.0
+output application/csv
+---
+vars.outputCore]]></ee:set-variable>
+            <ee:set-variable variableName="attachmentName"><![CDATA[(vars.emailData.integrationId default '') ++ "-report.csv"]]></ee:set-variable>
+            <ee:set-variable variableName="errorStatus"><![CDATA[true]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Flow reference status and email" doc:id="5807e386-6545-4322-aadc-d139c977aaf7" name="spm-status-email-common-data"/>
+        <flow-ref doc:name="sendBusinessEmail" doc:id="c8ac47a5-a366-4978-9705-e66fe5f044ea" name="sendBusinessEmail"/>
+				<remove-variable doc:name="Remove errorStatus" doc:id="8293a739-b489-432b-a7ed-48334b517a75" variableName="errorStatus" />
+				<remove-variable doc:name="Remove emailAttachment" doc:id="3460d2e9-de1c-40f8-8ccf-f3d269f788c4" variableName="emailAttachment" />
+				<remove-variable doc:name="Remove attachmentName" doc:id="3bfcfba7-6565-4f26-8af8-318416b39a5b" variableName="attachmentName" />
+      </when>
+      <otherwise>
+        <raise-error doc:name="Raise error message" doc:id="c15342fc-e625-4860-a110-26654d47cf5f" type="ANY" description="&quot;No error count from table details&quot;"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+  <sub-flow name="spm-status-email-common-data" doc:id="f582dbd0-04c0-4c6e-979a-cf2b240769b3">
+    <logger level="INFO" doc:name="Start data status and email" doc:id="0109d78e-1326-4a75-80b2-4d981fd3d4dc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start data status and email for sf&quot; &#10;}]"/>
+    <try doc:name="Try" doc:id="aee36ce6-f804-4e54-9c16-61e81de518f9">
+      <flow-ref doc:name="Flow status of integration" doc:id="ef4c0440-5773-462f-8124-d83ea6a3c495" name="inform-salesforce-of-integration-status"/>
+      <validation:is-true doc:name="Check parameter" doc:id="4ea3e156-a040-46b1-b2aa-fea48a846788" config-ref="Validation_Config" expression="#[payload.successful == true]" message="#[payload.items.exception.message reduce $]"/>
+      <flow-ref doc:name="Flow send email" doc:id="cdebc5c2-746f-406e-94fc-27581d62069a" name="genericPrepareAndSendEmail"/>
+      <error-handler>
+        <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="3e5f6eed-64ff-4b30-9719-3d6c03449c42">
+          <flow-ref doc:name="Flow send email" doc:id="2a682aaa-7c19-48f3-838b-55177d722e29" name="genericPrepareAndSendEmail"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <logger level="INFO" doc:name="End data status and email" doc:id="7b7fbb16-5c5f-4ca4-bac5-6b5013adf8d6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End data status and email for sf&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="spm-gsm-common-data-status" doc:id="f304d05a-28b7-48db-a5c5-cbc58cb86041">
+    <logger level="INFO" doc:name="Start data status" doc:id="e10a2f37-7187-4345-9905-165e0580e233" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start data status for salesforce&quot; &#10;}]"/>
+    <set-variable value="#[[]]" doc:name="Set variable acc" doc:id="5fff7f71-9b0e-406f-8915-3ee24b1ee6b2" variableName="accumulator"/>
+    <foreach doc:name="For Each" doc:id="b1df26c8-7450-4948-a118-b0e566c380fe" collection="#[payload]">
+      <ee:transform doc:name="Data mapping identifier" doc:id="81c92697-a7aa-4b89-a483-a61cb1126bb8">
+        <ee:message>
+          <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[payload]]]></ee:set-payload>
+        </ee:message>
+        <ee:variables>
+          <ee:set-variable variableName="id"><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <try doc:name="Try" doc:id="eaaf4730-388e-4b27-a360-1ecc2e4a9df4">
+				<flow-ref doc:name="Flow status of integration" doc:id="de7ab9a0-ea08-40af-bc52-ebc132d7a1b3" name="inform-salesforce-of-integration-status"/>
+        <error-handler>
+          <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="54be6b3e-8986-45a2-8be3-5aea8b98da6c">
+            <logger level="INFO" doc:name="Adding to Failed Queue" doc:id="17c099e2-7022-4049-8d54-7b20623c07e8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Event processing failed queue&quot; &#10;}]"/>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    typeobject: vars.dataOs[0].typeobject,&#10;    uniquekey: vars.dataOs[0].uniquekey,&#10;    objectproperties:&#10;    {&#10;        inetgrationid: vars.dataOs[0].objectproperties.inetgrationid,&#10;        retry: (vars.dataOs[0].objectproperties.retry default 0) + 1,&#10;        batchId: vars.dataOs[0].objectproperties.batchId,&#10;  data: vars.dataOs[0].objectproperties.data&#10;    }&#10;}]" doc:name="Set variable query os" doc:id="11a5ea98-164c-405c-a3a5-5d02cd686aa9" variableName="addQueryOs"/>
+            <choice doc:name="Choice" doc:id="3becbbfd-d68c-447f-9a3f-d84ae6fe8f42">
+              <when expression="#[vars.addQueryOs.objectproperties.retry &gt; (vars.globalconfigvariable.Schedulers.SF.maxRetriesPerEventFailure as Number)]">
+                <set-variable value="#[output application/java&#10;---&#10;{&#10; &quot;action&quot;: &quot;delete&quot;,&#10; &quot;propertyvalue&quot;: vars.identUd&#10;}]" doc:name="Set remove param" doc:id="0be779cf-27d6-43c1-ab2f-73d770323f09" variableName="removeQueryOs"/>
+                <flow-ref doc:name="Flow remove batch id" doc:id="57539b23-9582-4bc2-b65c-12338bb0433a" name="remove-batchId"/>
+                <ee:transform doc:name="Set email data   and status" doc:id="d68f22f7-004c-48c5-a697-d918bd82b2da">
+                  <ee:message/>
+                  <ee:variables>
+                    <ee:set-variable variableName="errorStatus"><![CDATA[true]]></ee:set-variable>
+                    <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/json
+---
+vars.emailData update {
+	case .toAddress -> vars.globalconfigvariable.Notifications.SPM.planningSpmToAddress default "" as String splitBy(';')
+    case .transactionDetails! -> "Manage the status in Salesforce for the batch id " ++ (vars.dataOs[0].objectproperties.batchId default '')
+}]]></ee:set-variable>
+                  </ee:variables>
+                </ee:transform>
+              </when>
+              <otherwise>
+                <flow-ref doc:name="Flow reference add id" doc:id="19ba67f3-683e-4717-ae8b-cdd99e95710e" name="add-batchId"/>
+              </otherwise>
+            </choice>
+          </on-error-propagate>
+        </error-handler>
+      </try>
+      <choice doc:name="Choice" doc:id="1a12de27-af2c-47ab-be3c-b6c3f403e750">
+        <when expression="#[payload.successful != true]">
+          <ee:transform doc:name="Transform data message" doc:id="fc2f1163-8e60-415c-81b5-32094d66133d">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable variableName="accumulator"><![CDATA[%dw 2.0
+/*
+* 20250728 - Marius Paraschiv + Add function mapping reference accumulator
+*/
+output application/json skipNullOn="everywhere"
+---
+vars.accumulator ++ [{
+    id: if(!isBlank(vars.id.pcLineId)) vars.id.pcLineId
+        else if (!isBlank(vars.id.projectPartyId)) vars.id.projectPartyId
+        else if (!isBlank(vars.id.projectId)) vars.id.projectId
+        else if (!isBlank(vars.id.positionPlanLineId)) vars.id.positionPlanLineId
+        else if (!isBlank(vars.id.fsLineId)) vars.id.fsLineId
+    else null,
+    status: "error",
+    message: payload.items.exception.message reduce $
+}]]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </when>
+        <otherwise>
+          <logger level="INFO" doc:name="No data status" doc:id="eddb67c4-00fe-447a-89eb-26d9fca77c8a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No data status&quot; &#10;}]"/>
+        </otherwise>
+      </choice>
+    </foreach>
+    <choice doc:name="Choice" doc:id="53e56ac6-bd33-468a-8497-801454306ae9">
+      <when expression="#[sizeOf(vars.accumulator) &gt; 0]">
+        <ee:transform doc:name="Set info status  paramters" doc:id="f457a9ec-08ab-4072-a709-d03926c93cfe">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailAttachment"><![CDATA[%dw 2.0
+output application/csv
+---
+vars.accumulator]]></ee:set-variable>
+            <ee:set-variable variableName="attachmentName"><![CDATA[(vars.emailData.integrationId default '') ++ "-report.csv"]]></ee:set-variable>
+            <ee:set-variable variableName="errorStatus"><![CDATA[true]]></ee:set-variable>
+						<ee:set-variable variableName="emailData" ><![CDATA[%dw 2.0
+output application/java
+---
+(vars.emailData default {}) update {    
+    case .transactionDetails -> (vars.emailData.transactionDetails default "") ++ 
+    "<br> This email is part of a batch where you can receive multiple emails with the same correlation id: " ++ correlationId
+    case .transactionDetails! -> "This email is part of a batch where you can receive multiple emails with the same correlationId: " ++ correlationId
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Flow send email" doc:id="cfeb080c-ee3f-4bad-86ad-d48b1ded730e" name="genericPrepareAndSendEmail"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="No data status" doc:id="4b4218d2-c37f-4fa9-aff4-d81a6d1a8ecd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No data status&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="Start data status" doc:id="ff371f9b-32fe-4185-bd94-134ba1f37fc4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start data status for salesforce&quot; &#10;}]"/>
+  </sub-flow>
+	<sub-flow name="retrieve-batchId" doc:id="919a84c7-2b5f-47ca-943c-d74f404ffa1d">
+    <logger level="INFO" doc:name="Start retrieve batch id" doc:id="522d9f93-5e2a-434a-abd2-eee8d67b00f7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;  message: &quot;Start of retrieve batch id. retrieveQueryOs=&quot; ++&#10;    (&#10;      if (vars.retrieveQueryOs? and vars.retrieveQueryOs != null)&#10;        write(vars.retrieveQueryOs, &quot;application/json&quot;)&#10;      else&#10;        &quot;NOT_SET&quot;&#10;    )&#10;}]"/>
+    <http:request method="GET" doc:name="Request to retrieve id" doc:id="f258999a-1bac-4e75-bdd8-b596acebeb92" config-ref="HTTP_Request_configuration_PAPI_BMS_Core" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+vars.retrieveQueryOs]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End of retrieve batch id" doc:id="d0ee32d8-ca2f-404e-8560-f194cff2bc2c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;End of retrieve batch id. Check payload for the result&quot;&#10;}]"/>
+  </sub-flow>
+  <sub-flow name="add-batchId" doc:id="51066197-747d-4a38-9d62-18b36b52f4ee">
+    <logger level="INFO" doc:name="Start of store batch id" doc:id="cdbcd579-865b-4475-919f-adfc27390d4a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of store batch id&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Request to add id" doc:id="1db0b605-5fd0-4113-bc46-cc22795de7fb" config-ref="HTTP_Request_configuration_PAPI_BMS_Core" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.addQueryOs]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End of store batch id" doc:id="ba789eed-dd01-4ba4-8ff4-891fa36e4473" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of store batch id&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="remove-batchId" doc:id="7a41e9ad-c7a0-4aad-b351-86eeaf95d157">
+    <logger level="INFO" doc:name="Start of remove batch id" doc:id="d8b04c7a-42c9-45f2-aefc-7753081b4ce5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of remove batch id&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Request to remove id" doc:id="f6478282-3251-4b44-bbf3-a7afa8446c3f" config-ref="HTTP_Request_configuration_PAPI_BMS_Core" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+vars.removeQueryOs]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End of remove batch id" doc:id="61f22be8-5417-4037-88fd-4767ff1df65d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of remove batch id&quot; &#10;}]"/>
+  </sub-flow>
+  <flow name="spm-gsm-common-queue-label" doc:id="95ed9fbc-30f2-4cbb-b9bc-a3e25840549b">
+    <logger level="INFO" doc:name="start ack/nack label queue" doc:id="18ba44d6-892c-4c0f-b2e8-38b4b0f618ac" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of ack or nack based on label queue&quot; &#10;}]"/>
+    <choice doc:name="choice" doc:id="32457441-2d14-4f61-bcc2-970d2503da16">
+      <when expression="#[attributes.label &gt; ((vars.globalconfigvariable.Retries.threshold default &quot;864&quot;) as Number)]">
+        <azure-service-bus-messaging:abandon-message doc:name="platform event nack" doc:id="10ea64a1-22ae-46d3-bebe-e0c8645e981e" config-ref="Azure_Service_Bus_Messaging_Connector_Config" lockToken="#[vars.lockToken]">
+					<reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}" />
+				</azure-service-bus-messaging:abandon-message>
+        <logger level="INFO" doc:name="Logger" doc:id="c119a1d6-2c92-4856-a803-a7331a180e5b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Sending a NACK. attributes.deliveryCount = &quot; ++ ((attributes.deliveryCount default -1) as String)&#10;}]"/>
+        <try doc:name="Try" doc:id="4f177aad-34d9-4e85-a21c-17723244d3ca">
+          <validation:is-true doc:name="Is true" doc:id="4c0c11f2-2386-4aa0-895e-6019b7e213b7" config-ref="Validation_Config" expression="#[attributes.deliveryCount &lt; ((vars.globalconfigvariable.Retries.maxDeliveryCount default &quot;0&quot;) as Number)]" message="#[&quot;The message was queued &quot; ++ attributes.label ++ &quot; times. Now, it is moved into the dead letter queue.&quot;]"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="8430ea0c-d453-4ef2-9988-f78d1ad5a99e">
+							<flow-ref doc:name="Flow send email" doc:id="290cc32b-c805-40db-9e92-37fbfd551634" name="genericPrepareAndSendEmail"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="set parameters data" doc:id="2fb02bfd-0264-44af-8696-15ad981f8703">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="label"><![CDATA[attributes.label + 1]]></ee:set-variable>
+            <ee:set-variable variableName="scheduledEnqueue"><![CDATA[%dw 2.0
+/*
+* 20251002 - Marius Paraschiv + Mapping the function for time label struct
+* 20251219 - Alex Stan increase the number of retries
+* 20251222 - Jerome Carton: always use 5 minutes delay + changed attributes.label > 288. That means retry during 24 hours
+* 20251224 - Jerome Carton: added value from global config file
+*/
+output application/java
+var periodStr = vars.globalconfigvariable.Retries.period default "PT5M"
+var durationVal = periodStr as Period
+fun timeLabelStruct(/*label*/) = ( do {
+    fun timer(time) = (now() + time) as LocalDateTime {format: "yyyy-MM-dd HH:mm:ss.SSS"}
+    ---
+    /*label match {
+        case '1' -> timer(|PT2M|) 
+        case '2' -> timer(|PT5M|)
+        case label if (label>=3 and label<=10) -> timer(|PT8M|) 
+        else -> null
+	}*/
+    //timer(|PT5M|)
+    timer(durationVal)
+	})
+---
+//timeLabelStruct(attributes.label)
+timeLabelStruct()]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <azure-service-bus-messaging:complete-message doc:name="platform event ack" doc:id="d3ae6c22-5501-40ea-987d-78186772bee1" config-ref="Azure_Service_Bus_Messaging_Connector_Config" lockToken="#[vars.lockToken]">
+					<reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}" />
+				</azure-service-bus-messaging:complete-message>
+        <logger level="INFO" doc:name="Logger" doc:id="b8cc5743-a607-4acb-800d-6fd1302f1dfc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Sending a ACK. attributes. Resending the message into the queue. deliveryCount = &quot; ++ ((attributes.deliveryCount default -1) as String)&#10;++ &quot;. scheduledEnqueue = &quot; ++ (&#10;  if (vars.scheduledEnqueue == null)&#10;            &quot;null&quot;&#10;        else if (vars.scheduledEnqueue is String)&#10;          vars.scheduledEnqueue&#10;        else if (vars.scheduledEnqueue is LocalDateTime)&#10;          (vars.scheduledEnqueue as String { format: &quot;yyyy-MM-dd HH:mm:ss.SSS&quot; })&#10;        else if (vars.scheduledEnqueue is DateTime)&#10;          (vars.scheduledEnqueue as String { format: &quot;yyyy-MM-dd HH:mm:ss.SSS&quot; })&#10;        else&#10;          (vars.scheduledEnqueue as String)&#10;       )&#10;}]"/>
+        <flow-ref doc:name="flow send message event " doc:id="84231144-7f65-47e1-9f44-98bfe1652117" name="send-message-to-queue"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end ack/nack label queue" doc:id="ff164ac6-e3c8-45a6-a939-df8c48547991" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of ack or nack based on label queue&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="sendBusinessEmail" doc:id="e60cef79-0848-4815-99c4-59249c62f373">
+    <logger level="INFO" doc:name="start send business email" doc:id="70957cc1-b603-4ebf-91ab-d9cd74fb055b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start send business email&quot; &#10;}]"/>
+    <ee:transform doc:name="queryParams" doc:id="831fb172-d3be-43d3-b108-5da53896edd4">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> 'businessNotification'
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Get email projectNumber taskNumber from GSM" doc:id="6184b5f1-aaaf-4620-9561-19d3ad5d4d0f" name="generic-execute-gsm-outbound-querySub_Flow" target="businessEmail"/>
+    <logger level="WARN" doc:name="gsm staging response" doc:id="d0739044-fed2-48e3-aa9f-68d75bf34b43" message="#[%dw 2.0&#10;output application/json&#10;&#10;var projectNumber = vars.businessEmail[0].projectNumber default &quot;&quot;&#10;var createdByEmail = vars.businessEmail[0].createdByEmail default &quot;&quot;&#10;var roleApproverEmail = vars.businessEmail[0].roleApproverEmail default &quot;&quot;&#10;var taskNumber = vars.businessEmail[0].taskNumber default &quot;&quot;&#10;var taskManagerPersonEmail = vars.businessEmail[0].taskManagerPersonEmail default &quot;&quot;&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM response for intId: &quot; ++ vars.emailData.integrationId ++ &quot; projectNumber: &quot; ++ projectNumber ++ &quot; taskNumber: &quot; ++ taskNumber ++ &quot; createdByEmail: &quot; ++ createdByEmail ++ &quot; roleApproverEmail: &quot; ++ roleApproverEmail ++ &quot; taskManagerPersonEmail: &quot; ++ taskManagerPersonEmail}]"/>
+    <ee:transform doc:name="validate response" doc:id="5f0c78d3-b89d-4073-8688-976ec3cf56b8">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="isValid"><![CDATA[%dw 2.0
+output application/json
+var regexEmail = /^[^.][a-zA-Z0-9.!#$%&’*+\/=?^_`{|}~-]+@[a-zA-Z0-9-](?!.*?\.\.)[^_ ; ,<>\/\\]+(?:\.[a-zA-Z0-9-]+)[^.]*$/
+
+//24,201,25
+var projectNumber = vars.businessEmail[0].projectNumber
+var createdByEmail = vars.businessEmail[0].createdByEmail
+
+//24,201
+var roleApproverEmail = vars.businessEmail[0].roleApproverEmail
+
+//25
+var taskNumber = vars.businessEmail[0].taskNumber
+var taskManagerPersonEmail = vars.businessEmail[0].taskManagerPersonEmail
+
+fun validateEmail(email) = if ("${mule.env}" == "uat" or "${mule.env}" == "pro")
+    email matches regexEmail
+    else true
+---
+if (["24", "201"] contains vars.emailData.integrationId)
+!isEmpty(projectNumber) and validateEmail(createdByEmail) and validateEmail(roleApproverEmail)
+else
+if (["25ap", "25pe"] contains vars.emailData.integrationId)
+!isEmpty(projectNumber) and !isEmpty(taskNumber) and validateEmail(createdByEmail) and validateEmail(taskManagerPersonEmail)
+else false
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="5dfbba5c-3e50-4adf-8ed7-87d8b3d3921e">
+      <when expression="#[vars.isValid]">
+        <ee:transform doc:name="emailSubject" doc:id="e3ffe64a-79f3-4b6f-ab69-9f1440f09fca">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="emailSubject"><![CDATA[%dw 2.0
+output application/java
+var subjectText = vars.emailData.integrationId match {
+  case "24" -> "${24.businessNotification.subject}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber
+  case "201" -> "${24.businessNotification.subject}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber
+  case "25ap" -> ("${25pe.businessNotification.subject}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber) replace "{taskNumber}" with vars.businessEmail[0].taskNumber  
+  case "25pe" -> ("${25pe.businessNotification.subject}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber) replace "{taskNumber}" with vars.businessEmail[0].taskNumber  
+  else -> null
+}
+---
+if(error != null or vars.errorStatus == true)
+"[" ++ Mule::p('mule.env') ++ "] [" ++ vars.emailData.integrationId ++ subjectText ++ "] [Error]"
+else 
+"[" ++ Mule::p('mule.env') ++ "] [" ++ vars.emailData.integrationId ++ subjectText ++ "] [Success]"]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[vars.emailData.fromAddress]" doc:name="emailFromAddress" doc:id="553ef7b2-5817-44f9-952e-11cf56e14ec8" variableName="fromAddress"/>
+        <ee:transform doc:name="emailToAddress" doc:id="c166629c-b99b-4f40-aa35-fbb8ae791467">
+          <ee:message>
+			</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="toAddress"><![CDATA[%dw 2.0
+output application/java
+---
+if ("${mule.env}" == "uat" or "${mule.env}" == "pro")
+	vars.emailData.integrationId match {
+		case "24" -> ((vars.businessEmail[0].createdByEmail default "") ++ ";" ++ (vars.businessEmail[0].roleApproverEmail default "")) splitBy(';')
+		case "201" -> ((vars.businessEmail[0].createdByEmail default "") ++ ";" ++ (vars.businessEmail[0].roleApproverEmail default "")) splitBy(';')
+		case "25ap" -> ((vars.businessEmail[0].createdByEmail default "") ++ ";" ++ (vars.businessEmail[0].taskManagerPersonEmail default "")) splitBy(';')
+		case "25pe" -> ((vars.businessEmail[0].createdByEmail default "") ++ ";" ++ (vars.businessEmail[0].taskManagerPersonEmail default "")) splitBy(';') 
+		else -> null
+	}
+
+else
+	vars.emailData.toAddress]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Prepare email body" doc:id="fd59c502-d7b7-4528-bc22-3bd331f18a2b">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+var transactionDetails = 
+	if(error != null or vars.errorStatus == true)
+		vars.emailData.integrationId match {
+		  case "24" -> "${24.businessNotification.content.error}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber
+		  case "201" -> "${24.businessNotification.content.error}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber
+		  case "25ap" -> ("${25pe.businessNotification.content.error}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber) replace "{taskNumber}" with vars.businessEmail[0].taskNumber  
+		  case "25pe" -> ("${25pe.businessNotification.content.error}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber) replace "{taskNumber}" with vars.businessEmail[0].taskNumber  
+		  else -> null
+		}
+	else
+		vars.emailData.integrationId match {
+		  case "24" -> "${24.businessNotification.content.success}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber
+		  case "201" -> "${24.businessNotification.content.success}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber
+		  case "25ap" -> ("${25pe.businessNotification.content.success}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber) replace "{taskNumber}" with vars.businessEmail[0].taskNumber  
+		  case "25pe" -> ("${25pe.businessNotification.content.success}" replace "{projectNumber}" with vars.businessEmail[0].projectNumber) replace "{taskNumber}" with vars.businessEmail[0].taskNumber  
+		  else -> null
+		}
+---
+{
+	notificationcategory: if(error != null or vars.errorStatus == true) "Error" else "Success",
+	IntegrationID: vars.emailData.integrationId,
+	IntegrationAction: "",
+	Messageinfo: if(error != null or vars.errorStatus == true) "Error" else "Success",
+	MessageDetails: if(error != null and typeOf(error.description) ~= 'String') (error.errorMessage.payload.message) default (error.description default '') else "",
+    TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>" 
+	 ++ "<br>" ++ (transactionDetails default ""),
+	filename: (vars.emailData.fileName default vars.emailData.filename),
+	MessageUniqueId: vars.emailData.MessageUniqueId
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="e6eb2404-8f57-4cab-a8ca-efd05f04beb5">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="12e00b4b-c5a5-4e95-82be-345001306ba8" name="sendEmail"/>
+        <logger level="INFO" doc:name="end send business email" doc:id="ca711390-563d-4b7a-85e3-443792db7faa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End send business email&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="skip send business email" doc:id="fbe9e72d-ce9d-4059-bf72-b1f2a0d0e44f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Skip send business email, no valid data&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </sub-flow>  
+</mule>

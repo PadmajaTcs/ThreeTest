@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2020.36">
+        <cc:workday-in id="StartHere" routes-to="Init">
+            <cc:integration-system name="INT Studio Multi Document Transform">
+        <cloud:param name="Configuration Integration Systems">
+          <cloud:type>
+            <cloud:class-report-field description="Integration System" type="WID" singular="false">17392b21ac034a88ba6d04d673c81717</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Input Document Tags (All Matching)">
+          <cloud:type>
+            <cloud:class-report-field description="Document Tag" type="WID" singular="false">5242ed284a574130affb6653f3e0d93b</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Input Document Tags (Any Matching)">
+          <cloud:type>
+            <cloud:class-report-field description="Document Tag" type="WID" singular="false">5242ed284a574130affb6653f3e0d93b</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Input Documents">
+          <cloud:type>
+            <cloud:class-report-field description="Output Documents" type="WID" singular="false">f3a8fa03d40d4832a55530d53541437d</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Integration Events">
+          <cloud:type>
+            <cloud:class-report-field description="Integration Events" type="WID" singular="false">e788d646784b412880752fffa1694e63</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Sequence Generator">
+          <cloud:type>
+            <cloud:class-report-field description="Sequence Generator" type="WID" singular="true">91ff69e79a8d100006d74abe159e02be</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Output Document Tags">
+          <cloud:type>
+            <cloud:class-report-field description="Document Tags" type="WID" singular="false">eef1d7fe8ea9408e85a43ce755c69ef2</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Transform Integration System">
+          <cloud:type>
+            <cloud:class-report-field description="Integration System" type="WID" singular="true">5c883fbd46e4417f86e9596b8846b946</cloud:class-report-field>
+          </cloud:type>
+          <cloud:default/>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:param name="Store Input Data">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:boolean>false</cloud:boolean>
+          </cloud:default>
+        </cloud:param>
+        <cloud:param name="Attach To Event">
+          <cloud:type>
+            <cloud:class-report-field description="Integration Event" type="WID" singular="true">6a7f3d0d368549dc963d07b03d3daa09</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Document Event">
+          <cloud:type>
+            <cloud:class-report-field description="Integration Events" type="WID" singular="false">e788d646784b412880752fffa1694e63</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Lookup Data Integration Systems">
+          <cloud:type>
+            <cloud:class-report-field description="Integration System" type="WID" singular="false">17392b21ac034a88ba6d04d673c81717</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:local-out id="doGetConfiguration" store-message="none" routes-response-to="doProcessFiles" endpoint="vm://mdtUtilities/GetIntegrationConfiguration" propagate-abort="true"><cc:set name="transformIntegrationSystem" value="lp.getReferenceData('Transform Integration System', 'WID')"/><cc:set name="configurationIntegrationSystems" value="isys = lp.getReferenceDataList('Configuration Integration Systems', 'WID');&#xA;( isys != empty ) ? isys : lp.getIntegrationSystemRefWID()"/></cc:local-out>
+        <cc:async-mediation id="Init" routes-to="doGetConfiguration" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval description="@{&#xA;util.readFileToVar('ws-application', 'ws-application.xml', 'text/xml');&#xA;props['mdt_version'] = vars['ws-application'].xpath('/*:CapeConnect/ws-application/initParams/property[name=&quot;cc.originator.type&quot;]/value');&#xA;vars['ws-application'] = null;&#xA;props['mdt_version'] }" id="Eval">
+                    <cc:expression>// Get the integration events for 
+props.mdt_siblingEventWIDs = lp.getReferenceDataList('Integration Events', 'WID');</cc:expression>
+                    <cc:expression>// Get the Event ID for the from which to retrieve document attachments.  If no value has been specified the use the current event
+props.mdt_documentEventList = event_list = lp.getReferenceDataList('Document Event', 'WID');
+props.mdt_documentEventWID = ( event_list != empty ) ? event_list.get(0) : lp.integrationEventWID</cc:expression>
+                    <cc:expression>props.mdt_outputTagsList = lp.getReferenceDataList('Output Document Tags', 'Document_Tag_Name');
+props.mdt_outputTags = util.listToCommaDelimString( props.mdt_outputTagsList );
+props.mdt_allMatchingInputTags = lp.getReferenceDataList('Input Document Tags (All Matching)', 'WID');
+props.mdt_anyMatchingInputTags = lp.getReferenceDataList('Input Document Tags (Any Matching)', 'WID');
+props.mdt_inputDocuments = lp.getReferenceDataList('Input Documents', 'Document_ID');
+props.mdt_lookupIntegrationSystems = lp.getReferenceDataList('Lookup Data Integration Systems', 'WID')</cc:expression>
+                    <cc:expression>props['ndtSequenceGeneratorWID'] = vars['wd.launchparameters'].xpath(&quot;/env:Envelope/env:Body/wd:Launch_Integration_Event_Data/wd:Integration_Runtime_Parameter_Data[wd:Parameter_Name/@wd:Label='Sequence Generator']/wd:Instance_Set_Reference/wd:ID[@wd:type='WID']&quot;);
+props.mdt_storeInputData = ['1','true'].contains( lp.getSimpleData('Store Input Data') )</cc:expression>
+                    <cc:expression>props['mdt_baseURL'] = context.baseURL.toString()</cc:expression>
+                    <cc:expression>// If the Attach To Event launch parameter has been specified use that as the target for all messages and attachments. Otherwise
+// attach to the current integration event
+attach = lp.getReferenceData('Attach To Event', 'WID');
+props['mdt_attachEvent'] = (attach != empty ) ? attach : lp.integrationEventWID</cc:expression>
+                    <cc:expression>props.mdt_wsVersion = 'v33.0'</cc:expression>
+                    <cc:expression>// Get the effective date and time to be used on webservice requests to retrieve integration configurartion information
+// Assume that we can safely use the server default timezone (Pacific)
+props.mdt_configEffectiveDate = java.time.LocalDate.now().toString();
+props.mdt_configEntryDateTime = java.time.LocalDateTime.now().toString();</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>MDT Version : @{ props.mdt_version }</cc:text>
+                    </cc:log-message>
+                </cc:log>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression error-number="11000" failure-message="Document Event currently only supports a single event.  Multiple event support is reserved for future use.">props.mdt_documentEventList.size() &lt; 2</cc:expression>
+                    <cc:expression error-number="10000" failure-message="Transform Integration System launch parameter">lp.getReferenceData('Transform Integration System', 'WID') != empty</cc:expression>
+                </cc:validate-exp>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="doReportError"/>
+        </cc:async-mediation>
+        <cc:local-out id="doProcessFiles" store-message="none" endpoint="vm://mdtUtilities/ProcessFiles"/>
+        <cc:local-out id="doReportError" store-message="none" endpoint="vm://mdtUtilities/ReportError"><cc:set name="ErrorMessage" value="'An error occurred initializing the integration: ' + context.errorMessage"/></cc:local-out>
+	</cc:assembly>
+
+</beans>

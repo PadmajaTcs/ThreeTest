@@ -1,0 +1,426 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:java="http://www.mulesoft.org/schema/mule/java" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/java http://www.mulesoft.org/schema/mule/java/current/mule-java.xsd">
+  <!-- [STUDIO:"syncOrgUnitsHierarchy-flow"]<flow name="syncOrgUnitsHierarchy-flow" doc:id="010e4da2-4b1e-4da0-9416-56257145058c" maxConcurrency="1">
+		<scheduler doc:name="Scheduler" doc:id="f39df6dc-ba8d-4d17-bc8f-6f48f3fc58d9" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.workday2sap.orgUnitsHierarchy}"/>
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="read global property and set a variable" doc:id="503a8da8-79ca-4e5c-8334-e2d0e169756e" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="eb758f8c-f8d2-49f7-bfb5-6e2440ed7e13" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.orgUnitsHierarchy as String == "On"&#93;'>
+				<logger level="INFO" doc:name="start scheduled sync of workday to sap concur" doc:id="2192d5e8-3aa3-4695-9307-295d49a12442" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start scheduled sync of workday to sap concur&quot; &#10;}&#93;" />
+				<ee:transform doc:name="Build info to be loged in Azure Table INT330" doc:id="b39d5eab-8af0-4494-9c02-d6020e4e3522">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT330",
+	"action": "Sync Org units into SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/orgUnitHierarchy/workday2sapConcur.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="1bd7081b-6cd3-4e82-9556-86bb8ba17006" variableName="defaultapplicationid" />
+				<flow-ref doc:name="Add record in Azure Table" doc:id="22e10ffb-7dff-46dd-b0a4-b97b801df490" name="azurestorageFlow" />
+				<flow-ref doc:name="delta call to syncOrgUnitHierarchy-flow" doc:id="0a3cbba3-69f2-41d7-9d70-d7a851e4bd8d" name="workday2sapConcurFlow"/>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="scheduled sync of workday to sap concur" doc:id="b01edbde-ca93-4ccb-8aaa-415c906e9043" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled sync of orgUnitsHierarchy because scheduler is OFF&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="4777ca12-31ae-4548-939b-bbfb6c0e221e" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [INT-330&#93; [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="bb0d5d83-d3d2-4189-967c-f33ba33a3da2" variableName="emailSubject" />
+				<set-variable value="${email.orgUnitHierarchy.fromaddress}" doc:name="emailFromAddress" doc:id="6231ed3b-a5f2-4bde-b6c6-7d4fde6e84b4" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.orgUnitHierarchyNotificationsToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="3f67f580-d8bd-481c-ac62-c2258dbda585" variableName="toAddress" />
+				<ee:transform doc:name="Prepare email body" doc:id="4707508c-8cd9-441a-9247-51bafa496bab" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/mapping/orgUnitHierarchy/prepareFailureEmail.dwl" variableName="emailContentdetails" />
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="5c855a9a-48e7-4233-ad8c-43e41a614385" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="11cb91da-adf2-4cd9-bd89-f797d10c22ec" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+  <flow name="workday2sapConcurFlow" doc:id="bb7bc500-3608-412b-a433-dc9f27ba4ffe">
+    <logger level="INFO" doc:name="start of syn-org-unit-hierarchy-flow" doc:id="348aa3d8-1fe8-4d45-9c5a-65e3bcc2aa15" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of syn-org-unit-hierarchy-flow&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Request to object store to retrieve last run time" doc:id="10a2ca8f-770d-4971-86d2-1d774086249d" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.orgUnitHierarchy.getTime.action'),
+	"objecttype": p('objecstoretypes.orgUnitHierarchy.getTime.type')
+}]]]></http:query-params>
+    </http:request>
+    <ee:transform doc:name="objectStore response" doc:id="f2e3fdfb-55f1-4404-b214-111cf3da2afd">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/lastUpdateRun.dwl" variableName="lastruntime"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="call INT 365" doc:id="e5fb1cc5-4e33-4b6d-821e-b4dc7a2a4291" name="aggregate-organization-reference-data-sap"/>
+    <choice doc:name="Choice" doc:id="f78b6cb5-75f0-499b-9d3f-2e8aa587867a">
+      <when expression="#[!isEmpty(payload)]">
+        <ee:transform doc:name="storing workday payload and setting payload for inserting last execution time" doc:id="d49bddc0-9713-43b8-b751-7299e6b89325">
+          <ee:message>
+			</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="workdayResponse"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+            <ee:set-variable variableName="updateLastRuntime"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "typeobject": p('objecstoretypes.orgUnitHierarchy.postTime.typeobject'),
+    "uniquekey": p('objecstoretypes.orgUnitHierarchy.postTime.uniquekey'),
+    "objectproperties":
+    {
+        "inetgrationid": p('objecstoretypes.orgUnitHierarchy.postTime.integrationid'),
+        "lastdatetimerun": vars.lastexecutiontime
+
+    }
+}]]></ee:set-variable>
+            <ee:set-variable variableName="dataForDelete"><![CDATA[%dw 2.0
+output application/json
+---
+payload filter((value,index)->(value.isActive == false))]]></ee:set-variable>
+            <ee:set-variable variableName="dataForUpsert"><![CDATA[%dw 2.0
+output application/json
+---
+payload filter((value,index)->(value.isActive == true))
+]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <http:request method="POST" doc:name="Request to object store to update the last runtime" doc:id="fc2d6052-68a3-4552-8c38-57394de51c5a" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:body><![CDATA[#[vars.updateLastRuntime]]]></http:body>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+        </http:request>
+        <flow-ref doc:name="check for delete" doc:id="fa36843a-c78e-4966-a5c2-04d87145d5c6" name="deleteFlow"/>
+        <logger level="INFO" doc:name="set hierarchy" doc:id="a6486676-30c7-46d0-8d9f-8328ec99792e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start creating hierarchy&quot; &#10;}]"/>
+        <ee:transform doc:name="set 4 levels Hierarchy" doc:id="dbecdbaa-2936-46ab-bd33-7fe6b4862a7a">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+import java!common::OrganizationHierachyBuilder
+output application/json
+---
+OrganizationHierachyBuilder::build(vars.dataForUpsert)
+]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+			</ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="upsert-flow" doc:id="3be07dda-5dfe-48e4-b5da-4500a6f1ce7d" name="upsert-flow"/>
+        <ee:transform doc:name="response" doc:id="b7cab145-460c-45b1-8667-7358a64c5aaa">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+if(vars.DeleteResponse != null) vars.final ++ vars.DeleteResponse
+else vars.final]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="workday response is empty" doc:id="10f2aebd-fbf0-4ce8-8c10-baad112d1b92" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;workday response is empty&quot; &#10;}]"/>
+        <ee:transform doc:name="staus" doc:id="9166fe77-5848-49f2-ab8d-f799a3c00320">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "Data received from INT-127 is empty for the specified date"
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+      </otherwise>
+    </choice>
+    <set-variable value="#[payload]" doc:name="emailAttachment" doc:id="6043d2c1-afb2-4f81-b090-43477de6fe39" variableName="emailAttachment"/>
+    <set-variable value="#[&quot;INT-330-report.txt&quot;]" doc:name="attachmentName" doc:id="9cbeeabc-ff4a-4a59-b806-fea14c90492e" variableName="attachmentName"/>
+    <flow-ref doc:name="sendEmailFlow" doc:id="7506618b-5579-42df-a9c9-e12302e6b0dc" name="sync-orgUnitHierarchy-emailFlow"/>
+    <logger level="INFO" doc:name="end of syn-org-unit-hierarchy-flow" doc:id="2492b415-89b4-4193-a1e0-fe4c4f71241b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end of syn-org-unit-hierarchy-flow&quot; &#10;}]"/>
+  </flow>
+  <flow name="deleteFlow" doc:id="7d999f3c-5803-4a91-ba2b-5811ee3661b5">
+    <choice doc:name="Choice" doc:id="6553e9d9-78cc-4c79-93b4-4b25c2d7eb57">
+      <when expression="#[!(isEmpty(vars.dataForDelete))]">
+        <set-variable value="#[[]]" doc:name="deleteRecord" doc:id="e7595fb6-aee4-4ff6-95b7-444f93581472" variableName="deleteRecord"/>
+        <ee:transform doc:name="setting data for delete" doc:id="890238ff-a1c2-439a-889f-9e82488f0a4f">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+(vars.dataForDelete) map{
+	"sourceId": $.organizationId,
+	"typeObject": p('orgUnitHierarchy.typeObject')
+	
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <foreach doc:name="For Each" doc:id="d2d16fb4-5f98-4daa-94eb-bbab06669d5c">
+          <http:request method="POST" doc:name="Request papi-bms-core-hq to delete record from sap" doc:id="78313dd8-5fd2-40b8-b121-cb90ab6e4cda" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${orgUnitHierarchy.sap.deleteRecord.path}">
+            <reconnect count="3"/>
+            <http:headers><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          </http:request>
+          <ee:transform doc:name="accumulated record for delete" doc:id="a3dde4ef-c380-4beb-a73f-88a939d90198">
+            <ee:message>
+							</ee:message>
+            <ee:variables>
+              <ee:set-variable variableName="deleteRecord"><![CDATA[%dw 2.0
+output application/json
+---
+vars.deleteRecord ++ [payload]]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </foreach>
+        <ee:transform doc:name="deleted records" doc:id="42c7f80a-74f7-451d-9710-5870b130a3f9">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="DeleteResponse"><![CDATA[%dw 2.0
+output application/json
+---
+vars.deleteRecord]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no data available to delete" doc:id="7e567b62-19ac-44bf-bf04-493fa7b0ca8e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no data available to delete&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="retrieveRecordsFromWorkday-flow" doc:id="489a0d38-81a7-4c1d-bbde-8d8d6ffb0851">
+    <set-variable value="#[now()]" doc:name="save lastexecutiontime" doc:id="d89d0cc8-3b87-4a1a-b621-277fc78ea1f0" variableName="lastexecutiontime"/>
+    <http:request method="GET" doc:name="Request to workday to retreive orgUnits Hierarchy" doc:id="449d4975-6fcb-452d-803e-c47c9451b15c" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${orgUnitHierarchy.path}">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"lastFunctionallyUpdated": vars.lastruntime,
+	"orgHierarchy": false
+}]]]></http:query-params>
+    </http:request>
+    <ee:transform doc:name="WD response" doc:id="a8f0d383-07e5-470d-b7bd-029b4f69c62d">
+      <ee:message>
+        <ee:set-payload resource="dwl/mapping/orgUnitHierarchy/WDresponse.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <sub-flow name="aggregate-organization-reference-data-sap" doc:id="7e0eb7f4-8168-453a-bb6f-9b8c72a8c027">
+    <set-variable value="1" doc:name="page" doc:id="1f24ded9-8863-4697-8885-1f5c289f7c72" variableName="page"/>
+    <ee:transform doc:name="Set sql params" doc:id="999c785e-03b6-4930-8324-a2d29ff767ea">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="params"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: "int365",
+    page: vars.page,
+    pageSize: p("organizationdaily.sql.pageSize"),
+    lastFunctionallyUpdated: vars.lastruntime
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <logger level="INFO" doc:name="Before first sql call" doc:id="3d36e08c-be2d-4a2e-8314-bd74dc58f948" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before first get organization daily call&quot;&#10;}]"/>
+    <flow-ref doc:name="Get Sql" doc:id="061d2b0f-ce66-475b-a394-39f3e140d468" name="get-sql-call" target="sqlData"/>
+    <set-variable value="#[vars.sqlData.totalPages as Number]" doc:name="np" doc:id="2b759384-b4c8-41c9-a80f-13562e707379" variableName="np"/>
+    <ee:transform doc:name="Set result variable" doc:id="4ff4839f-b7c1-4588-99c3-c52f7333896b">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="result"><![CDATA[%dw 2.0
+output application/java
+---
+(vars.sqlData.data map {
+    "orgName": $.orgName,
+    "shortCode": $.shortCode,
+    "budgetCenterFlag": $.budgetCenterFlag,
+    "organizationId": $.organizationId,
+    "region": $.region,
+    "isActive": $.isActive,
+    "supOrgId": $.orgIdParent,
+    "defaultOrgAssignment": $.defaultCostCenter
+}) filter(value)-> value.shortCode != null]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <foreach doc:name="For Each" doc:id="2bdf0881-50d8-44eb-910a-4277beb5d82f" collection="#[if (vars.np - 1 &gt; 0) (1 to (vars.np - 1)) else []]">
+      <set-variable value="#[(vars.page as Number) + 1]" doc:name="page" doc:id="9a03d61b-cc5a-46d2-83fb-2bd990070928" variableName="page"/>
+      <ee:transform doc:name="Set sql params" doc:id="23d645e8-30c9-45d5-9727-3da608e27c9f">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="params"><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: "int365",
+    page: vars.page,
+    pageSize: p("organizationdaily.sql.pageSize"),
+    lastFunctionallyUpdated: vars.lastruntime
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <flow-ref doc:name="Get Sql" doc:id="c7401a8e-ab55-4b8d-8036-eabc71bc457e" name="get-sql-call" target="sqlData"/>
+      <ee:transform doc:name="Set result variable" doc:id="50230b7a-a001-460d-b7df-2296d31da8b2">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="result"><![CDATA[%dw 2.0
+output application/java
+---
+vars.result ++ ((vars.sqlData.data map {
+    "orgName": $.orgName,
+    "shortCode": $.shortCode,
+    "budgetCenterFlag": $.budgetCenterFlag,
+    "organizationId": $.organizationId,
+    "region": $.region,
+    "isActive": $.isActive,
+    "supOrgId": $.orgIdParent,
+    "defaultOrgAssignment": $.defaultCostCenter
+}) filter (value) -> value.shortCode != null)]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+    </foreach>
+    <ee:transform doc:name="Set final payload" doc:id="e44ab6bf-85f5-450c-9e28-58cf69b70a56">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+vars.result]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <remove-variable doc:name="Remove Result Variable" doc:id="bdf98057-2ebc-4ffa-b3ea-c71ac0a71c5a" variableName="result"/>
+  </sub-flow>
+  <flow name="sync-orgUnitHierarchy-emailFlow" doc:id="a0db9f7f-3b57-4fd9-b310-be180c029313">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [orgUnitHierarchy] [Int# 330] [Success]&quot;]" doc:name="emailSubject" doc:id="16ecf86f-932f-4dcb-a8cb-85f950f6381a" variableName="emailSubject"/>
+    <set-variable value="${email.orgUnitHierarchy.fromaddress}" doc:name="emailFromAddress" doc:id="4bd68eb5-267d-4751-821b-7c578dbcbf4d" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.WD.orgUnitHierarchyNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="9ebdd0b8-189e-4a12-9b06-56c5d661f922" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="5d497ae8-b45f-4200-b9b6-6a65cb9358c0">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/orgUnitHierarchy/prepareSuccessEmail.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="99224e5d-06fe-4455-8afa-b53d2e3f0ef2">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="332a5488-f81a-47cd-a353-d17b243b2190" name="sendEmail"/>
+  </flow>
+  <flow name="upsert-flow" doc:id="a296c393-8835-40f1-a654-3d4108279355">
+    <ee:transform doc:name="acc" doc:id="6ffe903d-8207-400f-9cc9-b8a49e53e077">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="acc"><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <foreach doc:name="For Each" doc:id="11b4cc4e-63e3-492b-98d1-918797dd7ab0">
+      <ee:transform doc:name="setting data for upsert" doc:id="ba855e88-9f1f-4310-a5de-cd16057868e7">
+        <ee:message>
+          <ee:set-payload resource="dwl/mapping/orgUnitHierarchy/hierarchyMapping.dwl"/>
+        </ee:message>
+        <ee:variables>
+				</ee:variables>
+      </ee:transform>
+      <foreach doc:name="For Each" doc:id="c3f4a4b7-8085-431f-97fc-dd61121e9699">
+        <http:request method="POST" doc:name="Request papi-bms-core-hq to upsert records in sap" doc:id="b1a4cd2b-7e9a-432d-9f74-41cae0eff629" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${orgUnitHierarchy.sap.postRecord.path}">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+        </http:request>
+        <ee:transform doc:name="accumulate response" doc:id="cde60f74-c65f-4fe9-aeb5-0089a72a6d50">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="acc"><![CDATA[%dw 2.0
+output application/json
+---
+[payload] ++ vars.acc]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </foreach>
+    </foreach>
+    <ee:transform doc:name="final response" doc:id="d1e9cf1b-d763-4877-8994-05d5d38bd4b1">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="final"><![CDATA[%dw 2.0
+output application/json
+---
+vars.acc]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+  </flow>
+</mule>

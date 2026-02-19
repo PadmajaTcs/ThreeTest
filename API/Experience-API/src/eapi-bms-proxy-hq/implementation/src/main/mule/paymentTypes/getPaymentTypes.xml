@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="getPaymentTypesFlow" doc:id="849bc91a-b3e4-48fc-bf63-7859242bf1ca" >
+		<logger level="INFO" doc:name="Start payment types" doc:id="49788847-aa8a-48c0-89c1-60da97e7feff" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start payment types&quot; &#10;}]" />
+		<try doc:name="Try" doc:id="a3e8c8f6-3854-427e-9270-f8959356367d">
+			<ee:transform doc:name="set parameters" doc:id="88e98949-a748-447e-9ec1-15c097752a85">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="Current_Date"><![CDATA[%dw 2.0
+import * from dw::Runtime
+output application/json
+fun validateDate(d) = if (d == d as DateTime {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"} as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"} ) d else fail("Invalid date") 
+---
+if(!isEmpty(attributes.queryParams.currentDate)) validateDate(attributes.queryParams.currentDate) else null]]></ee:set-variable>
+				<ee:set-variable variableName="Last_Run_Date"><![CDATA[%dw 2.0
+import * from dw::Runtime
+output application/json
+fun validateDate(d) = if (d == d as DateTime {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"} as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"} ) d else fail("Invalid date") 
+---
+if(!isEmpty(attributes.queryParams.lastRunDate)) validateDate(attributes.queryParams.lastRunDate) else null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<error-handler>
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="c08374fc-aca5-41af-9eb4-b683c0bfceda" >
+					<raise-error doc:name="Raise error" doc:id="3014fe63-fe40-47b8-9dd9-842a96b7ac1b" type="WD:INVALID_DATE_FORMAT" description="Invalid date format" />
+				</on-error-propagate>
+			</error-handler>
+		</try>
+		<http:request method="GET" doc:name="Request to papi-bms paymentTypes" doc:id="d03c0660-8c20-42d0-aa47-3455ee362ddd" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.paymentTypes.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmsproxy.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmsproxy.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	("currentDate": vars.Current_Date) if(vars.Current_Date != null),
+	("lastRunDate": vars.Last_Run_Date) if(vars.Last_Run_Date != null)
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End payment types" doc:id="3b9ceabf-4e8e-4adb-9967-fa6c1b48d1a1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End payment types&quot; &#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="cd7c554c-709d-42b8-be2c-f0808aeeec10" type="WD:INVALID_DATE_FORMAT">
+				<ee:transform doc:name="Set error message" doc:id="f79f9eb1-4e76-455d-830b-c198de70d2d9">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "code": 400,
+    "errorType": "WD:INVALID_DATE_FORMAT",
+    "message": "Invalid date format",
+    "correlationId": correlationId,
+    "timestamp": now(),
+    "detail": "Invalid date format. Expected date format: yyyy-MM-dd'T'HH:mm:ss.SSSXXX "
+}]]></ee:set-payload>
+						</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="httpStatus" ><![CDATA[400]]></ee:set-variable>
+					</ee:variables>
+					</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

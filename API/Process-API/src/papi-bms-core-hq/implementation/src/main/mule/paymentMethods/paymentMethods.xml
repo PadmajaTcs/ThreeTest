@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="payment-methods-flow" doc:id="890ce005-37ca-4cc4-981c-9c75769971a9" >
+		<logger level="INFO" doc:name="start payment methods logger" doc:id="79f20bae-4824-46db-a66d-07c0ca5ffbcd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start payment methods papi&quot; &#10;}]"/>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.paymentMethods.getTime.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.paymentMethods.getTime.action'),&#10;	&quot;intId&quot;: vars.eventQueryParams.intId,&#10;	&quot;batchId&quot;: vars.eventQueryParams.batchId&#10;}]" doc:name="event query params" doc:id="1d1523d4-d93e-4a10-af72-c018c0f0d142" variableName="eventQueryParams"/>
+		<flow-ref doc:name="flow reference to objstore" doc:id="b6958657-8ef9-4f42-bda6-857a15c81046" name="objectstore_searchiteminqueue_byparameters"/>
+		<set-variable value="#[payload.objectproperties.lastdatetimerun[0]]" doc:name="last rundate" doc:id="e377b5e6-6ed4-4800-887d-f3a80cb541d1" variableName="lastRunDate"/>
+		<set-variable value="#[now()]" doc:name="current datetime" doc:id="75c285cf-51b5-4883-9c35-89b837d1b980" variableName="currentDateTime"/>
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId": vars.eventQueryParams.batchId,&#10;	"lastRunDate": vars.lastRunDate&#10;}]' doc:name="query params sapi gsm" doc:id="de8e69fb-b393-4f22-8373-dd168823828c" variableName="queryParams"/>
+		<flow-ref doc:name="get sapi gsm generic outbound" doc:id="a0387bc6-84c7-43bc-a0df-cd083c55e2ef" name="request-sapi-gsm-genericoutbound"/>
+		<choice doc:name="delta data available ?" doc:id="d1f39831-79f5-403f-ad17-2bc154169312" >
+			<when expression="#[sizeOf(payload) &gt; 0]">
+				<parallel-foreach doc:name="Parallel For Each" doc:id="8b97d5c2-67c7-480e-a8c9-b4711702ec3d" collection="#[payload]" maxConcurrency="${sapconcur.properties.paymentMethods.maxConcurrency}">
+			<choice doc:name="status active ?" doc:id="32ff1d85-b602-427a-86bf-202123cb8f5e">
+				<when expression='#[payload.status == "ACTIVE"]'>
+					<flow-ref doc:name="concur upsert flow" doc:id="6b73209f-08b3-462a-9695-20e78fd559f9" name="upsert-to-concur" />
+				</when>
+				<otherwise>
+					<flow-ref doc:name="concur delete flow" doc:id="3c593a56-5966-4543-9c9e-659c80e43a00" name="delete-to-concur" />
+				</otherwise>
+			</choice>
+		</parallel-foreach>
+				<ee:transform doc:name="transform gsm generic outboundstatus" doc:id="f8a713e9-1d9f-4c44-8cc4-1441a5d37767">
+			<ee:message>
+						<ee:set-payload resource="dwl/mapping/paymentMethods/gsm_outbound_status.dwl" />
+			</ee:message>
+		</ee:transform>
+				<set-variable value='#[%dw 2.0&#10;output application/csv&#10;---&#10;payload.items filter ($.status == "F")]' doc:name="failure records" doc:id="c3f4e30b-4c97-495d-8fac-1228ec12c784" variableName="emailAttachment" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;"INT" ++ upper(vars.eventQueryParams.intId) ++ "_" ++ (now() as String {format : "ddMMMYYYYHHmmss"}) ++ ".csv"]' doc:name="attachment name" doc:id="4b34f133-fe9e-433a-91d4-909bf40e198e" variableName="attachmentName" />
+				<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId": vars.eventQueryParams.batchId&#10;}]' doc:name="status query params sapi gsm" doc:id="e6d96336-18d2-42dc-8da7-63df5bf5c3fc" variableName="statusQueryParams" />
+				<try doc:name="Try" doc:id="05ea1fec-5f00-4188-8354-c936a7c613f8" >
+					<flow-ref doc:name="post sapi gsm generic outboundstatus" doc:id="44ccae92-c038-49f4-b977-487e63f48dcc" name="request-sapi-gsm-genericoutboundstatus" />
+					<error-handler >
+						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="abd56d8c-eb1e-434f-bb97-61f7d50f67d7" >
+							<flow-ref doc:name="post objstore" doc:id="090976e0-db50-4f65-a6d4-e2e5768cb9cf" name="post-lastrundate-objstore" />
+						</on-error-propagate>
+					</error-handler>
+				</try>
+				<choice doc:name="email attachment ?" doc:id="2497a6b6-19e8-455c-94d4-21cacd54a3b5">
+			<when expression="#[sizeOf(vars.emailAttachment)&gt;0]">
+				<flow-ref doc:name="email trigger" doc:id="950e6e8f-f8b2-4a8e-8fea-856370e908ba" name="email-trigger" />
+			</when>
+					<otherwise >
+						<logger level="INFO" doc:name="no email logger" doc:id="404ad06e-5664-4d37-bea5-b410f46e4f51" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no failures received&quot; &#10;}]"/>
+					</otherwise>
+		</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no delta data logger" doc:id="3137f3d5-8cb4-4d54-8107-c34048ab30f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No delta data received from GSM&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<flow-ref doc:name="post objstore" doc:id="a1f2ceb1-8f98-480b-a4f3-3f5d1635ce58" name="post-lastrundate-objstore" />
+		<logger level="INFO" doc:name="end payment methods logger" doc:id="e4293334-d1a5-4f5e-be6a-ef7be7f63ec4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End payment methods papi&quot; &#10;}]"/>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="f1e666fb-0cf5-4275-bd56-1e0e1887b7e9" >
+				<flow-ref doc:name="email trigger" doc:id="d478bed0-648e-49e7-94d6-d3469217eb33" name="email-trigger"/>
+				</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="upsert-to-concur" doc:id="7ca9d90c-d7d2-4b0b-a431-a8eeceb9727f" >
+		<logger level="INFO" doc:name="start upsert subflow logger" doc:id="a406da51-539f-4f97-a04c-39ba806c2ea8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start /upsert subflow call&quot; &#10;}]"/>
+		<set-variable value="Upsert" doc:name="flow name variable" doc:id="e2f2c90d-188b-4cbf-ac9f-0db38639eac3" variableName="flowName"/>
+		<ee:transform doc:name="transform payload for upsert" doc:id="a1bab3f9-771e-406a-911e-e80faab23be5" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/paymentMethods/upsert.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="upsert subflow call" doc:id="83736f4c-2dd6-4206-a4a1-3b9e2d78587e" name="upsertFlow"/>
+		<logger level="INFO" doc:name="end upsert subflow logger" doc:id="adce4862-9fce-4cbb-b110-b96ff7024a82" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End /upsert subflow call&quot; &#10;}]"/>
+	</sub-flow>
+	<sub-flow name="delete-to-concur" doc:id="a4b812a5-4d8c-4d91-81fa-10bfa5213f2f" >
+		<logger level="INFO" doc:name="start delete subflow logger" doc:id="32b28e3c-9696-42e3-9143-5f58b0a6c6e9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start /delete subflow call&quot; &#10;}]"/>
+		<set-variable value="Delete" doc:name="flow name variable" doc:id="c08315c4-be78-4d7f-861c-4e601ce07a30" variableName="flowName"/>
+		<ee:transform doc:name="transform payload for delete" doc:id="ded53a43-c2ec-4ce7-b0f6-4467b2cf7641" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/paymentMethods/delete.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="delete subflow call" doc:id="21b634f7-70f3-4017-bb33-76064560ecad" name="deleteFlow"/>
+		<logger level="INFO" doc:name="end delete subflow logger" doc:id="33133af7-60c9-43c0-b831-8bf1a77d64d2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End /delete subflow call&quot; &#10;}]"/>
+	</sub-flow>
+	<sub-flow name="post-lastrundate-objstore" doc:id="2a471893-bc6a-4383-8599-17a64c050fb8" >
+		<logger level="INFO" doc:name="start post objstore subflow" doc:id="dcbd3e13-6fea-427a-959c-44d698e896ec" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Post /objstore subflow call&quot; &#10;}]"/>
+		<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: p('objecstoretypes.paymentMethods.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  p('objecstoretypes.paymentMethods.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  p('objecstoretypes.paymentMethods.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.eventQueryParams.batchId&#10;    } &#10;}]" doc:name="payload for objstore update" doc:id="983e897b-7800-421c-b5a9-25aafbae18c9" />
+		<flow-ref doc:name="flow reference to post objstore" doc:id="b0406f41-adf7-445d-b590-5dbf10e06a91" name="objectstore_additeminqueue"/>
+		<logger level="INFO" doc:name="end post objstore subflow" doc:id="89e36906-ab0a-49f8-bc3b-26a450092c53" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post /objstore subflow call&quot; &#10;}]"/>
+	</sub-flow>
+	<sub-flow name="email-trigger" doc:id="43cdaaf3-91bd-4439-bbac-81df9b6d0017" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.eventQueryParams.intId ++ &quot;] [Payment Methods] [ERROR]&quot;]" doc:name="email subject" doc:id="d345e6d5-7d22-460d-82a5-414ee2b79ea6" variableName="emailSubject" />
+		<set-variable value='${email.paymentMethods.fromAddress}' doc:name="email from address" doc:id="eb258ec1-e217-4384-94af-342a7cba5d5d" variableName="fromAddress" />
+		<set-variable value="#[((vars.globalconfigvariable.Notifications.SAP.paymentMethodsMuleToAddress splitBy';') ++ (vars.globalconfigvariable.Notifications.SAP.paymentMethodsConcurToAddress splitBy';')) distinctBy $]" doc:name="email to address" doc:id="6e8c88b4-6668-4943-9aa3-e3fa6323d618" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="14cd5c1e-581e-4bde-b94d-baf13746c263" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/paymentMethods/prepare_failure_emailbody.dwl" variableName="emailContentdetails" />
+			
+</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="c1dfa58e-2173-46ee-bc51-d4f78e3fce8d" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="e1775cdb-8055-42ad-ba44-1c5ac79ce14b" name="sendEmail" />
+			
+	</sub-flow>
+</mule>

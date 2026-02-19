@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="payment-status-to-concur-scheduler-flow" doc:id="456a598f-1c52-459b-a533-85e2e6d578cf" maxConcurrency="1">
+    <scheduler doc:name="every 3 hrs" doc:id="8715af55-b6df-47fb-a8d3-bd7d36af9063">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.paymentStatus}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global properties" doc:id="598c43aa-8ab6-4db5-a09b-94eb80663395">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler status check" doc:id="38def3ca-9025-447b-a492-e7861bc949c3">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.paymentStatus as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="started scheduled update of payment status from gsm to concur" doc:id="9ced0242-df1d-477b-ba6b-56ac19c68cf1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Started Scheduled update of payment status from GSM to concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be logged in Azure Table INT1059" doc:id="9d202e5d-7ad1-401a-807b-d634115b6379">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1059",
+	"action": "Update Payment Status from GSM to Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/paymentStatus/paymentStatus.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="c9c6ff7d-ea7c-48ba-8459-1ae763108279" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="d7722faa-4ee8-48c0-86f2-e0a92ddc7977" name="azurestorageFlow"/>
+        <flow-ref doc:name="payment status to concur implementation flow" doc:id="3c6441d6-d928-4523-8d02-3004734580cd" name="payment-status-to-concur-implementation-flow"/>
+        <logger level="INFO" doc:name="end scheduled update of payment status from gsm to concur" doc:id="06bd1830-f0bf-432e-934e-22b0bd11b5d8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled update of payment status from GSM to concur&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled update of payment status from gsm to concur is off" doc:id="2ec94604-78ac-4f3c-87cb-d0b70892908f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduler update of payment status because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="payment-status-to-concur-implementation-flow" doc:id="10b070a2-e0f1-49a1-841e-3d21b0d2b0ff">
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="7ae1a486-6c0c-476e-a6c9-a4dc2390d83b" variableName="batchId"/>
+    <set-variable value="${integrationId.1059}" doc:name="int id" doc:id="d37ae085-4f74-43ac-8240-1e5d5abea333" variableName="intId"/>
+    <set-variable value="#[now()]" doc:name="current date time" doc:id="bfed609e-d2fc-4fea-8216-b305ad64576f" variableName="currentDateTime"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;action&quot;: Mule::p(&quot;objecstoretypes.paymentStatus.getTime.action&quot;),&#10; &quot;objecttype&quot;: Mule::p(&quot;objecstoretypes.paymentStatus.getTime.type&quot;)&#10;}]" doc:name="objectstore queryparams" doc:id="3b9c448e-8043-439c-ae2d-6e88fc604caa" variableName="eventQueryParams"/>
+    <flow-ref doc:name="retrieve lastrundate from object store" doc:id="88d5a070-d351-4d65-ad06-cab65d977b23" name="retrieve-last-rundateTime-from-os" target="lastRunDate" targetValue="#[payload.objectproperties.lastdatetimerun[0]]"/>
+    <set-variable value="#[output application/java&#10;---&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;batchId&quot;: vars.batchId,&#10; &quot;lastRunDate&quot;: vars.lastRunDate&#10;}]" doc:name="gsm queryparams" doc:id="e549c5ce-9c29-4ca3-be2a-60b039e668ba" variableName="queryParams"/>
+    <logger level="INFO" doc:name="before fetching delta data from gsm" doc:id="eafd7b50-1e1d-4e34-8ba6-5d4807e0cfa4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before fetching delta data from GSM&quot; &#10;}]"/>
+    <flow-ref doc:name="fetch payment status data from gsm" doc:id="b861e580-a8b1-4baa-9515-8b5ea5780d6a" name="request-sapi-gsm-genericoutbound"/>
+    <set-variable value="#[true]" doc:name="flag for gsm fetch" doc:id="f3bf95aa-d722-4aff-8992-458da675d542" variableName="isGsmFetchCompleted"/>
+    <choice doc:name="users received from gsm?" doc:id="51eae15c-df15-41e3-b1e6-e60b2643875d">
+      <when expression="#[!isEmpty(payload)]">
+        <parallel-foreach doc:name="Parallel For Each" doc:id="26c8b7ba-7edd-40ba-b94b-962b2b570237" collection="#[payload]" maxConcurrency="${sapconcur.properties.maxConcurrency.paymentStatus}">
+          <try doc:name="Try" doc:id="18652cba-93e1-406d-bc3d-15c4317993a5">
+            <set-variable value="#[payload]" doc:name="originalRecord" doc:id="86dbad55-0f02-4523-bad4-f480126b593a" variableName="originalRecord"/>
+            <logger level="INFO" doc:name="transaction type is expense report" doc:id="b94ea180-7510-4d3c-b95c-1c5906181ad4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Transaction Type '&quot; ++ (vars.originalRecord.transactionType default &quot;&quot; ) ++ &quot;' is received from GSM for Vendor Id '&quot; ++ (vars.originalRecord.vendorId default &quot;&quot;) ++ &quot;'.&quot;&#10;}]"/>
+            <set-variable value="#[output application/java&#10;var transactionType = {&#10; &quot;REQUEST&quot;: &quot;cashadvance&quot;,&#10; &quot;EXPENSE REPORT&quot;: &quot;expense&quot;&#10;}&#10;---&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;id&quot;: vars.originalRecord.transactionId,&#10; &quot;docType&quot;: transactionType[vars.originalRecord.transactionType] default &quot;&quot;&#10;}]" doc:name="concur query params" doc:id="6325405e-c68c-4d32-bb93-2faa58c9b7c1" variableName="queryParams"/>
+            <flow-ref doc:name="request sapi concur getfinancials" doc:id="700b5998-34f3-493a-9928-50b94a4e6d0b" name="request-sapi-concur-getfinancials" target="financials" targetValue="#[payload.content[0]]"/>
+            <choice doc:name="transaction type?" doc:id="b880160d-42e9-4d3d-9b8a-fd0adcca799b">
+              <when expression="#[isEmpty(vars.financials.id)]">
+                <logger level="INFO" doc:name="content id not available" doc:id="5e7299bc-4fa5-44c5-b83a-b1261337025c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Content Id is not available for the transaction Id &quot; ++ (vars.originalRecord.transactionId default &quot;&quot;) ++ &quot;. Status will be updated to P&quot;&#10;}]"/>
+                <set-payload value="#[output application/json&#10;---&#10;{&#10; &quot;transactionId&quot;: vars.originalRecord.transactionId,&#10; &quot;status&quot;:&quot;P&quot;,&#10; &quot;reason&quot;: &quot;Content id not available in Concur&quot;,&#10; &quot;transactionType&quot;: vars.originalRecord.transactionType,&#10; &quot;triggerNotification&quot;: true&#10;}]" doc:name="set status to p" doc:id="d2534b00-e0db-46a7-b037-0ed361da9e8c"/>
+              </when>
+              <when expression="#[vars.originalRecord.transactionType == &quot;EXPENSE REPORT&quot;]">
+                <ee:transform doc:name="posting conformation request payload" doc:id="c86a0e21-a0f6-4564-938c-913d2fef8256">
+                  <ee:message>
+                    <ee:set-payload resource="dwl/mapping/paymentStatus/expense_report_posting_confirmation_request_payload.dwl"/>
+                  </ee:message>
+                </ee:transform>
+                <flow-ref doc:name="request sapi concur postingconfirmation" doc:id="6e7aa1fe-6638-45bf-89ee-6cffa0204b01" name="request-sapi-concur-postingconfirmation"/>
+                <choice doc:name="success?" doc:id="8987d466-dca4-4554-ae2c-a7169e702ce5">
+                  <when expression="#[lower(payload[0].postingConfirmationResult) == &quot;success&quot;]">
+                    <ee:transform doc:name="payment confirmation request payload" doc:id="c5f5172d-0b22-4fc9-80d8-ce108adc6a98">
+                      <ee:message>
+                        <ee:set-payload resource="dwl/mapping/paymentStatus/expense_report_payment_confirmation_request_payload.dwl"/>
+                      </ee:message>
+                    </ee:transform>
+                    <flow-ref doc:name="request sapi concur payment confirmation" doc:id="ba75fe10-8de2-435c-8df5-fb77cd86516b" name="request-sapi-concur-paymentconfirmation"/>
+                    <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; &quot;transactionId&quot;: vars.originalRecord.transactionId,&#10; &quot;status&quot;: &quot;P&quot;,&#10; &quot;reason&quot;: payload[0].errorMessage,&#10; &quot;transactionType&quot;: vars.originalRecord.transactionType,&#10; &quot;triggerNotification&quot;: if(payload[0].code == 116) true else false&#10;}]" doc:name="process payload" doc:id="7fabe167-eb32-406c-ad02-8426e76ac567"/>
+                  </when>
+                  <otherwise>
+                    <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; &quot;transactionId&quot;: vars.originalRecord.transactionId,&#10; &quot;status&quot;: if(payload[0].code == 111) &quot;F&quot; else &quot;P&quot;,&#10; &quot;reason&quot;: payload[0].errorMessage,&#10; &quot;transactionType&quot;: vars.originalRecord.transactionType,&#10; &quot;triggerNotification&quot;: if(payload[0].code == 116) true else false&#10;}]" doc:name="process payload" doc:id="4db952e5-bac0-4b82-b819-7bb0b89990aa"/>
+                  </otherwise>
+                </choice>
+              </when>
+              <when expression="#[vars.originalRecord.transactionType == &quot;REQUEST&quot;]">
+                <ee:transform doc:name="acknowledgement request payload" doc:id="f01609fe-5224-4ccb-ac6d-1022e8893008">
+                  <ee:message>
+                    <ee:set-payload resource="dwl/mapping/paymentStatus/cash_advance_acknowledgement_request_payload.dwl"/>
+                  </ee:message>
+                </ee:transform>
+                <flow-ref doc:name="request sapi concur acknowledgement" doc:id="c6c45c04-3186-495b-b3df-e219242f91ee" name="request-sapi-concur-postacknowledgement"/>
+                <choice doc:name="success?" doc:id="41df9c78-faa3-442a-9b87-71d499fff785">
+                  <when expression="#[lower(payload[0].acknowledgeResult) == &quot;success&quot;]">
+                    <ee:transform doc:name="posting confirmation request payload" doc:id="87d92207-6747-4957-8818-9c56ebd6193d">
+                      <ee:message>
+                        <ee:set-payload resource="dwl/mapping/paymentStatus/cash_advance_posting_confirmation_request_payload.dwl"/>
+                      </ee:message>
+                    </ee:transform>
+                    <flow-ref doc:name="request sapi concur postingconfirmation" doc:id="990adcd3-0d68-45cb-9756-0003988d9f26" name="request-sapi-concur-postingconfirmation"/>
+                    <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; &quot;transactionId&quot;: vars.originalRecord.transactionId,&#10; &quot;status&quot;: if(payload[0].code == 111) &quot;F&quot; else &quot;P&quot;,&#10; &quot;reason&quot;: payload[0].errorMessage,&#10; &quot;transactionType&quot;: vars.originalRecord.transactionType,&#10; &quot;triggerNotification&quot;: if(payload[0].code == 116) true else false&#10;}]" doc:name="process payload" doc:id="621ca54e-5863-42b0-8199-d44ab688bc45"/>
+                  </when>
+                  <otherwise>
+                    <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; &quot;transactionId&quot;: vars.originalRecord.transactionId,&#10; &quot;status&quot;: &quot;P&quot;,&#10; &quot;reason&quot;: payload[0].errorMessage,&#10; &quot;transactionType&quot;: vars.originalRecord.transactionType,&#10; &quot;triggerNotification&quot;: if(payload[0].code == 104) true else false&#10;}]" doc:name="process payload" doc:id="4932a0db-e71b-40b9-b60d-7532ab3e63a0"/>
+                  </otherwise>
+                </choice>
+              </when>
+              <otherwise>
+                <logger level="INFO" doc:name="received invalid transaction type" doc:id="9fe0d04e-3334-45bc-bb74-3b86c6b8297c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Invalid Transaction Type: &quot; ++ (vars.originalRecord.transactionType default &quot;&quot; ) ++ &quot; Received from GSM for Vendor Id: &quot; ++ (vars.originalRecord.vendorId default &quot;&quot;)&#10;}]"/>
+                <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{}]" doc:name="payload for invalid condition" doc:id="e1d452f8-efcb-48d7-9926-a65423554d74"/>
+              </otherwise>
+            </choice>
+            <error-handler>
+              <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="68941528-7029-44a8-8826-db4096b82cae">
+                <logger level="INFO" doc:name="failed to process record" doc:id="067c4950-0363-4697-bb63-b559c9c32c23" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed to process record with transaction Id: &quot; ++ (vars.originalRecord.transactionId default &quot;&quot;) ++ &quot;. Error Message: &quot; ++ (error.description default &quot;&quot;)&#10;}]"/>
+                <ee:transform doc:name="failure payload" doc:id="6b4f707f-badb-418f-b00d-019604ffc25b">
+                  <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20250721 - satyam pisal -  initial mapping
+ */
+output application/json
+---
+{
+	"transactionId": vars.originalRecord.transactionId,
+	"status":"F",
+	"reason": (error.description default ""),
+	"transactionType": vars.originalRecord.transactionType,
+	"triggerNotification": true
+}]]></ee:set-payload>
+                  </ee:message>
+                </ee:transform>
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </parallel-foreach>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;var filteredPayload = payload.payload filter ($ != {})&#10;---&#10;(filteredPayload filter ($.triggerNotification)) map {&#10; transactionType: $.transactionType,&#10; transactionId: $.transactionId,&#10; reason: $.reason&#10;}]" doc:name="failure records for email notfication" doc:id="aa832085-0c40-4feb-a081-42b996016f2c" variableName="failureRecordsForNotification"/>
+        <ee:transform doc:name="gsm request payload" doc:id="26a90b14-0d62-413c-8c78-e430f56631aa">
+          <ee:message>
+            <ee:set-payload resource="dwl/mapping/paymentStatus/gsm_outbound_status_payload.dwl"/>
+          </ee:message>
+          <ee:variables>
+</ee:variables>
+        </ee:transform>
+        <set-variable value="#[output application/java&#10;---&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;batchId&quot;: vars.batchId&#10;}]" doc:name="gsm status query params sapi gsm" doc:id="b743bbed-8859-4e6c-b3c4-3060145fb230" variableName="statusQueryParams"/>
+        <flow-ref doc:name="update payment status status in gsm" doc:id="769f983e-4a96-4083-8d39-c8d2b7637579" name="request-sapi-gsm-genericoutboundstatus"/>
+        <choice doc:name="concur failure records send email" doc:id="6473044f-1efb-4486-ad7d-ff8399a7a280">
+          <when expression="#[!isEmpty(vars.failureRecordsForNotification)]">
+            <flow-ref doc:name="trigger notification" doc:id="dcbae917-8965-4864-87d9-b3cb3aeb43d5" name="email-notification-payment-status"/>
+            <logger level="INFO" doc:name="email sent" doc:id="c37d3e48-d3e5-4a85-9620-a3cff837a0bf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Email notification triggered for failed records&quot; &#10;}]"/>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="no failure records" doc:id="ca0a3de8-4188-4910-a67e-25ca13344e9e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No Failure Records&quot; &#10;}]"/>
+          </otherwise>
+        </choice>
+        <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p(&quot;objecstoretypes.paymentStatus.postTime.typeobject&quot;),&#10;    &quot;uniquekey&quot;:  Mule::p(&quot;objecstoretypes.paymentStatus.postTime.uniquekey&quot;),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p(&quot;objecstoretypes.paymentStatus.postTime.integrationid&quot;),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="objectstore request body" doc:id="d9e3e334-215c-4c04-90a9-b1432c6c01f9"/>
+        <flow-ref doc:name="store payment status last run date in object store" doc:id="81a462b7-c84f-4c9e-9e97-98b00185ac24" name="store-last-rundateTime-to-os"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no records found" doc:id="b87403b9-8876-4f17-8f35-41a0b6345364" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No records found in GSM to process&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="5f84b5a1-f6c7-4d5b-8521-dafd7c3ef98a">
+        <choice doc:name="store current run date?" doc:id="e83e0032-2a84-45a6-b2e8-7fc7d7d13e28">
+          <when expression="#[vars.isGsmFetchCompleted default false]">
+            <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p(&quot;objecstoretypes.paymentStatus.postTime.typeobject&quot;),&#10;    &quot;uniquekey&quot;:  Mule::p(&quot;objecstoretypes.paymentStatus.postTime.uniquekey&quot;),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p(&quot;objecstoretypes.paymentStatus.postTime.integrationid&quot;),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="objectstore request body" doc:id="e08ece1f-13c3-4e93-8fcf-d89742e3cd8c"/>
+            <flow-ref doc:name="store payment status last run date in object store" doc:id="58901cf1-6933-4c6f-8c93-789b9233457d" name="store-last-rundateTime-to-os"/>
+            <logger level="INFO" doc:name="current run date updated in objectstore" doc:id="2c116627-b0cc-4ad1-bf55-f4ff625d7aba" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Current Run Date is updated in ObjectStore&quot;&#10;}]"/>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="current run date is not updated in objectstore" doc:id="b1b01f5d-203a-45e7-bf0f-9410bbdf94e5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Current Run Date is not updated in ObjectStore&quot;&#10;}]"/>
+          </otherwise>
+        </choice>
+        <flow-ref doc:name="trigger notification" doc:id="f6b3c197-2028-4960-b7ca-63e3fcf70d94" name="email-notification-payment-status"/>
+        <logger level="INFO" doc:name="email notfication sent" doc:id="489c98b2-db17-4086-85be-1d1bc1b3a32e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Email Notification sent&quot;&#10;}]"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="email-notification-payment-status" doc:id="84352ecf-a88e-43cc-b5e0-f43386e9c572">
+    <set-variable value="#[output application/json&#10;---&#10;(&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1059] [Payment Status] [Error]&quot;)]" doc:name="email subject" doc:id="10df0775-3bc7-4dbd-bd07-bffe9a4596e0" variableName="emailSubject"/>
+    <set-variable value="#[output application/json&#10;---&#10;Mule::p(&quot;email.paymentStatus.fromAddress&quot;)]" doc:name="email from address" doc:id="4ddda6af-d71d-4bb8-9310-714ffdf9be78" variableName="fromAddress"/>
+    <set-variable value="#[output application/json&#10;---&#10;(&#10;(vars.globalconfigvariable.Notifications.SAP.paymentStatusMuleToAddress splitBy &quot;;&quot;)&#10;++&#10;(vars.globalconfigvariable.Notifications.SAP.paymentStatusConcurToAddress splitBy &quot;;&quot;)&#10;) distinctBy $]" doc:name="email to address" doc:id="718adab7-640e-4524-b50f-887fcfb94437" variableName="toAddress"/>
+    <set-variable value="#[output application/json&#10;var tableStyle = &quot;style = \&quot;border: 2px solid black; border-collapse: collapse; padding: 5px\&quot;&quot;&#10;var failureRecordsTable = if(!isEmpty(vars.failureRecordsForNotification))&#10;(   &#10;    &quot;&lt;br&gt;&lt;br&gt;&lt;table &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;&lt;thead&gt;&lt;tr&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Transaction Type&lt;/th&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Transaction ID&lt;/th&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Error Reason&lt;/th&gt;&lt;/thead&gt;&lt;tbody&gt;&quot;&#10;    ++&#10;    (valuesOf(vars.failureRecordsForNotification groupBy ($.transactionType)&#10;        mapObject ((value, key, index) -&gt; &#10;            (key): (value map (&#10;                &quot;&lt;tr&gt;&lt;td &quot; &#10;                ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ $.transactionType ++ &#10;                &quot;&lt;td &quot; ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ $.transactionId ++ &#10;                &quot;&lt;/td&gt;&lt;td &quot; ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ ($.reason default &quot;&quot;) ++ &#10;                &quot;&lt;/td&gt;&quot;&#10;            )) joinBy  &quot;&quot;&#10;        )) joinBy(&quot;&quot;)&#10;    )&#10;    ++&#10;    &quot;&lt;/tbody&gt;&lt;/table&gt;&quot;&#10;) else &quot;&quot;&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1059&quot;,&#10; integrationAction: &quot;Payment Status from GSM to Concur&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;) ++ &quot; - &quot;  ++ (error.errorMessage.payload.previousErrors.errordescription default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred during the process.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: &quot; &#10; ++ (vars.batchId default &quot;&quot;) ++ failureRecordsTable,&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/paymentStatus/paymentStatus.xml&quot;,&#10; messageUniqueId: &quot;61918467-2405-4124-8b64-f1867ca40d2a&quot;&#10;}]" doc:name="email content details" doc:id="d5ab2f06-091c-4996-8ea7-146c6fd79c01" variableName="emailContentDetails"/>
+    <ee:transform doc:name="create email body" doc:id="fbe7a0e4-207c-4367-82ac-da268f504a3b">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="email trigger" doc:id="ef5ec7af-0faa-40e3-9da6-889de464f63f" name="sendEmail"/>
+  </sub-flow>
+</mule>

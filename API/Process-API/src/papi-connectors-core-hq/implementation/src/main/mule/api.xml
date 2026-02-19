@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   ">
+    <apikit:config name="papi-connectors-core-hq-config" api="resource::3f50a308-b636-4db8-84be-c62ad0c4dd31:papi-connectors-core-hq:1.0.25:raml:zip:papi-connectors-core-hq.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <flow name="papi-connectors-core-hq-main">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="${api.path}">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="cb849335-a906-4677-9e51-8cf54de4df9c" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;ENTRY POINT: papi-connectors-core main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (0d5fea16-d39f-471f-a6e3-922c02045ff9)&quot;&#xA;}]" />
+        <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="95e2d11a-de7b-4f68-aa89-028d66203989" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="3e20b758-5bad-49b7-b242-ddfcd66ffa57" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="fcb063c5-b3fe-49b2-a29d-f3ff8171eaa4">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <apikit:router config-ref="papi-connectors-core-hq-config" />
+    </flow>
+    <flow name="papi-connectors-core-hq-console">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="papi-connectors-core-hq-config" />
+    </flow>
+    <flow name="get:\bmscheck:papi-connectors-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="4b7efa90-03fe-47d1-a899-70534bec8f7c" name="bmscheckFlow" />
+    </flow>
+    <flow name="get:\processAzureFactoryJobs:papi-connectors-core-hq-config">
+        <flow-ref doc:name="call processAzureFactoryCheckFilesinWDFolder" doc:id="76bf78e3-8f94-428d-86a3-1ac9e44c79c7" name="processAzureFactoryCheckFilesinWDFolder" />
+        <flow-ref doc:name="call processAzureFactoryCheckjsonFilesinOneFolder" doc:id="fbca5d91-2d2e-4138-b9bb-cc46db98afb6" name="processAzureFactoryCheckjsonFilesinOneFolder" />
+        <flow-ref doc:name="call processAzureFactoryCheckResultsFilesFronONENetwork" doc:id="14f4ce67-b214-4d93-bd80-8fff539ebfb0" name="processAzureFactoryCheckResultsFilesFronONENetwork" />
+        <flow-ref doc:name="call processAzureFactoryJobsFlowRun" doc:id="c054dc55-3f4c-40ff-8756-0e78170bb298" name="processAzureFactoryJobsFlowRun" />
+    </flow>
+    <flow name="post:\syncgradedemergencies:application\json:papi-connectors-core-hq-config">
+        <flow-ref doc:name="Flow Reference ems 2 one flow" doc:id="0ee4935e-dc97-4b7c-be40-e42b7319f8aa" name="ems2OneFlow1" />
+    </flow>
+    <flow name="get:\orchestrator:papi-connectors-core-hq-config">
+        <choice doc:name="Choice" doc:id="f5a27403-abe8-4257-9aa6-a38385dd6aa7">
+            <when expression="#[vars.eventQueryParams.action == &quot;daily&quot;]">
+                <!-- [STUDIO:"call orchestratorFlow"]<flow-ref doc:name="call orchestratorFlow" doc:id="58f0eedc-7fda-496c-bf08-16f626e776f0" name="orchestratorFlow" /> [STUDIO] -->
+                <ee:transform doc:name="Status Message" doc:id="92a7a4a3-52de-45f6-b4a4-5c69fcdd1ec0">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "decommissioned"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <when expression="#[vars.eventQueryParams.action == &quot;hourly&quot;]">
+                <!-- [STUDIO:"call procesOrchestrationJobsFlowRun"]<flow-ref doc:name="call procesOrchestrationJobsFlowRun" doc:id="74a3420b-81af-4cb4-a915-d7ef9818df24" name="procesOrchestrationJobsFlowRun" /> [STUDIO] -->
+                <ee:transform doc:name="Status Message" doc:id="8d802a61-c366-492c-a69d-a06ea3a43acb">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "decommissioned"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Status Message" doc:id="37241bda-8bcb-41be-9360-747afceeda2c">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "Not started, missing the parameter action"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+    <flow name="post:\syncunexchangerates:application\json:papi-connectors-core-hq-config">
+        <flow-ref doc:name="Sync exchange rates" doc:id="ebe52e1a-2b98-46ab-938a-dae2d9d31c4d" name="exchangeratesFlow" />
+    </flow>
+    <flow name="get:\processShippingInstructions:papi-connectors-core-hq-config">
+        <flow-ref doc:name="call shippinginstructionsFlow" doc:id="fe89b64b-fc65-47f2-b054-93b38a902d6b" name="shippinginstructionsFlow" />
+    </flow>
+    <flow name="post:\dangerpayareas:application\json:papi-connectors-core-hq-config">
+        <flow-ref doc:name="Flow danger pay areas" doc:id="293a9b7c-60d9-40f1-8b5d-5a71d1e79096" name="sync-dangerPayAreasFlow" />
+    </flow>
+    <flow name="post:\processOrgSetup:application\json:papi-connectors-core-hq-config">
+        <flow-ref doc:name="Flow org setup" doc:id="448c797e-f26e-42c0-9538-fdcb8dff2096" name="orgsetupSub_Flow" />
+    </flow>
+    <flow name="get:\poreceipts:papi-connectors-core-hq-config">
+        <flow-ref doc:name="Flow get po receipts status" doc:id="f63d992d-a246-4820-bf48-b1bddbd2caa6" name="get-po-receipts-status" />
+    </flow>
+    <flow name="post:\poreceipts:papi-connectors-core-hq-config">
+        <flow-ref doc:name="Flow create po receipts" doc:id="741c0cf2-a172-4a9c-8171-47ca86bd8478" name="create-po-receipts" />
+    </flow>
+    <flow name="get:\purchaseitem:papi-connectors-core-hq-config">
+        <flow-ref doc:name="get purchase item status" doc:id="09d23643-89fc-4f8b-9b9c-3f11151e9933" name="get-purchase-item-status" />
+    </flow>
+    <flow name="post:\purchaseitem:papi-connectors-core-hq-config">
+        <flow-ref doc:name="create purchase item" doc:id="4f6e6d44-e39d-403e-8899-79a11645212e" name="create-purchase-item" />
+    </flow>
+    <flow name="post:\projectids2cvent:application\json:papi-connectors-core-hq-config">
+        <flow-ref doc:name="project ids to cvent" doc:id="0fd61801-6ee9-48c6-97de-1ea8f8910e17" name="project-ids-to-cvent" />
+    </flow>
+    <flow name="get:\locationdata:papi-connectors-core-hq-config">
+        <flow-ref doc:name="get location data status" doc:id="3b721e5f-a2c4-40cc-8c3e-fb0d4f600191" name="get-location-data-status" />
+    </flow>
+    <flow name="post:\locationdata:papi-connectors-core-hq-config">
+        <flow-ref doc:name="post location data" doc:id="d64084aa-9bc3-4bab-b39c-766eb50458a1" name="post-location-data" />
+    </flow>
+    <flow name="post:\suppliers:papi-connectors-core-hq-config">
+        <flow-ref doc:name="call-suppliers-flow" doc:id="bac9e8d2-6b65-4529-b4ad-fb2ca8a60328" name="gsm-to-one-suppliers-data" />
+    </flow>
+    <flow name="post:\itempriceupdate:papi-connectors-core-hq-config">
+        <flow-ref doc:name="post item price update" doc:id="8b264a03-d812-4626-8777-bded1c34e327" name="post-item-price-update" />
+    </flow>
+    <flow name="get:\freightinvoicestatus:papi-connectors-core-hq-config">
+        <flow-ref doc:name="call get freight invoice status" doc:id="200effbd-0589-4550-b149-7ec648bb566e" name="get-freight-invoice-gsm-status" />
+    </flow>
+    <flow name="post:\processoneoutbound:papi-connectors-core-hq-config">
+        <flow-ref doc:name="call process one outbound generic" doc:id="35288c95-5cb5-4a52-a9ea-a2b553e96fc9" name="process-one-outbound-generic" />
+    </flow>
+    <flow name="post:\attachmenttopo:papi-connectors-core-hq-config" doc:id="535b1d18-c272-47ef-9793-b3e7c4bfd8c6">
+        <flow-ref doc:name="call attachmenttopo" doc:id="907d71b2-a928-43c5-9b14-0f75b1f13e2e" name="attachmenttopo" />
+    </flow>
+    <flow name="post:\uploadfile:papi-connectors-core-hq-config">
+        <flow-ref doc:name="Upload File to Sftp" doc:id="73a1aea3-a7a6-4b8f-a2b4-e5514957a27d" name="uploadfileFlow" />
+    </flow>
+</mule>

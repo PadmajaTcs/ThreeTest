@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="cities_get" doc:id="107db7a5-0a77-409e-91a6-31336613eab6" >
+		<logger level="INFO" doc:name="Start Request Cities" doc:id="c1113281-6cd8-48d9-8643-540517ade04b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;The URL to get the data from Undss is HTTPS://${undss.countriescities.config.host}:${undss.countriescities.config.port}${undss.countriescities.config.basePath}${undss.countriescities.config.pathCities}&quot; &#10;}]" />
+		<ee:transform doc:name="Set vars input" doc:id="740ec9e4-8de1-4c34-b6af-12fa4bd6470f">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="page"><![CDATA[0]]></ee:set-variable>
+				<ee:set-variable variableName="size"><![CDATA[100]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Flow Reference cities subflow" doc:id="185d430a-9f7f-4c64-8ff8-04b23745763e" name="cities_subflow" />
+		<ee:transform doc:name="Set vars request" doc:id="4fb160e1-b08a-4f77-a111-72a3e53c9522">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="np"><![CDATA[%dw 2.0 
+output application/json
+
+var totalPages = (payload.TotalRecordCount / vars.size) as String {format : "0", roundMode:"DOWN"}
+--- 
+if (totalPages >= 0) 0 to (totalPages) else []]]></ee:set-variable>
+				<ee:set-variable variableName="result" ><![CDATA[%dw 2.0
+output application/json 
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="8ca256aa-2f6f-41c5-b2e8-8da6b94a84d0" collection="#[vars.np]">
+			<set-variable value="#[vars.page + 1]" doc:name="Set page variable" doc:id="add6b185-0759-4d1c-a05c-6a7229140de8" variableName="page" />
+			<flow-ref doc:name="Flow Reference cities_subflowsubflow" doc:id="59527f53-7d25-4d6d-953c-a2e72d8fd70c" name="cities_subflow" />
+			<ee:transform doc:name="Response Cities" doc:id="3cc4649b-e42b-437b-8340-8b63132bfd2e">
+			<ee:message>
+			</ee:message>
+				<ee:variables >
+					<ee:set-variable resource="dwl/mapping/citiesResponse.dwl" variableName="result" />
+				</ee:variables>
+		</ee:transform>
+		</foreach>
+		<ee:transform doc:name="Additional info to the output payload" doc:id="33ed4eac-abf8-4ec9-856b-73f8a7d9a321">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+* INT 341 - Mapping template file response Cities
+* 20240619 - Marius Paraschiv + Update response of output
+*/
+
+output application/json
+
+var data =Mule::p('undss.countriescities.config.pathCities') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+---
+{
+	"records": sizeOf(vars.result.cityId),
+	"tenant": (result default[])[0],
+	"duration": ((vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": vars.result
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Get Cities" doc:id="4a21bc04-7756-42b1-9db7-e50e182d352e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;4ca173bb-c618-488f-a921-64f1c39db52d - all cities were read, total page:&quot; ++ (vars.page default &quot;&quot;)   ++ &quot;query.countryCode=&quot; ++ ( vars.eventQueryParams.countryCode default &quot;&quot;)&#10;}]" />
+	</sub-flow>
+	<sub-flow name="countries_get" doc:id="0f751247-877c-45bc-9703-374c2c603db0" >
+		<logger level="INFO" doc:name="Start Request Countries" doc:id="dba31f58-718a-4326-8542-0cc2d6cbbf2d" message="#[%dw 2.0
+output application/json
+---
+{
+'correlationId': correlationId, 
+'payload': &quot;&quot;, 
+'message': &quot;The URL to get the data from Undss is HTTPS://${undss.countriescities.config.host}:${undss.countriescities.config.port}${undss.countriescities.config.basePath}${undss.countriescities.config.pathCountries}&quot; 
+}]" />
+		<ee:transform doc:name="Set vars input" doc:id="8f5f2414-2369-45a8-bf85-59a71a5a4545" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="page" ><![CDATA[0]]></ee:set-variable>
+				<ee:set-variable variableName="size" ><![CDATA[100]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Flow Reference countries subflow" doc:id="b6e7bfac-2cfc-46da-9547-efb25550a530" name="countries_subflow"/>
+		<ee:transform doc:name="Set vars request" doc:id="0778e43c-a020-43e2-9708-18e174d7d9ab" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="np" ><![CDATA[%dw 2.0 
+output application/json
+
+var totalPages = (payload.TotalRecordCount / vars.size) as String {format : "0", roundMode:"DOWN"}
+--- 
+if (totalPages >= 0) 0 to (totalPages) else []]]></ee:set-variable>
+				<ee:set-variable variableName="result" ><![CDATA[%dw 2.0
+output application/json 
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="44dcf26f-7262-4454-9bb9-a480d5fe0a6f" collection="#[vars.np]">
+			<set-variable value="#[vars.page + 1]" doc:name="Set page variable" doc:id="73b44fa3-1c39-481a-8c70-fabdbee5e544" variableName="page" />
+			<flow-ref doc:name="Flow Reference countries subflow" doc:id="ca279279-1868-43bc-8be3-971a861972fe" name="countries_subflow" />
+			<ee:transform doc:name="Response Countries" doc:id="a4d9e380-ea9c-4928-87b1-7108a20f5ad2">
+			<ee:message>
+			</ee:message>
+				<ee:variables >
+					<ee:set-variable resource="dwl/mapping/countriesResponse.dwl" variableName="result" />
+				</ee:variables>
+		</ee:transform>
+		</foreach>
+		<ee:transform doc:name="Additional info to the output payload" doc:id="9964e7a8-d688-41b0-8c7c-8f087e5a3af7">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+* INT 341 - Mapping template file response Countries
+* 20240619 - Marius Paraschiv + Update response of output
+*/
+
+output application/json
+
+var data =Mule::p('undss.countriescities.config.pathCountries') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+---
+{
+	"records": sizeOf(vars.result.countryCode),
+	"tenant": (result default[])[0],
+	"duration": ((vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": vars.result
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Get Countries" doc:id="d93eb898-4054-4bc6-821e-7e5e15f67e12" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;4ca173bb-c618-488f-a921-64f1c39db52d - all countries were read, total page:&quot; ++ (vars.page default &quot;&quot;)&#10;}]" />
+	</sub-flow>
+	<sub-flow name="countries_subflow" doc:id="ab4027e5-1533-4888-9ff8-a4cdd77ad8be" >
+		<ee:transform doc:name="Request Countries" doc:id="33939b16-12a2-4490-b0e9-f3e63b70f420">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/countriesRequest.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="08191861-7101-47dd-9a3a-fbc9c414df2b" variableName="calculateduration_startTime" />
+		<http:request method="POST" doc:name="Request Undss Countries" doc:id="5c572169-8695-4bd6-8256-4133fa3bc15a" path="${undss.countriescities.config.pathCountries}" config-ref="CountriesCities_HTTP_Request_configuration">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : 'Bearer ' ++ vars.eventHeaders.authorization
+}]]]></http:headers>
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="ac5e4f36-e269-4ee3-8148-b15cb5d661a0" variableName="calculateduration_endTime" />
+	</sub-flow>
+	<sub-flow name="cities_subflow" doc:id="03ececb0-1a6c-4f42-8c96-014b2b743d3b" >
+<!-- [STUDIO:"Trigger Gc"]		<logger level="INFO" doc:name="Trigger Gc" doc:id="34ad94c9-790c-484b-a032-5377ca7e721e" message="#[%dw 2.0&#10;output application/json&#10;var rv = java!java::lang::Runtime::getRuntime().gc()&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Trigger system gc &quot; ++ if (rv == null) &quot;finished.&quot; else &quot;failed.&quot; &#10;}]" /> [STUDIO] -->
+		<ee:transform doc:name="Request Cities" doc:id="0e1b99bf-21c0-46a4-889f-07b4d8999331" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/citiesRequest.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="0383a454-aff8-4d5c-a571-5d5e9681af6f" variableName="calculateduration_startTime" />
+		<http:request method="POST" doc:name="Request Undss Cities" doc:id="1c7d7849-24b9-41ff-94b7-ed30fb92e9e3" config-ref="CountriesCities_HTTP_Request_configuration" path="${undss.countriescities.config.pathCities}" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : 'Bearer ' ++ vars.eventHeaders.authorization
+}]]]></http:headers>
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="a2b37c1e-57b4-499c-a249-9b4cadce88ec" variableName="calculateduration_endTime" />
+	</sub-flow>
+</mule>

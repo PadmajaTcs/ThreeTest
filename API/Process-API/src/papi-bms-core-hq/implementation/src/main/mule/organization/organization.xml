@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" 
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<flow name="organizationFlow" doc:id="187846cf-969b-4af7-9c03-ae630d491077" >
+		<logger level="INFO" doc:name="Start Organization PAPI" doc:id="3a926c29-5b68-45cd-8817-1b30a1d4fbbb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Organization PAPI&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="75f76410-13fd-4fa1-80c3-69ba78a05a2d" >
+			<when expression='#[vars.eventQueryParams.implementation == "old"]'>
+				<flow-ref doc:name="Request SAPI Workday Organization" doc:id="bb6ff26d-bdc4-42c7-93fd-3cf781f588de" name="request-sapi-workday-organization" />
+				<choice doc:name="Choice" doc:id="203e1205-95eb-4bc1-8990-5175023b0cd1">
+			<when expression="#[(vars.eventQueryParams.orgHierarchy != null and vars.eventQueryParams.orgHierarchy) and (vars.eventQueryParams.effectiveDate == null and vars.eventQueryParams.lastFunctionallyUpdated == null)]">
+				<ee:transform doc:name="Calculate Org Hierarchy and apply filters" doc:id="867ae690-cb76-4ff4-b720-29f1b2822264">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+import java!common::OrganizationHierarchyPathBuilder
+output application/json
+/*
+ * 20240516 - Jerome Carton: Added filter parameters: orgPath, orgName (filtering will be done in sapi-workday), orgType (filtering will be done in sapi-workday), companyName  and region (filtering will be done in sapi-workday)
+ */
+var filterorgPath = upper(vars.eventQueryParams.orgPath default "")
+var filtercompanyName = upper(vars.eventQueryParams.companyName default "")
+var disablefilterorgPath = if (filterorgPath=="") true else false
+var disablefiltercompanyName = if (filtercompanyName=="") true else false
+var allresults = (OrganizationHierarchyPathBuilder::buildOrgPath(payload.data filter (
+		((upper($.companyName) == filtercompanyName) or disablefiltercompanyName)
+		)
+	)) filter(
+		((upper($.orgPath) contains filterorgPath) or disablefilterorgPath)
+			)
+---
+{	
+	"records": sizeOf(allresults),
+	"tenant": payload.tenant,
+	"duration": payload.duration,
+	"data": allresults,
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+			
+</when>
+			<otherwise>
+				<ee:transform doc:name="Calculate Org Hierarchy and apply filters" doc:id="8542de17-8266-4cab-b4ae-dcc34fc3aa6e">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+import java!common::OrganizationHierarchyPathBuilder
+output application/json
+/*
+ * 20240516 - Jerome Carton: Added filter parameters: orgPath (only when orgHierarchy == true and effectiveDate == null and lastFunctionallyUpdated == null), orgName (filtering will be done in sapi-workday), orgType (filtering will be done in sapi-workday), companyName  and region (filtering will be done in sapi-workday)
+ */
+var filtercompanyName = upper(vars.eventQueryParams.companyName default "")
+var disablefiltercompanyName = if (filtercompanyName=="") true else false
+var allresults = (payload.data filter (
+		((upper($.companyName) == filtercompanyName) or disablefiltercompanyName)
+		)
+	)
+---
+{	
+	"records": sizeOf(allresults),
+	"tenant": payload.tenant,
+	"duration": payload.duration,
+	"data": allresults,
+}
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		
+</choice>
+			</when>
+			<otherwise>
+				<try doc:name="Try" doc:id="2c4ee7f2-51b3-432d-9045-be28bfcb414b" >
+					<flow-ref doc:name="Organization Sapi Extsys" doc:id="b2ae53a1-f70c-4679-9fb9-9a0f07cf899c" name="request-sapi-ext-organizationdaily" />
+					<error-handler >
+						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="5f9f5136-558c-4f65-8097-6e0eee6aaf08" >
+							<flow-ref doc:name="Flow Reference" doc:id="a7b9fe61-8a06-4360-bed0-ff0c3039a048" name="organizationFlowNotification" />
+						</on-error-propagate>
+					</error-handler>
+				</try>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Organization PAPI" doc:id="7ce45399-e720-4a82-80df-2acf0c93e25a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Organization PAPI&quot; &#10;}]">
+		</logger>
+	</flow>
+	<flow name="organizationFlowNotification" doc:id="cf0f3cdd-7b66-4585-bb50-4936967420a3" >
+		<set-variable value='#["organizationDaily.json"]' doc:name="attachmentName" doc:id="f912fa17-3ec6-4abc-b69e-ea3d75ecbf15" variableName="attachmentName" />
+		<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="7f60342a-1e92-4805-962c-9dbd686a8c79" variableName="emailAttachment" />
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [365] [Organization Daily by XML file] [Error]&quot;]" doc:name="emailSubject" doc:id="031ac68c-454e-4fbd-b5cf-d79e0086774c" variableName="emailSubject" />
+		<ee:transform doc:name="Prepare email body" doc:id="138c058d-440a-42bd-8c82-9ecf76efb575" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * created by ?
+ * 20240531 - jerome carton - define proper guid for messageid
+ */
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "365",
+	IntegrationAction: "N/A",
+	Messageinfo: "Error",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>Error Message:" ++ error.detailedDescription default "" ++ "
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/organization/organization.xml",
+	MessageUniqueId: "3dce9634-a7c5-4a02-8a2a-ffed66db07a9"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="${email.organizationDaily.fromaddress}" doc:name="emailFromAddress" doc:id="fd0e091e-c145-4f23-a3dc-5c5a3ac1f8d5" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.ToAddressOrganizationDaily default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="04eb319a-1c14-4885-b322-88f01512f97b" variableName="toAddress" />
+		<ee:transform doc:name="Create email body" doc:id="31075e8a-2247-4945-b2be-d6f54c318011" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="811a6ad2-44ee-4e01-b541-7c989704137c" name="sendEmail" />
+	</flow>
+</mule>

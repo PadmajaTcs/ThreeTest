@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<flow name="gsm-generic-outbound-status" doc:id="8bcdad0a-bd09-443a-97bf-ec74e0e41c76" >
+		<logger level="INFO" doc:name="info Logger" doc:id="019cdf1c-f846-4717-92ea-58d75adf4956" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start gsm generic outbound status sapi&quot; &#10;}]"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.eventQueryParams.intId]" doc:name="integration id" doc:id="2d5b40aa-fa1c-4f39-a663-520d9070724a" variableName="intId"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.eventQueryParams.batchId]" doc:name="batch id" doc:id="edf9339a-0b20-41cc-9fde-c1929b4de950" variableName="batchId"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.eventQueryParams.transactionName default null]" doc:name="transaction name" doc:id="ab3e90fd-fb6c-4b1b-b5fe-3180b611da9d" variableName="transactionName"/>
+		<set-variable value="#[payload.items]" doc:name="orginal payload" doc:id="ae872515-ba86-4d0e-b3ee-1fb5176d03b0" variableName="orgPayload"/>
+		<choice doc:name="contains failure records ?" doc:id="55e11e7d-a801-41ef-8307-21f21d177d8e" >
+			<when expression='#[vars.orgPayload.status contains "F"]'>
+				<flow-ref doc:name="flow reference to failure update" doc:id="afb0afd7-52bd-4b28-825c-0aaa3cce58e7" name="failure-update-flow"/>
+			</when>
+			<otherwise >
+				<flow-ref doc:name="flow reference to success update" doc:id="10d89504-6741-4699-a720-b0e1ddbd53f4" name="success-update-flow"/>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="build payload" doc:id="ee949004-69c4-42b9-ae8e-7868666b62e0" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end logger" doc:id="2a604505-eadb-4817-a0a8-05857c7f7e99" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End gsm generic outbound status sapi&quot; &#10;}]"/>
+		<error-handler >
+			<on-error-propagate enableNotifications="true"
+				logException="true" doc:name="On Error Propagate"
+				doc:id="f2fcdb41-6b16-492e-9cf8-17cc200b7458">
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM Generic Outbound Status] [Int#&quot; ++ (vars.intId default &quot;&quot;) ++ &quot;: Generic Outbound Status] [Error]&quot;]"
+					doc:name="email subject"
+					doc:id="8d926e73-298a-4456-93a5-c07c681ddd9c"
+					variableName="emailSubject" />
+				<set-variable
+					value="#[vars.globalconfigvariable.Notifications.gsmGeneric.ToAddress default &quot;&quot; as String splitBy(';')]"
+					doc:name="email to address"
+					doc:id="1187be72-72b8-4cce-ad22-7effa03b35a9"
+					variableName="toAddress" />
+				<set-variable value='#["noreply-int"++ vars.intId ++ "@bms.who.int"]'
+					doc:name="email from address"
+					doc:id="edc8bd11-5cb8-4548-815d-5af0297697e9"
+					variableName="fromAddress" />
+				<set-variable doc:name="attachment name"
+					doc:id="07ebd1e3-2654-49b3-b6f3-6ba9e79b3f29"
+					variableName="attachmentName" value='#[""]'/>
+				<ee:transform doc:name="prepare email body" doc:id="d0c7011a-e516-4752-97be-b66b726abe5d">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationCategory: "Error",
+	integrationID: (vars.intId default ""),
+	integrationAction: "GSM Generic Outbound Status",
+	messageInfo: "Error",
+	messageDetails: error.description,
+	transactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+Output error message from Stored Procedure:  <strong>" ++ (vars.errorMessageFromSP as String default "") ++ "</strong><br>
+<br>
+",
+	fileName: "/sapi-gsm-core-hq/implementation/src/main/mule/gsmGenericOutboundStatus/gsmGenericOutboundStatus.xml",
+	messageUniqueId: "9e66b631-abe8-484d-b026-b495a96a3bd1"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="create email body" doc:id="7075c72d-b377-4ccf-8239-104bc330b71a">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/mapping/outbound/email_content.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<!-- [STUDIO:"send email"]<flow-ref doc:name="send email"
+					doc:id="ff092f4f-3c0c-46a3-8f99-3bca8accb24e" name="sendEmail" /> [STUDIO] -->
+			</on-error-propagate>
+		</error-handler>
+
+	
+</flow>
+	<sub-flow name="failure-update-flow" doc:id="05b6c238-8177-4869-8e51-9a4be8e07866" >
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.orgPayload filter ((item, index) -&gt; item.status == 'F')]" doc:name="set payload for failure transactions" doc:id="7cfc9860-f0ea-4463-899d-068fea0e3997" />
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null)  readUrl("classpath://queries/outboundstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_update_failure_query.sql", "text/plain")&#10;else &#10;readUrl("classpath://queries/outboundstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_update_failure_query.sql", "text/plain")]' doc:name="staging failure query" doc:id="d9e7e82e-79bb-470c-bdce-95e39ba07e9c" variableName="stagingFailureQuery" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_update_failure_input.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_update_failure_input.dwl", "text/plain")]' doc:name="staging inputparams failure path" doc:id="9d90183c-afb8-4907-a20b-61b4ac997799" variableName="stagingInputParamsFailurePath" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate staging inputparams" doc:id="7a14c004-dad8-4ca7-a3ac-7b916323b406" expression="#[vars.stagingInputParamsFailurePath]" target="stagingInputParamsFailure" />
+		<try doc:name="Try" doc:id="5601d0ed-e590-4cdf-b029-47e8c31bc64b" transactionalAction="BEGIN_OR_JOIN">
+			<db:bulk-update doc:name="bulk update for gsm generic outbound status" doc:id="4dfddabb-9f23-46fa-806b-abaa3f99bf0a" config-ref="Database_Config_oracle">
+			<db:bulk-input-parameters><![CDATA[#[vars.stagingInputParamsFailure]]]></db:bulk-input-parameters>
+			<db:sql><![CDATA[#[vars.stagingFailureQuery]]]></db:sql>
+		</db:bulk-update>
+		</try>
+		<choice doc:name="contains success records ?" doc:id="e2ddbe79-73e8-496b-b432-b9b6b46fd1e0" >
+			<when expression="#[sizeOf(vars.orgPayload filter ($.status == 'P')) &gt; 0]">
+				<flow-ref doc:name="flow reference to success update" doc:id="4a850d82-8530-4e4f-9dff-a56b429ba914" name="success-update-flow" />
+			</when>
+		</choice>
+	</sub-flow>
+	<sub-flow name="success-update-flow" doc:id="f2c95125-3be7-40f8-9949-f7ee2045a834" >
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/outboundstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_update_success_query.sql", "text/plain")&#10;else readUrl("classpath://queries/outboundstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_update_success_query.sql", "text/plain")]' doc:name="staging success query" doc:id="9cefd2aa-dae8-4743-90f2-ef2dbedaf03e" variableName="stagingSuccessQuery" /><set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_update_success_input.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/outbound/" ++ vars.intId ++ "/" ++ vars.intId ++ "_update_success_input.dwl", "text/plain")]' doc:name="staging inputparams success path" doc:id="2edaca13-0ced-4b4e-accb-3d4db7e94ef6" variableName="stagingInputParamsSuccessPath" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate staging inputparams" doc:id="c71ae05c-ee07-487e-998e-dea99d102510" expression="#[vars.stagingInputParamsSuccessPath]" target="stagingInputParamsSuccess" />
+		<try doc:name="Try" doc:id="639fc13a-224b-463d-ae5e-c019757d1918" transactionalAction="BEGIN_OR_JOIN">
+			<db:bulk-update doc:name="update success status" doc:id="e86a2823-6ba3-4ba6-9515-8cf6275a80f6" config-ref="Database_Config_oracle">
+			<db:bulk-input-parameters><![CDATA[#[vars.stagingInputParamsSuccess]]]></db:bulk-input-parameters>
+			<db:sql><![CDATA[#[vars.stagingSuccessQuery]]]></db:sql>
+		</db:bulk-update>
+		</try>
+	</sub-flow>
+
+
+</mule>

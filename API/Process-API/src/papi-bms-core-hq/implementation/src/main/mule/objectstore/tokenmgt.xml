@@ -1,0 +1,557 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="tokenmgtFlow" doc:id="caca1f2e-8a68-4a73-ba6d-7bbe59225f1f" >
+<!-- [STUDIO:"Set tokenmgtTargetSystem"]		<set-variable value='#["ems2"]' doc:name="Set tokenmgtTargetSystem" doc:id="96d1650f-de99-42ea-9271-6433334a0186" variableName="tokenmgtTargetSystem"/> [STUDIO] -->
+<!-- [STUDIO:"Set tokenmgtForceRefresh"]		<set-variable value='#[false]' doc:name="Set tokenmgtForceRefresh" doc:id="9ece77ac-53b4-42c8-82b5-35ba1ed544f5" variableName="tokenmgtForceRefresh" /> [STUDIO] -->
+		<logger level="INFO" doc:name="Logger" doc:id="b54834b2-69a7-4899-8a5a-e86c83c8a74b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Token Management] Start flow. tokenmgtTargetSystem=&quot; ++ (vars.tokenmgtTargetSystem default &quot;&quot;) ++ &quot;, tokenmgtForceRefresh=&quot; ++ (vars.tokenmgtForceRefresh default &quot;&quot;) &#10;}]" />
+		<ee:transform doc:name="Set payload for search object in store" doc:id="b4a33837-7a53-4558-b996-5c05a305c849" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": "token",
+	"action": vars.tokenmgtTargetSystem,
+	"propertyname": "",
+	"propertyvalue": ""
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Search for object store" doc:id="2c6045b7-4053-4606-a3ec-1c220ea596a2" name="objectstore_searchiteminqueue_bypayload"/>
+		<ee:transform doc:name="Object exists?" doc:id="9306bfc2-cad3-42ac-af09-421c2ac4af2e" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="tokenfoundinobjectstore" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20240114 - jerome carton - check if a token was found in the object store
+ */
+---
+if ((payload[0].uniquekey default "xyz") == vars.tokenmgtTargetSystem)
+"yes"
+else
+"no"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#["yes"]' doc:name="Set Variable" doc:id="934e5262-f27c-4a3c-af0c-181e205730ec" variableName="pleasegivemeanewtoken"/>
+		<choice doc:name="Choice" doc:id="742077b7-45ed-4dab-bc84-831358258b8d" >
+			<when expression='#[vars.tokenfoundinobjectstore == "yes"]'>
+				<choice doc:name="Choice" doc:id="faf0350c-14ef-44e7-aeec-4ad2cb795695" >
+					<when expression='#[payload.token[0].tokenexpired == "yes"]'>
+						<set-variable value='#["yes"]' doc:name="Set Variable" doc:id="60002b0f-4847-4fd6-9058-da86275675ac" variableName="pleasegivemeanewtoken" />
+					</when>
+					<otherwise >
+						<set-variable value='#["no"]' doc:name="Set Variable" doc:id="9742aacc-fbe3-46aa-8c61-f2df4dc558b5" variableName="pleasegivemeanewtoken" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<set-variable value='#["yes"]' doc:name="Set Variable" doc:id="73c08796-96e7-457b-b583-6fbd084cab42" variableName="pleasegivemeanewtoken" />
+			</otherwise>
+		</choice>
+		<choice doc:name="Choice" doc:id="3b24b63c-d5b4-4b1c-ac8d-4881f635a550" >
+			<when expression='#[vars.pleasegivemeanewtoken == "yes"]'>
+				<flow-ref doc:name="call tokenmgtFlow_addtoken" doc:id="a05aa2d2-1cc3-4e5a-88d2-8c11d4a1f9ad" name="tokenmgtFlow_addtoken"/>
+				<set-payload value='#[payload.objectproperties]' doc:name="Set Payload" doc:id="3e0fd563-8446-4ee9-812d-3510b83650c2" />
+			</when>
+			<otherwise >
+				<set-payload value='#[payload.token[0].objectproperties]' doc:name="Set Payload" doc:id="e87082f4-82d1-4e99-b56f-2f35f36ab12d" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="74203c45-9f6c-4d71-809f-7f6436b2254e" >
+				<set-payload value='#[{&#10;        "scope": "",&#10;        "token_type": "",&#10;        "expires_in": 0,&#10;        "refresh_token": "",&#10;        "access_token": "",&#10;        "error": (error.description default "")&#10;      }]' doc:name="Set Payload" doc:id="d8bf172e-ac49-48c0-945c-d9e41835102b" />
+				<logger level="ERROR" doc:name="Logger" doc:id="fe47ddb7-109d-4062-b2cd-d32a73e0611a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Token Management] Error&quot; ++ (error.description default &quot;&quot;) &#10;}]" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="tokenmgtFlow_addtoken" doc:id="cd6d8319-3e78-4836-b966-5a6781bc35b1" >
+		<flow-ref doc:name="Get token" doc:id="5f7f651b-353a-416e-b0d3-a73b2eac11e7" name="tokenmgtFlow_gettoken" />
+		<choice doc:name="Choice" doc:id="5f68a0f9-f59d-4cc4-9e67-358b6b111155" >
+			<when expression="#[isEmpty(payload) or (payload == null)]">
+				<logger level="INFO" doc:name="Logger" doc:id="9bd14670-dd02-4805-bec4-5ef4eb805652" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Token is empty. vars.tokenmgtTargetSystem=&quot; ++ (vars.tokenmgtTargetSystem default &quot;&quot;) &#10;}]" />
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Get token issue&quot;]" doc:name="emailSubject" doc:id="8422b5da-e4ec-4bc8-a90c-bc43b105ab77" variableName="emailSubject" />
+				<ee:transform doc:name="Prepare email body" doc:id="c5f1c3d6-f320-4f3d-ae7e-9c4257b3ba35">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "n/a",
+	IntegrationAction: "n/a",
+	Messageinfo: "Cannot generate the token",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Target System=" ++ (vars.tokenmgtTargetSystem default "") ++ "
+<br>
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/objectstore/tokenmgt.xml",
+	MessageUniqueId: "72de3353-01f7-41a3-be85-410bec2ac4cf"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="call tokenmgtSendEmail" doc:id="ee9bbd83-8aef-46f1-be59-fd20b20159c5" name="tokenmgtSendEmail"/>
+				<raise-error doc:name="Raise error" doc:id="385f8c0f-c0a6-4066-a84e-4ab392903156" type="ANY" description="Token is empty - check the logs" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Logger" doc:id="2e9de260-1d94-4db9-83e5-0da3a2df29cd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Got token successfully for vars.tokenmgtTargetSystem=&quot; ++ (vars.tokenmgtTargetSystem default &quot;&quot;) &#10;}]" />
+				<choice doc:name="Choice iuy" doc:id="a1b6ae19-9f3b-409b-881c-ff4512de6e9a" >
+					<when expression='#[vars.tokenmgtTargetSystem startsWith("wd")]'>
+						<ee:transform doc:name="check expires_in" doc:id="57b451d4-b989-42af-bb9d-bc59c4d313cf">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240219 - jerome carton - in case expires_in is not specified, we decode the token and extract iat and exp,
+		iat is the timestamp for issue date.
+		exp is the timestamp for expiry date.
+		Both are seconds since Jan 01 1970.
+		https://www.unixtimestamp.com/
+ */
+import fromBase64 from dw::core::Binaries
+import * from dw::core::Strings
+output application/json
+var token = payload.access_token default ".eyAgImV4cCI6IDAsCiAgImlhdCI6IDAKfQ=="
+var splitPayload = (token splitBy ".")
+var xyz = read(fromBase64(splitPayload[1] default "eyAgImV4cCI6IDAsCiAgImlhdCI6IDAKfQ=="),"application/json")
+var iat = xyz.iat default 0
+var exp = xyz.exp default 0
+var duration = exp - iat
+---
+if (payload.expires_in?)
+    payload
+else
+    payload ++  {"expires_in": duration}
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+					</when>
+					<when expression="#[(vars.globalconfigvariable.tokenManagement.onehrClearcheckExpireForceInSeconds default &quot;&quot;) != &quot;&quot; and (vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.clearcheck') or vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.onehr'))]">
+						<ee:transform doc:name="force expires_in to 1s" doc:id="5cbd9f15-8c2b-463d-8ce9-bfd742e312cb" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20240219 - jerome carton - because of a bug with onegr/clearcheck, we will define the expiration time at 1s
+ */
+output application/json
+---
+payload update
+{
+    case .expires_in ->  vars.globalconfigvariable.tokenManagement.onehrClearcheckExpireForceInSeconds as Number
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="Logger" doc:id="cbcca141-6117-4088-9c31-8292f4c77a9a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No needs to calculate expires_in&quot; &#10;}]" />
+					</otherwise>
+				</choice>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Set payload" doc:id="7cc88668-a21b-4ebf-afcc-2ea259408acb">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "typeobject": "token",
+    "uniquekey": vars.tokenmgtTargetSystem,
+    "objectproperties":
+    {
+        "scope": "default",
+        "token_type": payload.token_type,
+        "expires_in": payload.expires_in,
+        "refresh_token": payload.refresh_token,
+        "access_token": payload.access_token,
+        "created_on": now()
+    }
+    
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="add bject in store" doc:id="5aa03fcb-839f-4f74-8b8f-a76f46feca17" name="objectstore_additeminqueue" />
+	</sub-flow>
+	<sub-flow name="tokenmgtSendEmail" doc:id="3f13da26-53ea-4331-83c4-bc1d21d11cd9" >
+		<set-variable value="#[vars.globalconfigvariable.Notifications.tokenManagement.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="48fb2d85-b1b5-44cc-b2b4-eb733bc2108d" variableName="toAddress" />
+		<set-variable value="${email.tokenmgt.fromaddress}" doc:name="emailFromAddress" doc:id="a90c7db1-539b-41f3-9844-23187c52c155" variableName="fromAddress" />
+<!-- [STUDIO:"Prepare email body"]		<ee:transform doc:name="Prepare email body" doc:id="5e19cb07-abed-440c-80b4-f1f57f9149d3">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: "n/a",
+	IntegrationAction: "n/a",
+	Messageinfo: "Cannot generate the token",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Target System=" ++ (vars.tokenmgtTargetSystem default "") ++ "
+<br>
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/objectstore/tokenmgt.xml",
+	MessageUniqueId: "5f9b1b8d-895d-4e66-9997-0ee9ee9f9e6b"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+		<ee:transform doc:name="Create email body" doc:id="e8ee5dc9-7241-44c4-96a1-a95f832168e1">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="76423884-c335-42dc-b905-ceff238a7796" name="sendEmail" />
+	</sub-flow>
+	<flow name="tokenmgtFlow_gettoken" doc:id="cd2e2eba-c949-48cb-84c5-6b5aa8153ab8" >
+		<choice doc:name="Choice" doc:id="666dad1f-c3fa-48bb-9e62-73ef6c2baf55" >
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.clearcheckonehr')]">
+				<logger level="INFO" doc:name="Clear Check / One HR" doc:id="0c675efe-9d3c-4c58-8efd-17750cb32df6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${clearcheck.token.config.host}:${clearcheck.token.config.port}${clearcheck.token.config.basePath}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="Clear Check / One HR Get Token" doc:id="badcaf45-4508-4eef-9c64-f5ac3e9da24a" config-ref="ClearCheckToken_HTTP_Request_configuration" path="${httprequest.empty.path}">
+			<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("clearcheck.token.config.grant_type"),
+username : p("clearcheck.token.config.username"),
+password : p("secure::clearcheck.token.config.password")
+}]]]></http:body>
+			<http:headers><![CDATA[#[{
+	"Authorization" : "Basic " ++ p("secure::clearcheck.token.config.authorization")
+}]]]></http:headers>
+		</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.onehr')]">
+				<logger level="INFO" doc:name="OneHR" doc:id="67038f5f-fafb-4c3a-b61d-e6c3cd7ac3f5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${onehr.token2026.config.host}:${onehr.token2026.config.port}${onehr.token2026.config.basePath}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="OneHR Get Token" doc:id="3db0e34d-12db-4016-999a-448568209612" config-ref="OneHRToken_HTTP_Request_configuration" path="${httprequest.empty.path}">
+			<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("onehr.token2026.config.grant_type"),
+client_id : p("onehr.token2026.config.clientid"),
+client_secret : p("secure::onehr.token2026.config.clientsecret"),
+scope: p("onehr.token2026.config.scope")
+}]]]></http:body>
+			<http:headers><![CDATA[#[{
+	"Authorization" : "Basic " ++ p("secure::clearcheck.token.config.authorization")
+}]]]></http:headers>
+		</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.clearcheck')]">
+				<logger level="INFO" doc:name="Clear Check" doc:id="ced1934c-a808-400a-b30c-19b0223acbbe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${clearcheck.token2026.config.host}:${clearcheck.token2026.config.port}${clearcheck.token2026.config.basePath}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="Clear Check Get Token" doc:id="55fbda5c-79ec-4909-a019-c74883db823f" config-ref="ClearCheckToken2026_HTTP_Request_configuration" path="${httprequest.empty.path}">
+			<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("clearcheck.token2026.config.grant_type"),
+client_id : p("clearcheck.token2026.config.clientid"),
+client_secret : p("secure::clearcheck.token2026.config.clientsecret"),
+scope: p("clearcheck.token2026.config.scope")
+}]]]></http:body>
+		</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.sapconcur')]">
+				<logger level="INFO" doc:name="SAP Concur" doc:id="4c203a5a-97fb-4cc5-988b-a3f01be02a3b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${sapconcur.token.config.host}:${sapconcur.token.config.port}${sapconcur.token.config.basePath}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="SAP Concur Get Token" doc:id="32a32801-83a9-4bd7-a5c4-5250bc0d05c9" config-ref="SAPconcurToken_HTTP_Request_configuration" path="${httprequest.empty.path}">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("sapconcur.token.config.grant_type"),
+client_id : p("sapconcur.token.config.clientid"),
+client_secret : p("secure::sapconcur.token.config.clientsecret"),
+refresh_token : p("secure::sapconcur.token.config.refreshtoken")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.ems2')]">
+				<logger level="INFO" doc:name="EMS2" doc:id="e8ee3e44-cd92-4175-9413-6f3fb9c804b1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${ems2.token.config.host}:${ems2.token.config.port}${ems2.token.config.basePath}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="EMS2 Get Token" doc:id="ad0c2030-0bec-4fe5-869c-ca2226f71125" config-ref="EMS2Token_HTTP_Request_configuration" path="${httprequest.empty.path}">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("ems2.token.config.grant_type"),
+client_id : p("ems2.token.config.clientid"),
+client_secret : p("secure::ems2.token.config.clientsecret"),
+scope: p("ems2.token.config.scope")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.undss')]">
+				<logger level="INFO" doc:name="UNDSS" doc:id="6e9c6036-f643-42fc-8dcf-b96bd10b3bce" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${undss.token.config.host}:${undss.token.config.port}${undss.token.config.basePath}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="UNDSS Get Token" doc:id="1c17a826-5f31-4103-b368-210afa4cc958" config-ref="UNDSSToken_HTTP_Request_configuration" path="${undss.token.config.url}">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("undss.token.config.grant_type"),
+username : p("undss.token.config.username"),
+password : p("secure::undss.token.config.password")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.wd169')]">
+				<logger level="INFO" doc:name="WD INT169" doc:id="22e82310-4a70-42ca-afdd-5a55dd911dd6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${wd.token.config.host}:${wd.token.config.port}${wd.token.config.basePath}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="WD Get Token for INT169" doc:id="db66def4-4d45-488c-8bb3-100d37afbb18" config-ref="WDToken_HTTP_Request_configuration" path="${wd.token.config.url}" >
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("wd.token.config.grant_type"),
+refresh_token: p("secure::wd.token.config.refresh_token_169"),
+client_id: p("wd.token.config.client_id_169"),
+client_secret: p("secure::wd.token.config.client_secret_169")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.wd11')]">
+				<logger level="INFO" doc:name="WD INT11" doc:id="af97a768-3e22-4e40-9026-1721049b767d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${wd.token.config.host}:${wd.token.config.port}${wd.token.config.basePath_int11}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="WD Get Token for INT11" doc:id="d0e7238e-1369-49e2-ac70-b694eab869e1" config-ref="WDToken_HTTP_Request_configuration_int11" path="${wd.token.config.url}">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("wd.token.config.grant_type"),
+refresh_token: p("secure::wd.token.config.refresh_token_11"),
+client_id: p("wd.token.config.client_id_11"),
+client_secret: p("secure::wd.token.config.client_secret_11")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.onenetwork')]">
+				<logger level="INFO" doc:name="Network " doc:id="5ab5c228-3acf-46e6-bdca-fb82d2fb9a12" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${onenetwork.token.config.host}:${onenetwork.token.config.port}${onenetwork.token.config.basePath}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="One Network Get Token" doc:id="c614a279-8fea-4741-abc7-552201c8b2ab" config-ref="OneNetworkToken_HTTP_Request_configuration" path="${onenetwork.token.config.path}">
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("onenetwork.token.config.grant_type"),
+client_id : p("onenetwork.token.config.clientid"),
+client_secret : p("secure::onenetwork.token.config.clientsecret")
+}]]]></http:body>
+					<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"grant_type" : p("onenetwork.token.config.grant_type")
+}]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.cvent')]">
+				<logger level="INFO" doc:name="cvent" doc:id="edea4b2f-8b0a-45a7-9d7e-076985d4dc79" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${cvent.token.config.host}:${cvent.token.config.port}${cvent.token.config.basePath}${cvent.token.config.urltoken}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="cvent Get Token" doc:id="ad7cd9e5-d1b9-4593-8c0a-9dd173b11def" config-ref="cventToken_HTTP_Request_configuration" path="${cvent.token.config.urltoken}">
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("cvent.token.config.grant_type"),
+client_id : p("cvent.token.config.clientid")
+}]]]></http:body>
+					<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Basic " ++ p("secure::cvent.token.config.authorizationcode")
+}]]]></http:headers>
+				</http:request>
+				<set-variable value="#[payload]" doc:name="save outputp payload" doc:id="4f31ab43-7d0c-461e-9d74-e6bc5b07bbfc" variableName="saveoutputppayloadforcventtoken"/>
+				<http:request method="GET" doc:name="cvent Get usage" doc:id="c0fe4c38-3f6b-416e-b397-fde83d53c4dc" config-ref="cventToken_HTTP_Request_configuration" path="${cvent.token.config.urlusage}">
+					<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Bearer " ++ payload.access_token default ""
+}]]]></http:headers>
+					<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"before" : now() as String {format: "yyyy-MM-dd"},
+	"after" : now() as String {format: "yyyy-MM-dd"}
+}]]]></http:query-params>
+				</http:request>
+				<ee:transform doc:name="calculate cventusagevalue" doc:id="7d0cf6a3-4440-4a54-afdb-a363f409cc08">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="cventusagevalue" ><![CDATA[%dw 2.0
+import isNumeric from dw::core::Strings
+output application/json
+var remaining = payload.data[0].remaining default -1
+var alertvaluetmp = vars.globalconfigvariable.Notifications.tokenManagement.alertValueCvent default "500"
+var alertvalue = if (isNumeric(alertvaluetmp)) alertvaluetmp else "500"
+---
+{
+    "status": if (remaining==-1) "error" else (if (remaining<500) "warning" else "ok"),
+    "data": payload.data[0],
+    "alertvalue": alertvalue
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<choice doc:name="Choice" doc:id="26893bb7-ed24-4537-9d95-a083a5ad7673">
+					<when expression='#[vars.cventusagevalue.status == "warning"]'>
+						<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] cvent limit warning&quot;]" doc:name="emailSubject" doc:id="000d16c9-f6ed-454f-9244-3c3c9a11a57f" variableName="emailSubject" />
+						<ee:transform doc:name="Prepare email body" doc:id="fb50aa18-8b38-44e7-93c8-97b67d2297c9">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+var payloadAsString = write(vars.cventusagevalue default {}, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "n/a",
+	IntegrationAction: "n/a",
+	Messageinfo: "cvent warning limit",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Target System=" ++ (vars.tokenmgtTargetSystem default "") ++ "<br>
+cvent usage=" ++ TransactionDetails ++ "<br>
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/objectstore/tokenmgt.xml",
+	MessageUniqueId: "e7a55bd5-b702-4424-82aa-4329b2635751"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<flow-ref doc:name="call tokenmgtSendEmail" doc:id="6d96a76e-695c-4762-a500-8fbf51f88bc7" name="tokenmgtSendEmail" />
+					</when>
+				</choice>
+				<set-payload value="#[vars.saveoutputppayloadforcventtoken]" doc:name="restore payload" doc:id="a362e4c1-1a8e-4ff0-aba3-f05a651e24f8" />
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.wd480')]">
+				<logger level="INFO" doc:name="WD INT480" doc:id="d7e13f51-6782-48bb-a440-9bf3eefbb47e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Call to &quot; ++ p(&quot;wd.token.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;wd.token.config.port&quot;) ++ p(&quot;wd.token.config.basePath&quot;)&#10;}]"/>
+				<http:request method="POST" doc:name="WD Get Token for INT480" doc:id="e16e696e-3df1-4ed9-b1ea-b88ec1ed047e" config-ref="WDToken_HTTP_Request_configuration" path="${wd.token.config.url}" >
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("wd.token.config.grant_type"),
+refresh_token: p("secure::wd.token.config.refresh_token_480"),
+client_id: p("wd.token.config.client_id_480"),
+client_secret: p("secure::wd.token.config.client_secret_480")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.coupa')]">
+				<logger level="INFO" doc:name="Coupa" doc:id="d9f221af-098a-4499-9def-4ce9f9ba4229" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Call to &quot; ++ p(&quot;coupa.token.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;coupa.token.config.port&quot;) ++ p(&quot;coupa.token.config.basePath&quot;)&#10;}]"/>
+				<http:request method="POST" doc:name="Get Token for Coupa" doc:id="c8761183-d548-4ab7-9313-f3ca7362f4c4" config-ref="CoupaToken_HTTP_Request_configuration" path="${coupa.token.config.path}" >
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("coupa.token.config.grant_type"),
+scope: p("coupa.token.config.scope"),
+client_id: p("coupa.token.config.clientid"),
+client_secret: p("secure::coupa.token.config.clientsecret"),
+treasury_url: p("coupa.token.config.treasury_url")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.adf')]">
+				<logger level="INFO" doc:name="ADF" doc:id="5abe9fe6-85ca-4989-a119-324eae4fd7e5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Call to &quot; ++ p(&quot;adf.token.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;adf.token.config.port&quot;) ++ p(&quot;adf.token.config.basePath&quot;)&#10;}]"/>
+				<http:request method="POST" doc:name="Get Token for ADF" doc:id="77e6e194-d056-4f62-a970-9593c01de2f0" config-ref="ADFToken_HTTP_Request_configuration" path="${adf.token.config.path}" >
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("adf.token.config.grant_type"),
+resource: p("adf.token.config.resource"),
+client_id: p("adf.token.config.clientid"),
+client_secret: p("secure::adf.token.config.clientsecret")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.wd1037')]">
+				<logger level="INFO" doc:name="WD INT1037" doc:id="a6e93b80-0309-467b-a9fe-808e06ec74aa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Call to &quot; ++ p(&quot;wd.token.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;wd.token.config.port&quot;) ++ p(&quot;wd.token.config.basePath&quot;)&#10;}]"/>
+				<http:request method="POST" doc:name="WD Get Token for INT1037" doc:id="e881fdcd-8c46-4fa0-8904-9d1f75698241" config-ref="WDToken_HTTP_Request_configuration" path="${wd.token.config.url}">
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("wd.token.config.grant_type"),
+refresh_token: p("secure::wd.token.config.refresh_token_1037"),
+client_id: p("wd.token.config.client_id_1037"),
+client_secret: p("secure::wd.token.config.client_secret_1037")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.entraid')]">
+				<logger level="INFO" doc:name="Entra ID" doc:id="6b2ce0a0-9444-415c-bfbc-aaaad682bd5c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Call to &quot; ++ p(&quot;entraid.token.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;entraid.token.config.port&quot;) ++ p(&quot;entraid.token.config.basePath&quot;)&#10;}]"/>
+				<http:request method="POST" doc:name="Get Token for Entra ID" doc:id="cc1b2d95-4188-474c-beff-70350ea220c5" config-ref="EntraID_HTTP_Request_configuration" path="${entraid.token.config.path}" >
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("entraid.token.config.grant_type"),
+scope: p("entraid.token.config.scope"),
+client_id: p("entraid.token.config.client_id"),
+client_secret: p("secure::entraid.token.config.client_secret")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.wd25-2aa')]">
+				<logger level="INFO" doc:name="WD INT25-2AA" doc:id="4b88befe-3d70-46c5-9ff2-f561c1d63c98" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Call to &quot; ++ p(&quot;wd.token.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;wd.token.config.port&quot;) ++ p(&quot;wd.token.config.basePath&quot;)&#10;}]"/>
+				<http:request method="POST" doc:name="WD Get Token for INT25-2AA" doc:id="9fc45934-f602-466b-b6a5-979be6c7597f" config-ref="WDToken_HTTP_Request_configuration_int25-2" path="${wd.token.config.url}" >
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("wd.token.config.grant_type"),
+refresh_token: p("secure::wd.token.config.refresh_token_25-2aa"),
+client_id: p("wd.token.config.client_id_25-2aa"),
+client_secret: p("secure::wd.token.config.client_secret_25-2aa")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<when expression="#[vars.tokenmgtTargetSystem == Mule::p('objecstoretypes.managedtoken.wd525c-2aa')]">
+				<logger level="INFO" doc:name="WD INT525C-2AA" doc:id="c3aa99a8-7ce7-400c-a359-520f868d517f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Call to &quot; ++ p(&quot;wd.token.config.host&quot;) ++ &quot;:&quot; ++ p(&quot;wd.token.config.port&quot;) ++ p(&quot;wd.token.config.basePath&quot;)&#10;}]"/>
+				<http:request method="POST" doc:name="WD Get Token for INT525C-2AA" doc:id="02486a72-641c-4894-8dc9-33a3680e1a8e" config-ref="WDToken_HTTP_Request_configuration_int25-2" path="${wd.token.config.url}" >
+					<reconnect count="3" />
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("wd.token.config.grant_type"),
+refresh_token: p("secure::wd.token.config.refresh_token_525c-2aa"),
+client_id: p("wd.token.config.client_id_525c-2aa"),
+client_secret: p("secure::wd.token.config.client_secret_525c-2aa")
+}]]]></http:body>
+				</http:request>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Logger" doc:id="0e97ceaa-910e-4c3b-9a3e-4defa5ba10fc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Unknown system. vars.tokenmgtTargetSystem=&quot; ++ (vars.tokenmgtTargetSystem default &quot;&quot;) &#10;}]" />
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Unknown token type&quot;]" doc:name="emailSubject" doc:id="36e5e551-a455-453e-aba5-e7d5d5f801c4" variableName="emailSubject" />
+				<flow-ref doc:name="Flow Reference" doc:id="08bee528-636b-4182-93b1-2fdf86d6c311" name="tokenmgtSendEmail" />
+				<raise-error doc:name="Raise error" doc:id="3f6919f9-f3b8-4fb5-8e90-3b4f548eca2e" type="ANY" description="Unknown Token Type - check the logs"/>
+			</otherwise>
+		</choice>
+	</flow>
+</mule>

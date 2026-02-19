@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth" xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd 
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd
+http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+	<flow name="logs" doc:id="54ce9041-c544-4024-bfc2-7c2a28f55f7b" >
+		<ee:transform doc:name="config" doc:id="3d819b1a-4e1c-45d6-854d-9872f6ccc87b" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="config" ><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Strings
+var env = if (substringAfterLast(attributes.queryParams.apiName, "-") == "hq") "pro" else substringAfterLast(attributes.queryParams.apiName, "-")
+var apiName = attributes.queryParams.apiName
+---
+{
+	api: if (apiName contains "platform") 
+		(apiName replace "platform" with("")) else apiName,
+	env: env,
+	anypointEnvId: p('anypoint.envId.'++ env),
+	logLevel: upper(attributes.queryParams.logLevel)
+}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="start get logs" doc:id="da0b9884-44e0-40ca-ad8f-ca5fb3657c8f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Get logs started for api: &quot; ++ vars.config.api ++ &quot; logLevel: &quot; ++ (vars.config.logLevel default &quot;&quot;)&#10;}]" />
+		<flow-ref doc:name="token" doc:id="3bc923e9-ca43-488b-a80f-07f3ca332340" name="request-token" target="token" targetValue='#["Bearer " ++ payload.access_token]'/>
+		<http:request method="GET" doc:name="get deployements" doc:id="709410fa-642a-4b9a-a676-128bd4c6d3b7" path="${cloudhub.deployments.path}" config-ref="HTTP_Request_configuration">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token,
+	"X-ANYPNT-ENV-ID": vars.config.anypointEnvId
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"apiName" : vars.config.api
+}]]]></http:uri-params>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"limit" : 1,
+	"orderByDate": "DESC"
+}]]]></http:query-params>
+		</http:request>
+		<http:request method="GET" doc:name="get logs" doc:id="40a64a4e-e4b3-4bf8-bc8b-4eb06231d704" path="${cloudhub.logs.path}" config-ref="HTTP_Request_configuration">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token,
+	"X-ANYPNT-ENV-ID": vars.config.anypointEnvId
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"apiName" : vars.config.api,
+	"deploymentId": payload.data.deploymentId[0]
+}]]]></http:uri-params>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"limit" : 2000
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="response" doc:id="bab775ef-b5bc-4c5e-a4b2-3b8d44b558f5" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json indent=false
+var logLevel = upper(vars.config.logLevel) splitBy ";"
+var logs = if (isEmpty(logLevel)) 
+	payload.data 
+		else 
+	(payload.data groupBy (logLevel contains $.priority))["true"]
+---
+logs map {
+	timestamp: $.timestamp as DateTime {unit : "milliseconds"},
+	message: $.message,
+	logLevel: $.priority
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="log success" doc:id="742cf95f-7a4f-4895-bb40-c37807e7ad3f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Get logs was successful for &quot; ++ vars.config.api&#10;}]" />
+		<flow-ref doc:name="removeVars" doc:id="4242b3df-2f3e-4e01-9e65-49b66feae3a8" name="remove-vars" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d9c6492c-3907-43f2-86ac-d4f2d4f045f2" type="ANY" >
+				<logger level="INFO" doc:name="error logger" doc:id="e221d6dd-fe84-4bca-8f5e-cc54b35b51bf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.errorMessage.payload..message[-1] default error.description&#10;}]" />
+				<set-variable value='#["Error in global.config update for " ++ vars.config.api]' doc:name="email subject" doc:id="11857041-43ca-42c6-a2bc-1e708710d783" variableName="emailSubject" />
+				<set-variable value="${email.fromAddress}" doc:name="email from address" doc:id="05d62b04-b242-4c91-8ac5-5647e4b45107" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.globalConfigErrors default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="3a88b2bc-5e0b-4698-b697-18fb5903c420" variableName="toAddress" />
+				<ee:transform doc:name="prepare email body" doc:id="6cefaac0-cea1-408e-bb56-56cb4402a602" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="emailContentDetails" ><![CDATA[%dw 2.0
+output application/json
+var errorDescription = error.errorMessage.payload..message[-1] default error.description
+---
+{
+	notificationCategory: "Error",
+	integrationId: "bms-util",
+	integrationAction: "Get logs",
+	messageInfo: "Job has been failed with errors",
+	messageDetails: (errorDescription default ""),
+	transactionDetails: "<strong><u>Transaction details</u>: </strong><br>",
+	fileName: "/eapi-bms-util-hq/implementation/src/main/mule/cloudhubApi/updateConfig.xml",
+	messageUniqueId: correlationId
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="create email body" doc:id="a07c2df9-407e-4818-92f8-ac72fe429805" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="c4b9fdd2-fd73-4eff-ae0b-59ac63dd7d6a" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+</mule>

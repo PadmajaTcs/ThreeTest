@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+<!-- [STUDIO:"gettokenFlow_OLD"]	<flow name="gettokenFlow_OLD" doc:id="06d2f829-78cb-41c1-9ac7-d5f10e0c3131" >
+		<os:retrieve doc:name="Retrieve" doc:id="fca7d260-4043-4b08-ac63-d6b377fd9f65" key="key" objectStore="Token_Object_store" target="storeOauthToken">
+			<os:default-value ><![CDATA[#[1]]]></os:default-value>
+		</os:retrieve>
+		<choice doc:name="Choice" doc:id="784f3e64-bf8f-4487-b633-354de622f4f2" >
+			<when expression="#[vars.storeOauthToken != 1]">
+				<logger level="INFO" doc:name="Got Token From Object Store" doc:id="2e08a73e-1ffa-4956-a26f-3fde3ff96fcb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Got Token From Object Store&quot; &#10;}]" />
+				<ee:transform doc:name="StoreToken" doc:id="979a9cca-ea5f-42b6-aa14-18fc4808f32e" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="storeOauthToken" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ */
+&#45;&#45;-
+vars.storeOauthToken]]></ee:set-variable>
+					</ee:variables>
+				
+</ee:transform>
+			
+</when>
+				<otherwise >
+				<logger level="INFO" doc:name="Requesting New Token" doc:id="d29d747c-42d1-4382-bd04-976aa76e8081" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Requesting New Token&quot; &#10;}]" />
+				<http:request method="POST" doc:name="Clear Check Get Token" doc:id="5b81383d-a545-4ab4-a8cf-079e2ccdd621" config-ref="ClearCheckToken_HTTP_Request_configuration" path="/">
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+&#45;&#45;-
+{
+grant_type : p("clearcheck.token.config.grant_type"),
+username : p("clearcheck.token.config.username"),
+password : p("secure::clearcheck.token.config.password")
+}]]]></http:body>
+					<http:headers ><![CDATA[#[{
+	"Authorization" : "Basic " ++ p("secure::clearcheck.token.config.authorization")
+}]]]></http:headers>
+				
+</http:request>
+				<ee:transform doc:name="StoreToken" doc:id="4794373b-f445-42b8-aa6c-09e766e6cb7e" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="storeOauthToken" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ */
+&#45;&#45;-
+payload]]></ee:set-variable>
+					</ee:variables>
+				
+</ee:transform>
+				<os:store doc:name="Store" doc:id="e041aab6-f8c5-4734-aa31-19b66c87b577" key="key" objectStore="Token_Object_store"/>
+			</otherwise>
+		</choice>
+	</flow> [STUDIO] -->
+	<flow name="gettokenFlow" doc:id="e55ba373-6d8a-436a-927d-2215d2feb444" >
+		<http:request method="GET" doc:name="GET PAPI-BMS-CORE -HQ /objstore" doc:id="541bdb83-e7e7-4ba5-88b7-fd3a5740abd3" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.extsys.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.extsys.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.clearcheck.targetsystem'),
+	"objecttype": p('objecstoretypes.clearcheck.type')
+}]]]></http:query-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="617633d8-7f10-4fb8-a7ef-15aeab9f4f72" >
+			<when expression='#[(payload.uid default "") == ""]'>
+<!-- [STUDIO:"Requesting New Token"]				<logger level="INFO" doc:name="Requesting New Token" doc:id="ee444669-f6e2-47df-ae40-52346682458c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Requesting New Token&quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Clear Check Get Token"]				<http:request method="POST" doc:name="Clear Check Get Token" doc:id="48b13806-fd10-413d-9dec-d3b7337277f8" config-ref="ClearCheckToken_HTTP_Request_configuration" path="/" >
+					<http:body ><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+&#45;&#45;-
+{
+grant_type : p("clearcheck.token.config.grant_type"),
+username : p("clearcheck.token.config.username"),
+password : p("secure::clearcheck.token.config.password")
+}]]]></http:body>
+					<http:headers ><![CDATA[#[{
+	"Authorization" : "Basic " ++ p("secure::clearcheck.token.config.authorization")
+}]]]></http:headers>
+				</http:request> [STUDIO] -->
+<!-- [STUDIO:"POST PAPI-BMS-CORE -HQ /objstore"]				<http:request method="POST" doc:name="POST PAPI-BMS-CORE -HQ /objstore" doc:id="74093cfd-aa41-4f3a-a16f-1263374c965e" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" >
+					<http:body ><![CDATA[#[output application/json
+&#45;&#45;-
+{
+    "typeobject": p('objecstoretypes.clearcheck.type'),
+    "uniquekey": p('objecstoretypes.clearcheck.targetsystem'),
+    "objectproperties":
+    {
+        "token": payload,
+        "lastuseddatetime": "",
+        "valideuntil": ""
+    }    
+}]]]></http:body>
+					<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.extsys.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.extsys.config.clientId")
+}]]]></http:headers>
+				</http:request> [STUDIO] -->
+<!-- [STUDIO:"StoreToken"]				<ee:transform doc:name="StoreToken" doc:id="48413dca-e6e5-44b8-8f29-25326598e7aa" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="storeOauthToken" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ * 20230920 - Jerome Carton: get the token from the centralized object store management
+*/
+&#45;&#45;-
+payload.objectproperties.token]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+				<raise-error doc:name="Raise error" doc:id="c01614ed-b478-4a3e-9a11-76681288bc1d" type="ANY" description="The token sent back by the object store is empty"/>
+			
+</when>
+			<otherwise >
+				<ee:transform doc:name="StoreToken" doc:id="9841b4ed-2327-4b32-a53c-f61bffe92a54" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="storeOauthToken" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ * 20230920 - Jerome Carton: get the token from the centralized object store management
+ * 20240119 - Jerome Carton: property is now "access_token"
+ */
+---
+payload[0].objectproperties.access_token]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</flow>
+</mule>

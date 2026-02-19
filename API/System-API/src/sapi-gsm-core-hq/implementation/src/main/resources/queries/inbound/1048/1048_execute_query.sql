@@ -1,0 +1,5 @@
+{call apps.XXTRL_PARTICIPANTS_IB_PKG.XXCREATE_NSMP_PROC (:P_BATCH_ID, :P_STATUS, :P_ERR_MESG)}		
+		
+		
+		
+		

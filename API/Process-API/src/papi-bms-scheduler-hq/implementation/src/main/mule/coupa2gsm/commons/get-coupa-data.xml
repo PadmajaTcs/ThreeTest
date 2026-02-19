@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="get-coupa-data" doc:id="9515858f-f4f9-4250-84f9-b6302b1f1b70" >
+		<logger level="INFO" doc:name="Start Retrieving Coupa Data" doc:id="96d5b03b-eebc-4ce8-a84e-bb15bd646aeb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start retrieving Coupa data. Batch id: &quot; ++ vars.batchId &#10;}]" />
+		<set-variable value="#[0]" doc:name="offset" doc:id="8d94f50b-e86f-4474-bcd4-7432f5095751" variableName="offset" />
+		<flow-ref doc:name="Get Coupa Last Run" doc:id="dbaa692e-90be-4eb6-a884-de3010685ed7" name="retrieve-coupa-last-run"/>
+		<flow-ref doc:name="Get Coupa Token" doc:id="33dd6104-a8c4-4074-b53e-653517592f40" name="tokenCoupa" />
+		<try doc:name="Try" doc:id="8e861930-f972-464b-9c15-5b6a1852b4ed" >
+			<foreach doc:name="For Each" doc:id="b9521128-415f-42cf-85fd-a44aed7affbf" collection="#[1 to 100]" >
+				<flow-ref doc:name="Process Coupa Data" doc:id="5247984f-684d-42fa-915f-1e300751f7a5" name="#[vars.coupaFlowProcessing]"/>
+				<set-variable value="#[vars.offset + 50]" doc:name="offset" doc:id="c696a234-b719-470d-9a95-d08eb82251a8" variableName="offset" />
+				<validation:is-true doc:name="Size Of Payload is 50" doc:id="6b627fdb-0a57-4bcc-a3b6-564bacaced63" expression="#[sizeOf(payload) == 50]" message="Payload has less than 50 records." >
+					<error-mapping sourceType="VALIDATION:INVALID_BOOLEAN" targetType="APP:EXIT_FOR_EACH" />
+				</validation:is-true>
+			</foreach>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="6b2f8302-7b87-4f8a-9f23-a73ef191d2ed" type="APP:EXIT_FOR_EACH">
+					<logger level="INFO" doc:name="Exit For Each" doc:id="77e859ae-4741-47f5-87ac-cd15d4103f24" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieve fx deals from Coupa&quot; &#10;}]" />
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<logger level="INFO" doc:name="End Retrieving Coupa Data" doc:id="886f5db8-cd79-484d-a9ee-fc66758a1b50" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End retrieving Coupa data. Payload size: &quot; ++ sizeOf(payload) ++ &quot;. Pages: &quot; ++ (vars.offset / 50)&#10;}]" />
+		<ee:transform doc:name="GSM query params and payload" doc:id="4872d6d1-be4a-45da-8519-f8c450ea5058" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.coupaAggregatedData]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="queryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	intId: vars.intId,
+	batchId: vars.batchId
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="b617ded8-c196-49c8-b5d1-9ea11017f2f6" >
+			<when expression="#[!isEmpty(payload)]">
+				<try doc:name="Try" doc:id="ab3c739b-2c3f-46a3-bfc8-76eba082dfc6" >
+					<flow-ref doc:name="Sapi GSM Generic Inbound" doc:id="f0f77f73-72c1-44b3-a3ed-a6053a251ccf" name="request-sapi-gsm-genericinbound" />
+					<error-handler >
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="59631938-a1fb-4137-b615-0d3d6b31a39f" when='#[error.errorMessage.payload.message contains "Error in Executing GSM package"]'>
+							<ee:transform doc:name="GSM query params" doc:id="b1b70103-f0c2-463d-9299-fe0b3ebd1618" >
+								<ee:message >
+								</ee:message>
+								<ee:variables >
+									<ee:set-variable variableName="queryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	intId: vars.intId,
+	batchId: vars.batchId
+}]]></ee:set-variable>
+									<ee:set-variable variableName="storedProcError" ><![CDATA[%dw 2.0
+output application/java
+---
+error.errorMessage.payload.message]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<flow-ref doc:name="Sapi GSM Generic Inbound Status" doc:id="ea1ef6cb-1409-4e99-af8b-a78a091f1453" name="request-sapi-gsm-genericinboundstatus"/>
+						</on-error-continue>
+					</error-handler>
+				</try>
+			</when>
+		</choice>
+		<set-variable value="#[attributes.headers.sid]" doc:name="sid" doc:id="ed7929c0-0915-4185-8b7e-522e37fedfd3" variableName="sid"/>
+		<flow-ref doc:name="Update Last Run" doc:id="b9c49a9f-472a-4e65-a8a1-a801fcf2d5b2" name="insert-coupa-last-run" target="updateLastRun"/>
+	</sub-flow>
+	<sub-flow name="get-coupa-user" doc:id="90f77af9-9df8-4ee4-a291-940605ac614f" >
+		<choice doc:name="Choice" doc:id="975195dd-8521-4a0b-b10d-f0ae0dc21119" >
+			<when expression="#[!isEmpty(vars.userId)]" >
+				<http:request method="GET" doc:name="Get User Coupa" doc:id="da54fbb3-82ac-433c-8fe7-abc4ff62102d" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.users.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+					<reconnect count="3" />
+					<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+					<http:query-params ><![CDATA[#[output application/java
+---
+{
+	id: vars.userId	
+}]]]></http:query-params>
+				</http:request>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="Empty Payload" doc:id="c981417f-94a0-49ef-8fb4-b1efcfd18a83" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+[]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<flow name="tokenCoupa" doc:id="9637aa09-0a85-4ac7-96d9-114cb75263c9" >
+		<http:request method="GET" doc:name="GET PAPI-BMS-CORE -HQ /objstore" doc:id="9f953a2d-4e0a-4c22-a4fa-0ca24e001bed" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+    {
+        "action": Mule::p('objecstoretypes.coupa.targetsystem'),
+        "objecttype": Mule::p('objecstoretypes.coupa.type')
+    }]]]></http:query-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="16ab9363-9239-4033-a9c5-0c27adbcd4f1" >
+			<when expression='#[(payload.uid default "") == ""]' >
+				<raise-error doc:name="Raise error token" doc:id="fcf03c47-ab08-41e8-8c9b-a623d23c768e" type="ANY" description="The token sent back by the object store is empty" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="StoreToken" doc:id="12510015-aa53-4618-b656-14b8cb42023e" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="authorization" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250523 - Aurelia Cadar: Get token Coupa
+ */
+---
+payload[0].objectproperties.access_token]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</flow>
+	<flow name="retrieve-coupa-last-run" doc:id="022bdebe-471c-46ba-ac3a-38d59c1e2049" >
+		<logger level="INFO" doc:name="Start of retrieve last execution" doc:id="f4d7249c-d45e-4c99-8998-456f81e62cf3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of retrieve last execution time from object store&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Request to retrieve last run" doc:id="b45cad5b-87b9-48d4-9c76-8ede8c627cfd" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": vars.action,
+	"objecttype": vars.objecttype
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End of retrieving last execution time" doc:id="a39e359c-0cad-41e3-99dc-c8f8408d4df0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieving last execution time&quot; &#10;}]" />
+		<ee:transform doc:name="Object Store Response" doc:id="20e41eaf-be88-4e33-b605-869d7eaeb85e" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/lastUpdateRun.dwl" variableName="valueRun" />
+			</ee:variables>
+		</ee:transform>
+	</flow>
+	<flow name="insert-coupa-last-run" doc:id="921bf6eb-3875-442a-9fea-9f66725c7fad" >
+		<logger level="INFO" doc:name="Start of inserting" doc:id="70846eed-1c53-4557-b3a0-8901f2316aa4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of inserting last runtime to object store&quot; &#10;}]" />
+		<ee:transform doc:name="Storing data payload" doc:id="d3e95d40-2e96-4b57-acec-9854b9475283" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="updateLastRuntime" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "typeobject": vars.objecttype,
+    "uniquekey": vars.uniquekey,
+    "objectproperties":
+    {
+        "inetgrationid": vars.inetgrationid,
+        "lastdatetimerun": now(),
+        "lastbatchID": vars.batchId
+    }
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="Request to object store to update" doc:id="f777542f-1868-4290-91a9-4855fdd4bfa0" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.updateLastRuntime]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End of insering" doc:id="6da3cd30-e06e-4eb7-9ead-cb6bcd7c3a26" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of insering last runtime to object store&quot; &#10;}]" />
+	</flow>
+</mule>

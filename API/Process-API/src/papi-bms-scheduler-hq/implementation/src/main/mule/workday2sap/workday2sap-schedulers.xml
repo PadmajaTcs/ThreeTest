@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="WD-SAP-paymentTypes-schedulerFlow" doc:id="9f96388e-38d3-4f4f-a020-c757c9473a05" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="23071da6-8c03-40d4-8e94-e671df11815c">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2sap.paymentTypes}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="bd63a2c3-a4ed-4ab3-9623-70f97a31564c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="583c30dc-5419-478a-8873-f2f032592e46">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.paymentTypes as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of workday to sap" doc:id="2e895016-49bb-4038-bf1d-76244e168a78" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of workday to sap[INT 293]&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT293" doc:id="5b87f4a7-287b-4266-8658-ac27c17bbc01">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT293",
+	"action": "Sync payment types from WD to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2sap/workday2sap-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="740f54db-cc9d-4734-9751-0e55fba9e469" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="67fb3eb6-1496-4708-8e71-b7e1655686d0" name="azurestorageFlow"/>
+        <flow-ref doc:name="syncPaymentTypesFlow" doc:id="bd1e1505-f7bd-4b07-8243-ddc0dd91853a" name="syncPaymentTypesFlow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of workday to sap" doc:id="dbf4c00b-ac94-4154-853e-86d113dca91d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of workday to sap[INT 293]&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="b192169f-997e-4f9e-9235-970df0c4fdd8">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [OfficeLocations] [Int# 423]  [Error]&quot;]" doc:name="emailSubject" doc:id="9ebf1b23-a118-446e-916e-bb5ef0908f07" variableName="emailSubject"/>
+        <set-variable value="${email.syncPaymentTypes.fromaddress}" doc:name="emailFromAddress" doc:id="022d63f1-ec36-419a-9280-e3b1e42ad8e6" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.WD.syncPaymentTypesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="4492aff0-bad1-436a-b2e9-a3ea39894024" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="b1e83983-8641-43d3-b771-22017289d864">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/syncPaymentTypes/FailureEmail.dwl" variableName="emailContentdetails"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="c52c61d3-7b61-4eac-83f9-656a1d21fe6a">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="e02814f2-81e3-41ab-a6dc-8e7d53fe3f2b" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="WD-SAP-costcenterandfunds-schedulerFlow" doc:id="1ff27c4a-3736-470c-bdc4-0d8323dbe644" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="3428e8c5-e26c-4ded-8bc9-ae8d3e94b529">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2sap.costcenterandfunds}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="32fa6547-e506-4db6-999f-a8371579d4bc">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="90bb25d8-5f68-478b-bc6f-0471c69e955c">
+      <when expression="#[(vars.globalconfigvariable.Schedulers.WD.costcenterandfunds as String == &quot;On&quot;) or (false and Mule::p('mule.env') == &quot;local&quot;)]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of workday to sap" doc:id="6a3f8eab-cbff-45a5-a31e-4f4cd73bfab7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of workday to sap[INT 293]&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT328" doc:id="73692eab-8d08-45ee-b380-8955f85b13c3">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT328",
+	"action": "Sync cost center and funds from WD to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2sap/workday2sap-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="584a4b39-3629-4488-a521-22caa2732b4c" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="8e630a70-7583-411c-a265-2dcae96a3bfe" name="azurestorageFlow"/>
+        <flow-ref doc:name="costcenterandfunds-flow" doc:id="02664ec4-45f9-479c-b355-2d42216a0f77" name="costcenterandfunds-flow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of workday to sap" doc:id="a0841a7a-73ca-49a9-b131-c3678e9d94a4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of workday to sap[INT 293]&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ab2349dc-3aa6-4f78-9cd3-28f503976233">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [costcenterandfunds]  [Error]&quot;]" doc:name="emailSubject" doc:id="957b749e-3caf-442a-8eaa-ea353ad5fe92" variableName="emailSubject"/>
+        <set-variable value="${email.costcenterandfunds.fromaddress}" doc:name="emailFromAddress" doc:id="651eae8c-e670-466e-b524-b043ef86702d" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.WD.costcenterandfundsNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="5a160f9e-633a-469f-92fa-3bd83afdc875" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="59e3d54c-ad20-46bd-8a19-86d45bdeb54e">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/costcenterandfunds/FailureEmail.dwl" variableName="emailContentdetails"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="7576bae2-01dd-47c1-b22c-d3c1ca78e571">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="6bb93f54-cabc-40d0-8a52-34fd00fd725e" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="WD-SAP-locations-schedulerFlow" doc:id="1287104b-d94a-4cfe-9681-2ac50137ff03" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="0a0f8709-c21d-4bfd-9010-080f710b6f84">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2sap.locations}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="9239d831-8291-46f2-a88d-0d4c2d469609">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="add96b4e-d2f1-4a2a-87ba-ab504591858d">
+      <when expression="#[(vars.globalconfigvariable.Schedulers.SAP.oficelocations as String == &quot;On&quot;) or (false and Mule::p('mule.env') == &quot;local&quot;)]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of workday to sap" doc:id="2a0485bd-c4f1-488c-8327-e4ea4506f7e4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of workday to sap[INT 423]&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT423" doc:id="52c7e179-e9c8-4c4b-9dd1-a4750fd60463">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT423",
+	"action": "Sync office locations from WD to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2sap/workday2sap-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="cc35f8b2-0819-430d-84c6-43fc98a08340" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="03958d30-cba6-49c5-95d5-6bcc8a25ddb3" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync Office Locations" doc:id="3a748985-bb0f-48ca-b59b-cce465a59895" name="sync-officelocations"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of workday to sap" doc:id="2ccfa3f9-d87a-4bd7-a010-6b8c913862c3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute scheduler[INT 423]&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="8be0cff8-1d3d-4db0-a837-8b82120deede">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [OfficeLocations] [Int# 423] [Error]&quot;]" doc:name="emailSubject" doc:id="d5da8bfe-c7d2-48c2-ac00-05f4c08bee8a" variableName="emailSubject"/>
+        <set-variable value="${email.locations.fromaddress}" doc:name="emailFromAddress" doc:id="a93de02d-267a-4d48-ada6-49bcd81f19e4" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.OfficeLocationsNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="a35ef693-4f07-4c24-8ca7-d49a3119fbbd" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="73afcbfa-b6d4-4cc3-a4ab-a5df52e0b4ee">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/workday2sap/officelocations/errorEmailContent.dwl" variableName="emailContentdetails"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="da5a1f1f-a617-436d-bb22-49e9786ea2e4">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="34581abf-8843-4881-9cda-39ca649f9f79" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

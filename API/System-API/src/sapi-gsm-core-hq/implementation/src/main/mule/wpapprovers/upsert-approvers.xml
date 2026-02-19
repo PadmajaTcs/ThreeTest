@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="upsert-approvers" doc:id="ccaac28b-64bc-4fa6-8a10-b69725c37200" >
+		<logger level="INFO" doc:name="Start" doc:id="612fc0be-c4bf-4ee9-b6e0-13b2b676853e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM upsertwpapprovers Flow Start&quot; &#10;}]" />
+		<choice doc:name="Has Data To Process" doc:id="447c9ad6-b3b3-41a6-be2c-0d6f38f9d88c" >
+			<when expression="#[!isEmpty(payload)]" >
+				<set-variable value="#[payload.projectPartyId]" doc:name="projectPartyId" doc:id="b9e72c52-6abc-4ca3-a567-1d04bd6e4897" variableName="projectPartyId"/>
+				<logger level="INFO" doc:name="Start DB Insert" doc:id="15057285-a32a-45b6-93cc-3b7234183f20" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start DB Insert&quot; &#10;}]" />
+				<db:select doc:name="Get Batch ID" doc:id="405fdfc6-07af-49ba-8bb9-dfa2534aa9a6" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" target="dbBatchId" targetValue='#[payload["NEXTVAL"][0] as String]'>
+					<db:sql ><![CDATA[select XXWHO_GSM_SPM_BATCHID.NEXTVAL from DUAL]]></db:sql>
+				</db:select>
+				<db:insert doc:name="Insert Data into Staging Table" doc:id="405255c5-2d7c-4262-9d14-9e7a0c8b6dcb" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED">
+					<db:sql ><![CDATA[INSERT INTO XXWHO_GSM_SPM_WP_APPR_T
+            (
+				project_number,
+             	project_role_type,
+             	employee_number,
+             	project_party_id,
+             	start_date,
+             	end_date,
+             	batch_id,
+             	correlation_id
+			)
+VALUES  (
+			:projectNumber,
+            :projectRoleType,
+            :employeeNumber,
+            :projectPartyId, 
+            :startDate,
+            :endDate,
+            :batchId,
+            :correlationId
+		)]]></db:sql>
+					<db:input-parameters ><![CDATA[#[{
+  projectNumber:   payload."projectNumber",
+  projectRoleType: payload."projectRoleType",
+  employeeNumber:  payload."employeeNumber",
+  projectPartyId:  payload."projectPartyId",
+  startDate:       payload."startDate" as Date default null,
+  endDate:         payload."endDate"as Date default null,
+  batchId:         vars.dbBatchId,
+  correlationId:   correlationId 
+}]]]></db:input-parameters>
+				</db:insert>
+				<choice doc:name="Is Create or Update?" doc:id="6b00ae74-de36-469c-b4c5-11d0f8c297c3">
+					<when expression='#[isEmpty(vars.projectPartyId)]'>
+						<db:stored-procedure doc:name="Create" doc:id="7378006a-a384-4b4f-af42-9ec7e492a9d3" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED">
+							<db:sql ><![CDATA[{call XXWHO_GSM_SPM_WP_INT_PKG.CREATE_PROJECT_PARTY(:batchId, :projectPartyId, :status)}]]></db:sql>
+							<db:input-parameters ><![CDATA[#[{
+  'batchId': vars.dbBatchId
+}]]]></db:input-parameters>
+							<db:output-parameters >
+								<db:output-parameter key="projectPartyId" type="VARCHAR" />
+								<db:output-parameter key="status" type="VARCHAR" />
+							</db:output-parameters>
+						</db:stored-procedure>
+					</when>
+					<otherwise >
+						<db:stored-procedure doc:name="Update" doc:id="f4e7d625-4902-411c-98be-4535e00f737d" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED">
+							<db:sql><![CDATA[{call XXWHO_GSM_SPM_WP_INT_PKG.UPDATE_PROJECT_PARTY(:batchId, :status)}]]></db:sql>
+							<db:input-parameters><![CDATA[#[{
+  'batchId': vars.dbBatchId
+}]]]></db:input-parameters>
+							<db:output-parameters>
+								<db:output-parameter key="status" type="VARCHAR" />
+							</db:output-parameters>
+						</db:stored-procedure>
+					</otherwise>
+				</choice>
+				<logger level="INFO" doc:name="Successful DB Insert" doc:id="9c093ee4-c2f9-4620-af1b-8998e6b362f8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Successful DB Insert&quot; &#10;}]" />
+				<logger level="INFO" doc:name="Before Transform" doc:id="7fb97b70-465f-4365-83fd-1e0cbaa3c095" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before converting insertResponse to JSON&quot; &#10;}]" />
+				<ee:transform doc:name="Map Response" doc:id="87d3d7c2-4087-490c-b813-6dfd74937624" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	projectPartyId: payload.projectPartyId,
+	status: payload.status
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<logger level="INFO" doc:name="After Transform" doc:id="2285ee46-1047-4dea-bf8f-dafc3b4f4b76" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After converting insertResponse to JSON&quot; &#10;}]" />
+				<logger level="INFO" doc:name="Successful End" doc:id="b9934ea6-f1a1-4e15-931b-d406988a17d3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM upsertwpapprovers Flow End Successfully&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Empty Data" doc:id="40407618-6f8c-473b-9991-b7a0f71c41e9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Warning GSM upsertwpapprovers Body Empty&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End" doc:id="4836033c-5ca0-4fdd-b58b-1e2be3f188f7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM upsertwpapprovers Flow End&quot; &#10;}]" />
+	</sub-flow>
+</mule>

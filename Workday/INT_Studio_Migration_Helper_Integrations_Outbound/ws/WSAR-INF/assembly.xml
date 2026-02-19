@@ -1,0 +1,515 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+
+	<cc:assembly id="WorkdayAssembly" version="2019.35">
+		<cc:async-mediation id="getReportInitials" routes-to="getReportData">
+			<cc:steps>
+				<cc:eval id="initializeProps">
+					<cc:expression>props['p.is.from.eib'] = false</cc:expression>
+        <cc:expression>props['zip.file.name'] = 'Reports'</cc:expression>
+				</cc:eval>
+			</cc:steps>
+		</cc:async-mediation>
+		<cc:async-mediation id="getReportData" routes-to="CallGetCustomReport">
+			<cc:steps>
+				<cc:write id="getReport">
+					<cc:message>
+						<cc:text>&lt;wd:Get_Tenanted_Report_Definitions_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;@{props['p.web.service.version']}&quot;>&#xD;
+ @if{!props['attachAllCustReports']}&#xD;
+&#xD;
+   &lt;wd:Request_References>&#xD;
+   @foreach{props['customReportWIDS']  as twid}&#xD;
+	   &lt;wd:Tenanted_Report_Definition_Reference >&#xD;
+                       &lt;wd:ID wd:type=&quot;WID&quot;>@{twid}&lt;/wd:ID>&#xD;
+                &lt;/wd:Tenanted_Report_Definition_Reference>&#xD;
+	@end{}&#xD;
+   &lt;/wd:Request_References>&#xD;
+   @end{}&#xD;
+					&lt;wd:Response_Filter>&#xD;
+						&lt;wd:Page>1&lt;/wd:Page>&#xD;
+						&lt;wd:Count>999&lt;/wd:Count>&#xD;
+					&lt;/wd:Response_Filter>&#xD;
+&lt;/wd:Get_Tenanted_Report_Definitions_Request>&#xD; </cc:text>
+					</cc:message>
+				</cc:write>
+				<cc:eval id="Eval">
+					<cc:expression>props['p.cf.filename'] = 'Report_CalculatedFields'</cc:expression>
+        <cc:expression>props['all.base.reports']=false</cc:expression>
+				</cc:eval>
+			</cc:steps>
+		</cc:async-mediation>
+		<cc:local-out id="CallGetCustomReport" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessCustomReport">
+			
+			
+		<cc:set name="file.name.prefix"/></cc:local-out>
+		<cc:workday-in id="StartHereIntegrationSystems" store-message="none" routes-to="SyncMediation8">
+			<cc:integration-system name="INT Studio Migration Helper Integrations Outbound">
+        <cloud:param name="Integration Systems">
+          <cloud:type>
+            <cloud:class-report-field description="Integration System" type="WID" singular="false">17392b21ac034a88ba6d04d673c81717</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Extract All Integration Systems">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:boolean>false</cloud:boolean>
+          </cloud:default>
+        </cloud:param>
+        <cloud:param name="Custom Reports">
+          <cloud:type>
+            <cloud:class-report-field description="Custom Reports" type="WID" singular="false">c17db71d4fdb49ba867e34e466f9760f</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="All Custom Reports">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Calculated Fields">
+          <cloud:type>
+            <cloud:class-report-field description="Calculated Fields for Report" type="WID" singular="false">135c1e05672a4f95b921a3ef8dd075ff</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="All Calculated Fields">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:boolean>false</cloud:boolean>
+          </cloud:default>
+        </cloud:param>
+        <cloud:param name="Extract Clars">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:boolean>false</cloud:boolean>
+          </cloud:default>
+        </cloud:param>
+        <cloud:param name="Security Groups">
+          <cloud:type>
+            <cloud:class-report-field type="WID" singular="false">a67fa6eab6d948c0a3e0153e5d53025b</cloud:class-report-field>
+          </cloud:type>
+          <cloud:default/>
+        </cloud:param>
+        <cloud:param name="Package Name (Appended To Output Filename)">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT Studio Migration Helper Integrations Outbound - Attribute and Map Service">
+          <cloud:attribute name="Web Service Version">
+            <cloud:type>
+              <cloud:class-report-field description="Web Service API Version" type="WID" singular="true">c3709e92a44647e29a49074d917a4609</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+      </cc:integration-system>
+		</cc:workday-in>
+		<cc:local-in id="getCLARFiles" routes-to="CallStoreCLARs"/>
+		<cc:async-mediation id="getCLARData" routes-to="retrieveCLAR">
+			<cc:steps>
+				<cc:eval id="Eval">
+					<cc:expression>props['p.document.id'] = parts[0].xpath('wd:Cloud_Collection_Data/wd:Repository_Document_Data/@wd:Document_ID')</cc:expression>
+					<cc:expression>props['p.has.doc.id'] = props['p.document.id'].length() > 0</cc:expression>
+					<cc:expression>props['p.clar.name'] = parts[0].xpath('wd:Cloud_Collection_Data/wd:Integration_System_Data/wd:Integration_System_Name')</cc:expression>
+					<cc:expression>//props['p.clar.exists'] = props['p.clar.array'].contains(props['p.document.id'])</cc:expression>
+					<cc:expression>//props['p.clar.array'].add(props['p.document.id'])</cc:expression>
+        <cc:expression>props['p.studios.processed']=0</cc:expression>
+				</cc:eval>
+			</cc:steps>
+		</cc:async-mediation>
+		<cc:aggregator id="aggregateCLARs" routes-to="storeCLARZipFile" force-batch-on-last-message="true">
+			<cc:size-batch-strategy/>
+			<cc:zip-file-collater message-entity-name="@{props['p.file.name']}"/>
+		</cc:aggregator>
+		<cc:async-mediation id="storeCLARZipFile" execute-steps-when="props['p.studios.processed']>0">
+			<cc:steps>
+				<cc:store id="Store" output="variable" output-variable="stored.clars" title="@{props['p.clar.zip.file.name']}"/>
+			</cc:steps>
+		</cc:async-mediation>
+		<cc:async-mediation id="retrieveCLAR" routes-to="aggregateCLARs" execute-steps-when="props['p.has.doc.id']">
+			<cc:steps>
+				<cc:eval id="Eval">
+					<cc:expression>props['p.index'] = props['p.document.id'].indexOf('/')</cc:expression>
+					<cc:expression>props['p.collection'] = props['p.document.id'].substring(0,props['p.index'] )</cc:expression>
+					<cc:expression>props['p.entry'] = props['p.document.id'].substring(props['p.index']+1)</cc:expression>
+					<cc:expression>props['p.file.name'] = parts[0].xpath('wd:Cloud_Collection_Data/wd:Repository_Document_Data/@wd:File_Name')</cc:expression>
+					<cc:expression>props['p.studios.processed'] = props['p.studios.processed'] + 1</cc:expression>
+				</cc:eval>
+				<cc:retrieve id="Retrieve" collection="@{props['p.collection']}" entry="@{props['p.entry']}"/>
+			</cc:steps>
+		</cc:async-mediation>
+		<cc:async-mediation id="AsyncMediation">
+			<cc:steps>
+				<cc:custom id="Custom" ref="protect"/>
+			</cc:steps>
+		</cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation23" routes-to="AllCFs">
+            <cc:steps>
+				<cc:eval id="initalizeProps"><cc:expression>props['zip.file.name'] = 'CalculatedFields'</cc:expression>
+				</cc:eval>
+				<cc:write id="writeGetCalcFields">
+					<cc:message>
+						<cc:text>&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:wd=&quot;urn:com.workday/bsvc&quot;>
+   &lt;env:Header/>
+   &lt;env:Body>
+      &lt;wd:Get_Calculated_Fields_Request>
+      @if{!props['attachAllCalcFields']}
+         &lt;wd:Request_References>
+                	@foreach{props['calcFieldWIDS']  as twid}
+            &lt;wd:Calculated_Field_Reference>
+               &lt;!--Zero or more repetitions:-->
+               &lt;wd:ID wd:type=&quot;Calculated_Field_ID&quot;>@{twid}&lt;/wd:ID>
+            &lt;/wd:Calculated_Field_Reference>
+            @end{}
+         &lt;/wd:Request_References>
+         @end{}
+					&lt;wd:Response_Filter>
+						&lt;wd:Page>1&lt;/wd:Page>
+						&lt;wd:Count>250&lt;/wd:Count>
+					&lt;/wd:Response_Filter>
+         &lt;wd:Response_Group>
+            &lt;wd:Include_Reference>1&lt;/wd:Include_Reference>
+            &lt;wd:Include_Calculated_Field_Data>1&lt;/wd:Include_Calculated_Field_Data>
+         &lt;/wd:Response_Group>
+      &lt;/wd:Get_Calculated_Fields_Request>
+   &lt;/env:Body>
+&lt;/env:Envelope></cc:text>
+					</cc:message>
+				</cc:write></cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallGenerateCalcFields" store-message="none" execute-when="!props['attachAllCalcFields']" endpoint="vm://INT_Studio_Migration_Helper_Common/GenerateCalcFields"><cc:set name="initial.call" value="true"/></cc:local-out>
+        <cc:local-out id="callStoreIntegrations" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            
+            
+            
+            
+        <cc:set name="application" value="'Integrations'"/><cc:set name="outputFileName" value="'Integration_Systems'"/><cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/><cc:set name="execute.all" value="props['getAllIntSys']"/></cc:local-out>
+        <cc:sync-mediation id="SyncMediation0" routes-to="CallGetCalledIntSysRequest" routes-response-to="CallFinalAggCustomServices">
+            <cc:request-steps>
+				<cc:eval id="initials">
+					<cc:expression>props['integrationSystemWIDS'] = lp.getWIDs('Integration System')</cc:expression>
+					<cc:expression>//props['p.zip.collectively'] = intsys.getAttributeAsBoolean('Collectively Zip Output Files')</cc:expression>
+					<cc:expression>props['fileExtension'] = props['p.zip.collectively'] == true? 'zip' : 'xml'</cc:expression>
+					<cc:expression>props['getAllIntSys'] = lp.getSimpleData('Extract All Integration Systems')==1</cc:expression>
+					<cc:expression>props['p.supp.doc.id'] = null; //lp.getSimpleData('WSAR-INF Document Name')</cc:expression>
+					<cc:expression>props['p.is.from.eib'] = false</cc:expression>
+					<cc:expression>props['p.web.service.version'] = intsys.getAttribute('Web Service Version')</cc:expression>
+        <cc:expression>props['p.web.service.version.gte.26'] = props['p.web.service.version'].replace('v','') >= 26.0</cc:expression>
+        <cc:expression>props['p.extract.clars'] = lp.getSimpleData('Extract Clars')==1</cc:expression>
+        <cc:expression>props['zip.file.name']='Integrations'</cc:expression>
+        <cc:expression>props['filename.postfix'] = lp.getSimpleData('Package Name (Appended To Output Filename)')</cc:expression>
+				</cc:eval>
+            </cc:request-steps>
+            <cc:response-steps/>
+        </cc:sync-mediation>
+        <cc:local-out id="callFinalWrapUp" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/FinalWrapUp">
+            <cc:set name="p.collate" value="false"/>
+            <cc:set name="p.batch" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="CallIntSysCalcFields" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/GenerateCalcFields"/>
+        <cc:route id="Route8">
+            <cc:all-strategy/>
+            <cc:sub-route name="Reports" routes-to="CallAggregateReports0"/>
+            <cc:sub-route name="CalcFields" routes-to="CallIntSysCalcFields"/>
+            <cc:sub-route name="Services" routes-to="CallIntServices"/>
+            <cc:sub-route name="ISUs" routes-to="CallISUs"/>
+            <cc:sub-route name="SequenceGenerators" routes-to="CallAggSeqGens"/>
+            <cc:sub-route name="Enumeration" routes-to="CallEnums"/>
+            <cc:sub-route name="TemplateModels" routes-to="CallTemplateModels"/>
+            <cc:sub-route name="Clars" routes-to="CallGetClars"/>
+            <cc:sub-route name="XSLT_Attachments" routes-to="CallXSLTAttachments"/>
+            <cc:sub-route name="DocumentTags" routes-to="CallDocTags"/>
+            <cc:sub-route name="IntAttachments" routes-to="CallIntAttachments"/>
+            <cc:sub-route name="CustomObjects" routes-to="CallCustObjects"/>
+        </cc:route>
+        <cc:local-out id="CallIntServices" store-message="none" execute-when="props['getAllIntSys']==false //If processing all int sys, services are already called from BPs" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCustomServices"><cc:set name="collate.services" value="true"/><cc:set name="batch.services" value="false"/></cc:local-out>
+        <cc:local-in id="GetIntegrationsFromBP" routes-to="SyncMediation4"/>
+        <cc:async-mediation id="AsyncMediation32" routes-to="CallFurtheSplitBPs">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getBPs.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['more.integrations'] = parts[0].xstreamB('root/wd:Get_Business_Process_Definitions_Request')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:sync-mediation id="SyncMediation4" routes-to="CallSplitBPs" routes-response-to="BatchBPs">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['more.integrations'] = true</cc:expression>
+                    <cc:expression>props['int.sys.wid'] = parts[0].xpath('IntSysID')</cc:expression>
+                </cc:eval>
+                <cc:write id="Write0" output="variable" output-variable="int.sys">
+                    <cc:message>
+                        <cc:text>&lt;AlreadyCalled/></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:request-steps>
+            <cc:response-steps>
+            </cc:response-steps>
+        </cc:sync-mediation>
+        <cc:async-mediation id="AsyncMediation16" routes-to="CallGetIntBPs">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="int.sys" append-to-output-element="true" input-xpath="wd:Get_Business_Process_Definitions_Request/wd:Request_Criteria/*"/></cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallGetCalledIntSysRequest" store-message="none" routes-response-to="Route8" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/GetCalledIntSys"/>
+        <cc:local-out id="CallProcessBPs" store-message="none" execute-when="parts[0].xstreamB('wd:root/*')" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessBPs" clone-request="true"/>
+        <cc:local-out id="CallISUs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/ISUs"/>
+        <cc:local-out id="CallEnums" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateENUMs"><cc:set name="collate.enums" value="true"/><cc:set name="batch.enums" value="false"/></cc:local-out>
+        <cc:local-out id="CallGetClars" store-message="none" execute-when="props['p.extract.clars']" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/getCLARFiles"/>
+        <cc:local-in id="GetCalledIntSys" routes-to="SyncMediation7"/>
+        <cc:async-mediation id="AsyncMediation10" routes-to="CallGetIntegrationsFromBP">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;root>
+			@foreach{props['integrationSystemWIDS'] as twid}
+    &lt;wd:Get_Business_Process_Definitions_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot;>
+            &lt;wd:Request_Criteria>
+        &lt;wd:Integration_System_Reference>
+            &lt;wd:ID wd:type=&quot;WID&quot;>@{twid}&lt;/wd:ID>
+        &lt;/wd:Integration_System_Reference>
+            &lt;/wd:Request_Criteria>
+            &lt;wd:Response_Group>
+                &lt;wd:Include_Reference>1&lt;/wd:Include_Reference>
+                &lt;wd:Include_Business_Process_Definition_Data>1&lt;/wd:Include_Business_Process_Definition_Data>
+            &lt;/wd:Response_Group>
+        &lt;/wd:Get_Business_Process_Definitions_Request>
+      		
+      			
+      		@end{}
+&lt;/root>
+</cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route13">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['getAllIntSys']" route="AllIntSys"/>
+                <cc:choose-route expression="true" route="SelectedIntSys"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="AllIntSys" routes-to="AsyncMediation31"/>
+            <cc:sub-route name="SelectedIntSys" routes-to="AsyncMediation10"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation12">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text> &lt;wd:Get_Integration_Systems_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot;>
+ &lt;/wd:Get_Integration_Systems_Request></cc:text>
+                    </cc:message>
+                </cc:write></cc:steps>
+        </cc:async-mediation>
+        <cc:sync-mediation id="SyncMediation7" routes-to="Route13" routes-response-to="callStoreIntegrations">
+            <cc:request-steps/>
+            <cc:response-steps>
+            </cc:response-steps>
+        </cc:sync-mediation>
+        <cc:splitter id="Splitter2" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="getCLARData"/>
+            <cc:xml-stream-splitter xpath="wd:root/wd:Cloud_Collection_Data"/>
+        </cc:splitter>
+        <cc:local-out id="CallStoreCLARs" store-message="none" routes-response-to="AsyncMediation2" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="outputFileName" value="'CloudCollections'"/><cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/><cc:set name="request.xslt" value="'Integrations/getClars.xsl'"/></cc:local-out>
+        <cc:local-out id="CallTemplateModels" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="outputFileName" value="'EIB_Template_Models'"/><cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/><cc:set name="request.xslt" value="'Integrations/createGetTemplateModels.xsl'"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation31" routes-to="StoreAllIntBPs">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>   &lt;wd:Get_Business_Process_Definitions_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot;>
+		&lt;wd:Request_Criteria>
+	 &lt;wd:Functional_Area_Reference>
+               &lt;wd:ID wd:type=&quot;Functional_Area_ID&quot;>INTEGRATION&lt;/wd:ID>
+            &lt;/wd:Functional_Area_Reference>
+		 &lt;/wd:Request_Criteria>	
+	&lt;/wd:Get_Business_Process_Definitions_Request></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="StoreAllIntBPs" store-message="none" routes-response-to="CallProcessAllIntBPs" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="outputFileName" value="'BusinessProcesses'"/><cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/><cc:set name="execute.all" value="true"/></cc:local-out>
+        <cc:local-out id="CallGetIntegrationsFromBP" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/GetIntegrationsFromBP"/>
+        <cc:local-out id="CallProcessAllIntBPs" store-message="none" routes-response-to="AsyncMediation12" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessBPs"/>
+        <cc:local-out id="CallFinalAggregateReports" store-message="none" routes-response-to="CallFinalAggCFsINT" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateReports"><cc:set name="collate.reports" value="false"/><cc:set name="batch.reports" value="true"/></cc:local-out>
+        <cc:local-out id="CallFinalAggCFsINT" store-message="none" routes-response-to="CallFinalCustObjects" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCalcFields"><cc:set name="collate.it" value="false"/><cc:set name="batch.it" value="true"/></cc:local-out>
+        <cc:local-out id="CallFinalAggCustomServices" store-message="none" routes-response-to="CallFinalAggEnums" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCustomServices"><cc:set name="batch.services" value="true"/><cc:set name="collate.services" value="false"/></cc:local-out>
+        <cc:local-out id="CallFinalAggEnums" store-message="none" routes-response-to="CallFinalAggSeqGens" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateENUMs"><cc:set name="collate.enums" value="false"/><cc:set name="batch.enums" value="true"/></cc:local-out>
+        <cc:local-out id="CallAggregateReports0" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateReports">
+            <cc:set name="collate.reports" value="true"/>
+            <cc:set name="batch.reports" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="CallXSLTAttachments" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="outputFileName" value="'XSLT_Attachments'"/><cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/><cc:set name="request.xslt" value="'Integrations/createGetXSLT_Attachments.xsl'"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation2" routes-to="Splitter2">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['tenant.extension'] = props['filename.postfix'] == empty ? &quot;&quot; : &quot;_&quot; # props['filename.postfix']</cc:expression>
+                    <cc:expression>props['p.clar.zip.file.name'] = &quot;CLARs&quot; # props['tenant.extension'] # &quot;.zip&quot;</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter3">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation16"/>
+            <cc:xml-stream-splitter xpath="root/wd:Get_Business_Process_Definitions_Request"/>
+        </cc:splitter>
+        <cc:local-in id="GetIntBP" routes-to="ExecuteBP"><cc:parameter name="collate.bps" type="boolean"/><cc:parameter name="batch.bps" type="boolean"/></cc:local-in>
+        <cc:local-out id="ExecuteBP" store-message="none" execute-when="props['collate.bps']" routes-response-to="AggregatorBPs" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/></cc:local-out>
+        <cc:aggregator id="AggregatorBPs" routes-to="AsyncMediation27" collate-when="props['collate.bps']" force-batch-when="props['batch.bps']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;BPs></cc:header-text>
+        <cc:footer-text>&lt;/BPs></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="StoreBPs" store-message="none" routes-response-to="CallProcessBPs" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine"><cc:set name="p.outputFileName" value="'BusinessProcesses'"/></cc:local-out>
+        <cc:local-out id="CallGetIntBPs" store-message="none" routes-response-to="AsyncMediation32" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/GetIntBP"><cc:set name="collate.bps" value="true"/><cc:set name="batch.bps" value="false"/></cc:local-out>
+        <cc:local-out id="BatchBPs" store-message="none" routes-response-to="AsyncMediation38" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/GetIntBP"><cc:set name="collate.bps" value="false"/><cc:set name="batch.bps" value="true"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation38">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" input="variable" input-variable="int.sys" url="Integrations/createGetIntSys.xsl"/></cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation27" routes-to="StoreBPs">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/ExtractBPs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="SplitIntBPs" routes-to="Splitter3"/>
+        <cc:local-out id="CallSplitBPs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/SplitIntBPs"/>
+        <cc:local-out id="CallFurtheSplitBPs" store-message="none" execute-when="parts[0].xstreamB('root/wd:Get_Business_Process_Definitions_Request')" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/FurtheSplitBPs"/>
+        <cc:splitter id="Splitter1">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation47"/>
+            <cc:xml-stream-splitter xpath="root/wd:Get_Business_Process_Definitions_Request"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation47" routes-to="CallGetIntBPs1">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="int.sys" append-to-output-element="true" input-xpath="wd:Get_Business_Process_Definitions_Request/wd:Request_Criteria/*"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallGetIntBPs1" store-message="none" routes-response-to="AsyncMediation50" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/GetIntBP"><cc:set name="collate.bps" value="true"/><cc:set name="batch.bps" value="false"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation50" routes-to="AsyncMediation51">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getBPs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="FurtheSplitBPs" routes-to="Splitter1"/>
+        <cc:local-out id="PutIntegrationMessage5" execute-when="parts[0].xstreamB('root/wd:Get_Business_Process_Definitions_Request')" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'WARNING'"/><cc:set name="is.message.summary" value="'The selected integrations call other integrations more than 2 levels deep. The integration needs to be run for XXXX'"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation51" execute-steps-when="parts[0].xstreamB('root/wd:Get_Business_Process_Definitions_Request')">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="int.sys" append-to-output-element="true" input-xpath="root/wd:Get_Business_Process_Definitions_Request/wd:Request_Criteria/*"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallDocTags" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="outputFileName" value="'DocumentTags'"/><cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/><cc:set name="request.xslt" value="'Integrations/createGetDocumentTags.xsl'"/></cc:local-out>
+        <cc:local-in id="StartIntegrations" routes-to="SyncMediation0"/>
+        <cc:local-out id="CallIntegrations" store-message="none" execute-when="props['integrationSystemWIDS']!=empty || props['getAllIntSys']" routes-response-to="CallReports" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/StartIntegrations"/>
+        <cc:local-out id="CallReports" store-message="none" execute-when="props['customReportWIDS']!=empty || props['attachAllCustReports']" routes-response-to="CallCalcFields" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/startReports"/>
+        <cc:local-out id="CallCalcFields" store-message="none" execute-when="props['calcFieldWIDS']!=empty || props['attachAllCalcFields']" routes-response-to="CallSecurityGroups" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/startCalcFields"/>
+        <cc:local-in id="startReports" routes-to="getReportInitials"/>
+        <cc:sync-mediation id="SyncMediation8" routes-to="CallIntegrations" routes-response-to="CallFinalAggregateReports">
+            <cc:request-steps>
+                <cc:eval id="initials">
+					<cc:expression>props['getAllIntSys'] = lp.getSimpleData('Extract All Integration Systems')==1</cc:expression>
+					<cc:expression>props['integrationSystemWIDS'] = lp.getWIDs('Integration Systems')</cc:expression>
+					<cc:expression>props['p.zip.collectively'] = true //intsys.getAttributeAsBoolean('Collectively Zip Output Files')</cc:expression>
+					<cc:expression>props['fileExtension'] = props['p.zip.collectively'] == true? 'zip' : 'xml'</cc:expression>
+					<cc:expression>props['p.web.service.version'] = intsys.getAttribute('Web Service Version')</cc:expression>
+        <cc:expression>props['p.web.service.version.gte.26'] = props['p.web.service.version'].replace('v','') >= 26.0</cc:expression>
+        <cc:expression>props['p.extract.clars'] = lp.getSimpleData('Extract Clars')==1</cc:expression>
+        <cc:expression>props['zip.file.name']='Integrations'</cc:expression>
+        <cc:expression>props['filename.postfix'] = lp.getSimpleData('Package Name (Appended To Output Filename)')</cc:expression>
+                    <cc:expression>props['calcFieldWIDS'] = lp.getReferenceDataList('Calculated Fields', 'Calculated_Field_ID') // lp.getWIDs('Calculated Fields')</cc:expression>
+				</cc:eval>
+                <cc:eval id="initializeProps">
+
+
+					<cc:expression>props['customReportWIDS'] = lp.getWIDs('Custom Reports')</cc:expression>
+					<cc:expression>props['attachAllCalcFields'] = lp.getSimpleData('All Calculated Fields') == 1</cc:expression>
+                    <cc:expression>props['attachAllCustReports'] = lp.getSimpleData('All Custom Reports') == 1</cc:expression>
+                    <cc:expression>props['securityGroupsIDs'] =  util.listToCommaDelimString(lp.getReferenceDataList('Security Groups', 'Tenant_Security_Group_ID'))</cc:expression>
+				</cc:eval></cc:request-steps>
+            <cc:response-steps/>
+        </cc:sync-mediation>
+        <cc:local-in id="startCalcFields" routes-to="AsyncMediation23"/>
+        <cc:local-out id="AllCFs" store-message="none" execute-when="props['attachAllCalcFields']" routes-response-to="CallGenerateCalcFields" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="outputFileName" value="'CalculatedFields'"/><cc:set name="extract.xslt" value="'CalcFields/ExtractCalcFields.xsl'"/></cc:local-out>
+        <cc:local-out id="criticalErrorMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'A critical error occurred: ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:send-error id="globalErrorHandling" routes-to="criticalErrorMessage"/>
+        <cc:local-out id="CallCustObjects" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCustObjects"><cc:set name="batch.cust.objects" value="false"/></cc:local-out>
+        <cc:local-in id="CustObjects" routes-to="Route3"/>
+        <cc:async-mediation id="AsyncMediation3" routes-to="GetAllCustObjects">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text> &lt;bsvc:Get_Custom_Objects_for_OX_Request xmlns:bsvc=&quot;urn:com.workday/bsvc&quot;>
+ &lt;/bsvc:Get_Custom_Objects_for_OX_Request></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorCOs" routes-to="AsyncMediation14">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="GetAllCustObjects" store-message="none" routes-response-to="AggregatorCOs" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute"><cc:set name="application" value="props['p.web.service.version'] > 'v33.0' ? 'Core_Implementation_Service' : 'Integration_Metadata'"/><cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/><cc:set name="header" value="'&lt;CustObjs>'"/><cc:set name="footer" value="'&lt;/CustObjs>'"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation5" routes-to="AggregatorCOs">
+            <cc:steps>
+                <cc:xslt-plus id="ExtractCustObjs" url="Integrations/getCustObjects.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route3">
+            <cc:all-strategy/>
+            <cc:sub-route name="Alternate" routes-to="AsyncMediation5"/>
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation3"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation14" routes-to="StoreCustObjects">
+            <cc:steps>
+                <cc:xslt-plus id="CustObjs" url="Integrations/extractCustObjs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="StoreCustObjects" store-message="none" routes-response-to="CallSaveCustObjects" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine"><cc:set name="p.outputFileName" value="'CustomObjects'"/></cc:local-out>
+        <cc:local-out id="CallAggSeqGens" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateSeqGens"><cc:set name="collate.seq.gens" value="true"/></cc:local-out>
+        <cc:local-out id="CallFinalAggSeqGens" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateSeqGens"><cc:set name="collate.seq.gens" value="false"/></cc:local-out>
+        <cc:local-out id="CallIntAttachments" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="outputFileName" value="'ServiceAttachments'"/><cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/><cc:set name="request.xslt" value="'Integrations/createGetIntegration_Attachments.xsl'"/></cc:local-out>
+        <cc:local-out id="callFinalAggISUs" store-message="none" routes-response-to="callFinalWrapUp" endpoint="vm://INT_Studio_Migration_Helper_Common/Process_ISUs"><cc:set name="batch.isus" value="true"/></cc:local-out>
+        <cc:local-in id="ISUs" routes-to="AsyncMediation1"/>
+        <cc:async-mediation id="AsyncMediation1" routes-to="RetrieveISUs">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="ISUsFromIntSys.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="RetrieveISUs" store-message="none" routes-response-to="AggregateISUs" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/></cc:local-out>
+        <cc:local-out id="AggregateISUs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/Process_ISUs"><cc:set name="batch.isus" value="false"/></cc:local-out>
+        <cc:local-out id="CallSaveCustObjects" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessCustObjects"/>
+        <cc:local-out id="CallFinalCustObjects" store-message="none" routes-response-to="callFinalAggISUs" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCustObjects"><cc:set name="batch.cust.objects" value="true"/></cc:local-out>
+        <cc:local-in id="startSecurityGroups" routes-to="getSecurityGroupsInitial"/>
+        <cc:async-mediation id="getSecurityGroupsInitial" routes-to="CallGetSecurityGroups">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getISSGs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallSecurityGroups" store-message="none" execute-when="props['securityGroupsIDs']!=empty" endpoint="vm://INT_Studio_Migration_Helper_Integrations_Outbound/startSecurityGroups"/>
+        <cc:local-out id="CallGetSecurityGroups" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessISSGS"/>
+
+	</cc:assembly>
+	<bean id="customZipper" class="com.workday.zipper.CustomZip" scope="prototype">
+	</bean>
+	<bean id="test" class="com.workday.zipper.test2" scope="prototype"/>
+	<bean id="protect" class="com.wd.util.applyProtection" scope="prototype"/>
+
+</beans>

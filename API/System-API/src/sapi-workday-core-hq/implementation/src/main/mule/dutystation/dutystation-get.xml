@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ ">
+	<sub-flow name="dutystation-get" doc:id="37e92a97-55f3-456f-86aa-b382cb719807" >
+		<logger level="INFO" doc:name="Start Request Duty Station" doc:id="51e482ae-9f52-4409-9c62-ef8038040f14" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;The URL to get the data from Workday is HTTPS://${workday.host}:${workday.port}${workday.basePath}${workday.dutystation.path}&quot; &#10;}]" />
+		<set-variable value="simplexml" doc:name="Set Request format" doc:id="223a64fd-e675-47fd-ba17-40370e5ed412" variableName="requestFormat"/>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="84367a34-3931-4985-a419-ef18dd5ca414" variableName="calculateduration_startTime" />
+		<http:request method="GET" doc:name="Request Workday Get Duty Stations" doc:id="316fa55b-27c5-47d9-972f-ab99c7fee6c7" config-ref="Dutystation_Workday_HTTP_Request_configuration" path="${workday.dutystation.path}">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{	
+	("format" : vars.requestFormat) if (vars.requestFormat != null),
+	("startDate" : vars.eventQueryParams.startDate) if (vars.eventQueryParams.startDate != null),
+	("Last_Functionally_Updated" : vars.eventQueryParams.lastFunctionallyUpdated) if (vars.eventQueryParams.lastFunctionallyUpdated != null)
+	
+}]]]></http:query-params>
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="29746bb1-7cb2-4916-aa33-53657c1f3d11" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="End Request Duty Station" doc:id="94d77243-265f-4a49-b785-49b308c05f99" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot; Workday returned &quot;++ (sizeOf(payload.Report_Data pluck $) default 0) ++ &quot; report entries within the report data.&quot; &#10;}]" />
+		<ee:transform doc:name="Mapping Duty Stations" doc:id="260d7461-9ea9-4e36-8327-dc931fb3ae05" >
+			<ee:message >
+				<ee:set-payload resource="dwl/transform/workdayDutyStation.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="additional info to the output payload" doc:id="7255ea2b-42a0-4549-8f57-ad9441d17fb2" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var data =Mule::p('workday.dutystation.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+---
+{
+	"records": sizeOf(payload.organizationByName),
+	"tenant": (result default[])[0],
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": payload
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Send Results" doc:id="c9c60bdb-dd52-4804-96a1-b48323bcb880" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Duty Stations results&quot; &#10;}]" />
+	</sub-flow>
+</mule>

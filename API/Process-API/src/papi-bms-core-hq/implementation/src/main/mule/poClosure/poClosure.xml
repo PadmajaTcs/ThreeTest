@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="po-closure-flow" doc:id="495a02ce-0382-41da-bb84-2233e78c1b1d" >
+		<logger level="INFO" doc:name="start po closure methods logger" doc:id="2cc58639-79c4-4a9d-8d61-6764e92c94ba" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start poClosure methods papi&quot; &#10;}]" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.poClosure.getTime.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.poClosure.getTime.action'),&#10;	&quot;intId&quot;: attributes.queryParams.intId,&#10;	&quot;batchId&quot; : uuid(),&#10;	(if(!isEmpty(attributes.queryParams.poNumber)) &quot;poNumber&quot;: attributes.queryParams.poNumber else {})&#10;}]" doc:name="event query params" doc:id="53d69a77-5da1-46a2-92bc-e343eede275e" variableName="eventQueryParams" />
+		<choice doc:name="po number empty check ?" doc:id="2386aa58-ff48-4c3f-8d41-05556ebb085e" >
+			<when expression="#[isEmpty(attributes.queryParams.poNumber)]">
+				<flow-ref doc:name="flow reference to objstore" doc:id="ab2db9d5-87c8-42b9-83b9-2600e491650a" name="objectstore_searchiteminqueue_byparameters" />
+				<set-variable value="#[payload.objectproperties.lastdatetimerun[0] default (now()) &gt;&gt; 'CET']" doc:name="last rundate" doc:id="b2f71059-beae-4a3e-83ec-af56624dd74a" variableName="lastRunDate" />
+				<logger level="INFO" doc:name="received last run date" doc:id="4ce6d579-97bd-45ab-9dd9-8a17bfd22f46" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.eventQueryParams.batchId, &#10;'message': &quot;Received lastRunDate&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="po number found Logger" doc:id="19deaa71-dc14-42f3-9f01-572b93506228" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.eventQueryParams.batchId, &#10;'message': &quot;PO Number received from Adhoc call&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()]" doc:name="current datetime" doc:id="63b4b462-83b2-4b44-9912-e5ee947c234d" variableName="currentDateTime" />
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId" : vars.eventQueryParams.batchId,&#10;	(if(isEmpty(vars.eventQueryParams.poNumber))&#10;		{&#10;			"lastRunDate": vars.lastRunDate,&#10;			"transactionName" : "closureUpdateSchedule"&#10;		}&#10;		else &#10;		{&#10;			"propertyName" : "poNumber",&#10;			"propertyValue" : vars.eventQueryParams.poNumber,&#10;			"transactionName" : "closureUpdateAdhoc"&#10;		}&#10;	)&#10;}]' doc:name="query params sapi gsm" doc:id="b0243277-34ce-4c5d-a220-1a49f47195f4" variableName="queryParams" />
+		<flow-ref doc:name="get sapi gsm generic outbound" doc:id="2c1ec4b6-89f3-4b68-b47c-16fe4f62ec3c" name="request-sapi-gsm-genericoutbound" />
+		<choice doc:name="delta data available ?" doc:id="2daa1fe1-b5d1-49c2-a56c-9cb58c0d96b6" >
+			<when expression="#[sizeOf(payload) &gt; 0]">
+				<ee:transform doc:name="transform gsm to workday format" doc:id="768f786a-26df-4398-a080-1dbb994f8f29">
+			<ee:message>
+						<ee:set-payload resource="dwl/mapping/poClosure/workday-request-payload.dwl" />
+			
+</ee:message>
+					<ee:variables >
+					</ee:variables>
+		</ee:transform>
+				<set-payload value="#[%dw 2.0&#10;import * from dw::core::Arrays&#10;output application/json&#10;---&#10;(payload divideBy (Mule::p('workday.properties.poClosure.divideBy') as Number))]" doc:name="divide payload to 20 records" doc:id="9e152d98-5cea-48b4-b132-deab9d4635bd" />
+				<parallel-foreach doc:name="parallel for each - split 20 records in collection" doc:id="d24df369-1c2b-41cb-9f6a-5cf1f5328d6e" maxConcurrency="${workday.properties.poClosure.maxConcurrency}" collection="#[payload]">
+					<flow-ref doc:name="post workday poclosure" doc:id="fcc26ddd-3040-42fe-8231-a65664695607" name="request-sapi-workday-poclosure"/>
+		
+</parallel-foreach>
+				<ee:transform doc:name="transform gsm generic outboundstatus" doc:id="014a3b53-5d6d-4981-922f-1df4752bf820">
+			<ee:message>
+						<ee:set-payload resource="dwl/mapping/poClosure/gsm_outbound_status.dwl" />
+			
+</ee:message>
+		</ee:transform>
+				<set-variable value='#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;payload.items filter ($.status == "F")]' doc:name="failure records" doc:id="c1cefa6b-6dd7-4b2d-a48f-dc01a3506dd8" variableName="emailAttachment" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;"INT" ++ upper(vars.eventQueryParams.intId) ++ "_" ++ (now() as String {format : "ddMMMYYYYHHmmss"}) ++ ".csv"]' doc:name="attachment name" doc:id="c3f08db6-1140-49db-8b8c-858b81f5a1bd" variableName="attachmentName" />
+				<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId": vars.eventQueryParams.batchId&#10;}]' doc:name="status query params sapi gsm" doc:id="3358b568-30de-4797-b3b6-7d756bc02bc7" variableName="statusQueryParams" />
+				<flow-ref doc:name="post sapi gsm generic outboundstatus" doc:id="2bb57a40-ca21-4607-95b1-3485350193fa" name="request-sapi-gsm-genericoutboundstatus" />
+				<choice doc:name="email attachment ?" doc:id="2ac0beab-d790-4c6b-a7fc-cc0babfe50c8">
+			<when expression="#[sizeOf(vars.emailAttachment)&gt;0]">
+				<flow-ref doc:name="email trigger" doc:id="864172b3-f6af-41d8-9d8a-42c9d976d527" name="email-trigger-po-closure-subflow" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no email logger" doc:id="5f3bac31-345e-41ec-ba4b-27fa34916150" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no failures received&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no delta data logger" doc:id="b2e06b79-750f-4cad-92fd-1a17323b1535" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No delta data received from GSM for po closure updates&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<choice doc:name="check whether to update lastrundate to objstore? " doc:id="1d68f9f6-ad1c-46e4-bf1f-01ffee8bf036" >
+			<when expression="#[vars.eventQueryParams.poNumber == null]">
+				<flow-ref doc:name="post objstore" doc:id="4c77a4d0-f03a-4181-9a6e-163aab9e63e6" name="post-last-run-date-po-closure-objstore" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="last run date is not updated to object store" doc:id="b894a80a-eccf-4c37-bec0-0039dbcbd23a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Last run date is not updated to object store because of adhoc call&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "intId" : vars.eventQueryParams.intId,&#10;    "status" : "Success"&#10;}]' doc:name="response payload" doc:id="541410e9-49af-47d6-a70a-6099f8bc5def" />
+		<logger level="INFO" doc:name="end po closure methods logger" doc:id="8b7b5868-3b26-40a2-816b-4824826be297" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End poClosure methods papi&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="508bd6c9-a514-441b-a706-cd7292cba7f8" >
+				<flow-ref doc:name="email trigger" doc:id="c77b3cef-5aa3-4a33-bafa-044e86cdc689" name="email-trigger-po-closure-subflow"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="post-last-run-date-po-closure-objstore" doc:id="86dd5d7b-9c42-403c-91dd-e8e921526395" >
+		<logger level="INFO" doc:name="start post objstore subflow" doc:id="53ea41f2-4935-43bc-894b-d710dfdede61" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Post /objstore subflow call&quot; &#10;}]" />
+		<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.poClosure.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.poClosure.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.poClosure.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime&#10;    } &#10;}]" doc:name="payload for objstore update" doc:id="c0a6ea1d-251f-426f-9610-94cf71f7334d" />
+		<flow-ref doc:name="flow reference to post objstore" doc:id="3f3c1486-3c74-48a0-86b2-6ae2f3ac0c3f" name="objectstore_additeminqueue" />
+		<logger level="INFO" doc:name="end post objstore subflow" doc:id="fd672b58-ed02-4c83-ab5b-637e8a2e8f06" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post /objstore subflow call&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="email-trigger-po-closure-subflow" doc:id="20bb9e57-8fa2-4b1b-b2dc-cd66d9580c02" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.eventQueryParams.intId ++ &quot;] [PO Closure] [ERROR]&quot;]" doc:name="email subject" doc:id="55b140bb-4626-4b66-b098-9aeba10b3c14" variableName="emailSubject" />
+		<set-variable value="${email.poClosure.fromAddress}" doc:name="email from address" doc:id="9061a9dc-bf01-4b79-b127-183840a75726" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.poClosure default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="b69ae4e6-e78d-41d5-a3ed-b0f808e91aae" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="e55a65ab-cac5-490a-9e6e-7084328d2d03" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/poClosure/prepare_failure_emailbody.dwl" variableName="emailContentDetails" />
+			
+</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="d9f62a82-064c-470b-b8e1-3ffb28c2e608" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			
+</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="6d97a4c7-f4fc-4cf8-a8ca-c7891f3eb322" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="request-sapi-workday-poclosure" doc:id="914485fa-84f8-418d-8f48-f0aa577596de" >
+		<logger level="INFO" doc:name="call po closure workday sapi" doc:id="f70a5859-cfa5-430e-949b-5d9f5204755c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Call post po closure of SAPI https://&quot; ++ p('sapi.workday.config.host') ++ &quot;:&quot; ++ p('sapi.workday.config.port') ++ p('sapi.workday.config.basePath') ++ p('sapi.workday.resources.poClosure.path')&#10;}]" />
+		<http:request method="POST" doc:name="request sapi workday po closure" doc:id="719d912b-5838-4dcc-9692-a12be950ee89" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.poClosure.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="end call po closure workday sapi" doc:id="983b3181-2dfa-4072-bc28-706f430f70a2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Call PO Closure workday SAPI&quot; &#10;}]" />
+	</sub-flow>
+</mule>

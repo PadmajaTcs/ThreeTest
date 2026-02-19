@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="pexv3-tripcreation-implementation-flow" doc:id="cfb379a2-1937-43aa-9b25-e643a28cbbdd">
+    <azure-service-bus-messaging:message-listener ackMode="MANUAL" destinationName="${azureServiceBusQueues.346.pexv3}" doc:name="pexv3 event queue listener" doc:id="fab4bed1-0561-4e05-8514-edbd68cab8f2" config-ref="Azure_Service_Bus_Config" outputMimeType="application/json" prefetchCount="${azureServiceBusQueues.346.preFetchCount}" numberOfConsumers="${azureServiceBusQueues.346.consumerCount}" bufferedMode="false">
+      <reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}"/>
+    </azure-service-bus-messaging:message-listener>
+    <logger level="INFO" doc:name="start logger" doc:id="48668e85-1f34-4bc1-a796-4cce2a898045" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Start 346 PEXV3 Report - Trip Creation Process&quot;&#10;}]"/>
+    <ee:transform doc:name="read global property and set a variable" doc:id="d5d84e87-c46d-41cb-9c8d-4a8d5edadc8e">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="set org payload and int id" doc:id="24a7c038-32e8-4a47-9727-a71c47ced2ac">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="originalPayload"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+        <ee:set-variable variableName="intId"><![CDATA[Mule::p('integrationId.346')]]></ee:set-variable>
+        <ee:set-variable variableName="idRef"><![CDATA[%dw 2.0
+output application/json
+---
+payload.facts.id default '']]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="#[attributes.lockToken]" doc:name="message lock token id" doc:id="d2408f49-8dd1-4aca-90ee-ba6b45f03198" variableName="lockToken"/>
+    <flow-ref doc:name="flow reference sap concur po" doc:id="6077794f-880b-4409-8c30-cba15e5ab1fd" name="request-papi-bmscore-post-sapconcurpo"/>
+    <try doc:name="Try" doc:id="b310749f-fdb1-4405-8eb1-c5dd5f1a2724">
+      <azure-service-bus-messaging:complete-message doc:name="acknowlegde successful message processing" doc:id="d11e47a6-1e1f-420d-9bc2-cf8d67fc718b" config-ref="Azure_Service_Bus_Config" lockToken="#[vars.lockToken]"/>
+      <logger level="INFO" doc:name="ack logger" doc:id="94db283d-3876-4b9b-b674-3a28dc8b0859" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Success Acknowledgement(ACK) has been completed successfully&quot; &#10;}]"/>
+      <error-handler>
+        <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ac226241-386c-4761-a690-0c938c36ab0a">
+          <logger level="INFO" doc:name="ack failure logger" doc:id="0e22a5a3-08a6-44c0-a493-f1381c0aee89" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Success Acknowledgement(ACK) could not be done since the lock duration has expired and message will now be pushed into internal dead letter queue&quot; &#10;}]"/>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <logger level="INFO" doc:name="end logger" doc:id="b9b1d039-b04b-4b7a-b75f-ca221d620876" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': '', &#10;'message': &quot;End 346 PEXV3 Report - Trip Creation Process&quot;&#10;}]"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="5dabf6c5-5e04-4600-b956-eef3b14248e5">
+        <flow-ref doc:name="email trigger for expense reports pexv3" doc:id="563b741f-9524-48fe-96c2-1aec25e36656" name="email-trigger-tripcreation-pexv3"/>
+        <try doc:name="Try" doc:id="21b141c1-869a-4025-a866-285e7bfeb0be">
+          <azure-service-bus-messaging:abandon-message doc:name="acknowlegde failure message processing" doc:id="cff05a3b-9700-441b-92e3-864241db19d1" config-ref="Azure_Service_Bus_Config" lockToken="#[vars.lockToken]"/>
+          <logger level="INFO" doc:name="nack logger" doc:id="98723e51-7def-4c5c-af69-3d91465c2c71" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failure Acknowledgement(NACK) has been completed successfully and message will now be pushed into internal dead letter queue&quot; &#10;}]"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="a8cde9c1-2beb-4a9f-8861-574b1c13a410">
+              <logger level="INFO" doc:name="nack failure logger" doc:id="501aa1ae-ad00-4ccf-9df7-df78eec2256d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failure Acknowledgement(NACK) could not be done since the lock duration has expired and message will now be pushed into internal dead letter queue&quot; &#10;}]"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="email-trigger-tripcreation-pexv3" doc:id="fc15332d-35cf-4698-8701-24074f50d400">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [Trip Creation Integration] [ERROR]&quot;]" doc:name="email subject" doc:id="3beab832-3b5f-4ee3-aaa6-46d4622d4570" variableName="emailSubject"/>
+    <set-variable value="${email.tripCreationIntegration.fromAddress}" doc:name="email from address" doc:id="0b4cc145-4c25-43cc-92ea-d3bbe5456a39" variableName="fromAddress"/>
+    <set-variable value="#[((vars.globalconfigvariable.Notifications.SAP.tripCreationIntegrationMuleToAddress splitBy ';') ++ (vars.globalconfigvariable.Notifications.SAP.tripCreationIntegrationConcurToAddress splitBy ';')) distinctBy $]" doc:name="email to address" doc:id="7c29dbce-b3c0-41cc-a856-c21d42b57057" variableName="toAddress"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.originalPayload]" doc:name="failure record" doc:id="93644e8f-0663-463a-aaa3-56478c7fbf99" variableName="emailAttachment"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;&quot;INT&quot; ++ upper(vars.intId) ++ &quot;_&quot; ++ vars.idRef ++ &quot;.txt&quot;]" doc:name="attachment name" doc:id="838d7ad6-0709-411a-9477-8eee1a6ae043" variableName="attachmentName"/>
+    <set-variable value="#[/*&#10; * 20251024 - Paraschiv Marius - Update mapping data regarding message details&#10; */&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: vars.intId default &quot;&quot;,&#10; integrationAction: &quot;Subscribe messages from Azure Service bus queue for pexv3 process&quot;,&#10; messageInfo: &quot;Job has been failed with errors&quot;,&#10; messageDetails: if(error != null and typeOf(error.description) ~= 'String') (error.errorMessage.payload.message) default (error.description default '') else &quot;&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&#10; &lt;br&gt;&quot;,&#10; fileName: &quot;/papi-bms-eventqueue-hq/src/main/mule/asbSubscribeEvent/346/pexv3TripCreationImplementation.xml&quot;,&#10; messageUniqueId: &quot;985f4e2d-1a2c-4290-94a6-728861365e9b&quot;&#10;}]" doc:name="email content details" doc:id="023f655d-633e-44bb-98c0-def5d4b1ebc8" variableName="emailContentDetails"/>
+    <ee:transform doc:name="create email body" doc:id="889b61e7-9ab5-46ef-802e-1da04f4806ca">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="f9ee8c7e-18a0-4f37-95e7-f1178894483f" name="sendEmail"/>
+  </sub-flow>
+</mule>

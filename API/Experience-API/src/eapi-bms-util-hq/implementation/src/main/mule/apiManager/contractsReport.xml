@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth" xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd 
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd
+http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+	<flow name="contracts-report" doc:id="4fc1011e-b67a-4530-ad5f-6c5336ca1aa7" maxConcurrency="1">
+		<scheduler doc:name="contracts report scheduler" doc:id="2e54168c-e89f-4719-a6e2-dbf7564c85fb" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.contractsReport}" />
+			</scheduling-strategy>
+		</scheduler>
+		<logger level="INFO" doc:name="contracts report start" doc:id="f3e0fd97-80b6-40a2-89df-86434dbf4059" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Contracts report start&quot;&#10;}]" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="2b0c54b9-6c38-4281-81c1-5ea1b473dd03">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="a7393950-c9e0-441d-b8f3-2c362ffc2c8c" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.contractsReport as String == "On"]'>
+				<flow-ref doc:name="get apis from api manager" doc:id="14235779-c284-49cc-9e5c-89ae8c042a53" name="get-apis" />
+				<foreach doc:name="for each api get contracts" doc:id="acbadde7-336f-4794-9b60-fee9cd11d134" collection="#[flatten(vars.apis)]">
+			<flow-ref doc:name="get contracts from api manager" doc:id="f23ace5b-9ce7-4392-935f-86df339f7c5e" name="get-contracts" />
+			<ee:transform doc:name="acc response" doc:id="0621dfec-aa5c-4bcb-9b83-95c802c4d183">
+				<ee:message />
+				<ee:variables>
+						<ee:set-variable variableName="contracts"><![CDATA[%dw 2.0
+output application/json
+---
+vars.contracts default [] ++ [payload]]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+				<flow-ref doc:name="contracts-email" doc:id="93ff19bf-d0c1-4d32-a10a-b5ff0e11b1c3" name="contracts-email" />
+				<logger level="INFO" doc:name="contracts report end" doc:id="aefc73fa-345d-4c87-a5cb-6fef357a2bf0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Contracts report completed successfuly&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Do not execute scheduler" doc:id="e04da432-c910-4974-b28f-e20f187446f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Contracts report&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<flow-ref doc:name="remove vars" doc:id="e3cc4239-37c7-491b-84ab-db8b802064a2" name="remove-vars"/>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d9700c04-4207-4d72-9bf8-59b8b0ba0383" >
+				<logger level="INFO" doc:name="error logger" doc:id="46c39e36-ffa7-4f90-9499-50ba1fd1ce57" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.errorMessage.payload..message[-1] default error.description&#10;}]"/>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="get-apis" doc:id="c9671d24-f49b-4618-a4d2-c9951d458edc">
+		<ee:transform doc:name="config" doc:id="cbdde998-e8f8-41d8-a318-75cf4481fcf5">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="config"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	envIds: [
+		p('anypoint.envId.dev'),
+		p('anypoint.envId.sit'),
+		p('anypoint.envId.uat'),
+		p('anypoint.envId.pro')	
+	],
+    orgId: p('anypoint.ordId')
+}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="token" doc:id="c7d56f0c-3682-4260-95a4-f5befa121e6a" name="request-token" target="token" targetValue='#["Bearer " ++ payload.access_token]' />
+		<foreach doc:name="for each env get active apis" doc:id="023da221-da42-4f3f-9f5d-e3f2f7e7b421" collection="#[vars.config.envIds]">
+			<http:request method="GET" doc:name="request apis" doc:id="883e0024-93a7-4c75-910e-77de51898ff5" config-ref="HTTP_Request_configuration" path="${cloudhub.apiManager.path}">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	orgId: vars.config.orgId,
+	envId: payload
+}]]]></http:uri-params>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	filters : "active"
+}]]]></http:query-params>
+		</http:request>
+			<ee:transform doc:name="api ids" doc:id="22b5e3b1-79da-45eb-9a1e-2d6f1965d3d1">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var filterApis = payload.assets.apis filter(!($.assetId reduce $ matches (/^.*((eapi-operationalrates-spm-hq)|(v2)).*/)))
+---
+filterApis map {
+	"id": $.id reduce $,
+	"api": $.assetId reduce $,
+	"envId": $.environmentId reduce $
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+			<ee:transform doc:name="acc response" doc:id="242a22e3-8e7a-4308-8949-7f2eb6738718">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="apis"><![CDATA[%dw 2.0
+output application/json
+---
+vars.apis default [] ++ [payload]]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+	</sub-flow>
+	<sub-flow name="contracts-email" doc:id="00807d0c-1eb9-4142-819d-d46b1b869afe" >
+		<set-variable value='#["Contracts Report " ++ now() as String {format: "y-MM-dd"}]' doc:name="email subject" doc:id="53a5a8fe-1009-43c4-9ab8-43be152b3be7" variableName="emailSubject" />
+		<set-variable value="${email.fromAddress}" doc:name="email from address" doc:id="4bdf4421-1730-4f24-a660-01812fc619c6" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.contractsReport default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="4512c505-6c61-4b82-b03b-b13f52a41249" variableName="toAddress" />
+		<set-variable value='#["ContractsReport.xlsx"]' doc:name="attachmentName" doc:id="1d95fd9d-ae21-40eb-96fa-781553f36494" variableName="attachmentName"/>
+		<ee:transform doc:name="emailAttachment" doc:id="5c72d293-054d-4ca7-96b2-5aa23856f046" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailAttachment" ><![CDATA[output application/xlsx header = true
+var flattenPayload = flatten(vars.contracts)
+var groupByApi = flattenPayload groupBy ($.application ++ ";" ++ $.api)
+var distinctApis =  keysOf(groupByApi)
+---
+Contracts:(distinctApis map {
+  'Mule App': groupByApi[$].api[0],
+  Application: groupByApi[$].application[0],
+  DEV: (groupByApi[$] filter ($.env == "DEV")).status reduce $,
+  SIT: (groupByApi[$] filter ($.env == "SIT")).status reduce $,
+  UAT: (groupByApi[$] filter ($.env == "UAT")).status reduce $,
+  PRO: (groupByApi[$] filter ($.env == "PRO")).status reduce $
+}) map ($ ++ {
+    SITUATCompliant: if (sizeOf(valuesOf($)[3 to 4] distinctBy $) == 1)
+        true else false,
+    Compliant: if (sizeOf(valuesOf($)[4 to 5] distinctBy $) == 1)
+        true else false
+      
+} ) orderBy ($.'Mule App') ]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="822e5e8e-d5dc-4baa-8d25-dd15c16b7870" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="get-contracts" doc:id="7c92dc26-cc4e-429a-85dd-e3c26a7639d0" >
+		<ee:transform doc:name="store app data" doc:id="66924c02-6766-4946-b59f-15755b8b2f5a" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="api" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	env: payload.envId match {
+  case "${anypoint.envId.dev}" -> "DEV"
+  case "${anypoint.envId.sit}" -> "SIT"
+  case "${anypoint.envId.uat}" -> "UAT"
+  case "${anypoint.envId.pro}" -> "PRO"
+},
+	api: payload.api
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="GET" doc:name="request contracts" doc:id="96dcd0ce-4838-4fdb-ab19-aafacfa8104c" config-ref="HTTP_Request_configuration" path="${cloudhub.apiManager.contracts.path}" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	orgId: vars.config.orgId,
+	envId: payload.envId,
+	apiId: payload.id
+}]]]></http:uri-params>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	filters : "active"
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="api Ids" doc:id="9aeb40c3-387e-41b3-9602-8517fc3c0f79" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload.contracts map {	
+    application: $.application.name,
+    api: vars.api.api,
+    env: vars.api.env,
+    status: $.status   
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="remove-vars" doc:id="231ccd04-adfd-41e4-8f93-5e4888e12ea8" >
+		<foreach doc:name="For Each" doc:id="490cdeaf-4b0f-4947-a2d2-29b8c72ddc6f" collection="#[vars]">
+			<choice doc:name="Choice" doc:id="47acfd52-cc8d-40dd-a2e5-b920fb4bf0ce" >
+				<when expression='#[!contains(["HTTPSTATUS"], upper((payload pluck $$)[0]))]'>
+					<remove-variable doc:name="remove variable" doc:id="f42fce43-c925-48d7-9339-815ee69aaebb" variableName="#[(payload pluck $$)[0]]"/>
+				</when>
+			</choice>
+		</foreach>
+	</sub-flow>	
+</mule>

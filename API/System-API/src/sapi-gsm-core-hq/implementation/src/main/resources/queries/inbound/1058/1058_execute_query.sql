@@ -1,0 +1,2 @@
+{call apps.XXTRL_EVENT_COST_DET_OB_PKG.XXGET_EVENT_COST_DET_PROC (:P_BATCH_ID, :P_STATUS , :P_ERR_MESG )}
+                                                                                                                                          

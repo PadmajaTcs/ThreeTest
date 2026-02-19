@@ -1,0 +1,1622 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   ">
+    <flow name="eapi-bms-proxy-hq-main">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="${api.path}">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="06578485-08b2-4eaa-9d22-0b06d06026d0" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': payload default &quot;&quot;, &#xA;'message': &quot;ENTRY POINT: eapi-bms-proxy main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (209b1a97-3c7a-4edf-98a3-3b93d8074f9b)&quot;&#xA;}]" />
+        <set-variable value="#[&quot;true&quot;]" doc:name="Set sentEmail to &quot;true&quot;, so no email will be sent from error global mgt" doc:id="d341cf79-14d9-4113-b46d-c848340efc0b" variableName="sentEmail" />
+        <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="e01959ea-fc0b-45a0-a71b-c4299f63899d" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="7e0797db-5518-491e-aea8-a93c833c40e8" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="e51f1d09-b90d-4fc4-b039-369b943e8778">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Decode jwt token" doc:id="3978c765-ab38-474d-b154-3d38e4e5636a" name="jwtFlow" />
+        <set-variable value="#[attributes.requestPath]" doc:name="Set vars.endpointnametobecheckedforjwt" doc:id="aaa57a8c-4046-459d-be61-b565722c8a55" variableName="endpointnametobecheckedforjwt" />
+        <flow-ref doc:name="call jwtFlow_checkauthorization" doc:id="6550153c-1f4d-459e-9270-d5e197c8977a" name="jwtFlow_checkauthorization" />
+        <flow-ref doc:name="call azurestorageFlow_testuniquecorrelationid" doc:id="69386e27-1de7-4123-9ae1-4bb87aebd254" name="azurestorageFlow_testuniquecorrelationid" />
+		<choice doc:name="Choice" doc:id="1fea1867-36c1-478e-beb1-da0ebb83776d" >
+			<when expression='#[(vars.automationRequest default false) and &#10;(vars.globalconfigvariable.AutomationRequest.enabledFunctionalTests default "Off") != "On" and &#10;!contains((vars.globalconfigvariable.AutomationRequest.exceptions default []), vars.endpointnametobecheckedforjwt)]' >
+				<ee:transform doc:name="automation test response" doc:id="5451ba43-f1e4-4a15-9ed2-d5a40fbf6ee8" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+if (isEmpty(attributes.headers.'x-correlation-id'))
+{
+    "code": 400,
+    "errorType": "APIKIT:BAD_REQUEST",
+    "message": "The request couldn’t be understood, usually because the JSON body contains an error.",
+    "correlationId": correlationId,
+    "timestamp": now(),
+    "detail": "Required header 'x-correlation-id' not specified"
+}
+else 
+if (!isEmpty(vars.globalconfigvariable.AutomationRequest.response))
+vars.globalconfigvariable.AutomationRequest.response 
+else null]]></ee:set-payload>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="httpStatus" ><![CDATA[%dw 2.0
+output application/java
+---
+if (isEmpty(attributes.headers.'x-correlation-id'))
+400
+else
+if (!isEmpty(vars.globalconfigvariable.AutomationRequest.response))
+200 else 204]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise>
+				<apikit:router config-ref="eapi-bms-proxy-hq-config" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="eapi-bms-proxy-hq-console">
+        <http:listener path="/console/*" config-ref="HTTPS_Listener_config_standard">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="eapi-bms-proxy-hq-config" />
+    </flow>
+    <flow name="get:\org:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT126"]        <ee:transform doc:name="Build info to be loged in Azure Table INT126" doc:id="a132c6a7-a9c7-4ed6-8721-eb03fa7ca6a2">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT126",
+	"action": "DNU - Get Org",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+            </ee:variables>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]        <flow-ref doc:name="Add record in Azure Table" doc:id="6c934f90-5c38-44cc-8fe6-a721e1203b73" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Flow Reference"]        <flow-ref doc:name="Flow Reference" doc:id="4271f696-b35e-4ce7-8daa-002fdf186e22" name="bms-org-get" /> [STUDIO] -->
+        <ee:transform doc:name="deprecated, please use /organization" doc:id="baa384a9-6609-4d26-b6ff-a3754c226c1b">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "deprecated, please use /organizationDaily",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\person:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT126"]        <ee:transform doc:name="Build info to be loged in Azure Table INT126" doc:id="38be05f4-1853-4eb4-8d40-1da73f31fa13">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT126",
+	"action": "DNU - Get Person",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]        <flow-ref doc:name="Add record in Azure Table" doc:id="80e01502-8aa9-497a-a95a-9047f5be80d1" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Flow Reference"]        <flow-ref doc:name="Flow Reference" doc:id="10490076-6552-4402-8e65-18e9682fd2ea" name="bms-person-get" /> [STUDIO] -->
+        <ee:transform doc:name="deprecated, please use /workerdata" doc:id="66adc8f4-fa22-4f48-8c26-c229d1d6e646">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "deprecated, please use /workerdata",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\bmscheck:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="call bmscheckFlow" doc:id="798b4432-5c99-40e0-ae0a-e932aa63e653" name="bmscheckFlow" />
+    </flow>
+    <!-- [STUDIO:"post:\clearcheck:application\json:eapi-bms-proxy-hq-config"]<flow name="post:\clearcheck:application\json:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT182" doc:id="55736bc5-5fc7-4438-ba8c-afcf33a397ce">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT182",
+	"action": "Clearcheck Request",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="bb4e28bd-f4ca-4de7-a0d7-9c6d3f9018c7" name="azurestorageFlow" />
+        <flow-ref doc:name="call clearcheckFlow" doc:id="1f1b1d3a-bab8-49fb-93ad-00301ecf7f90" name="clearcheckFlow" />
+    </flow> [STUDIO] -->
+    <flow name="get:\UNexchangerates:eapi-bms-proxy-hq-config">
+        <choice doc:name="Choice" doc:id="ccec7a48-899f-4137-829d-9b720c7b9e01">
+            <when expression="#[vars.eventQueryParams.system != &quot;gsm&quot;]">
+                <ee:transform doc:name="Decommissioned" doc:id="bb8e166b-0391-42c7-93a4-18bfb8fca6e1">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[output application/json
+---
+{
+	message: "The endpoint has been decommissioned."
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <otherwise>
+                <choice doc:name="Choice" doc:id="3fbe3d33-1027-4789-b104-d858c33cb832">
+                    <when expression="#[vars.globalconfigvariable.IntegrationStatus.&quot;90-AA+&quot; as String == &quot;On&quot;]">
+                        <ee:transform doc:name="Build info to be loged in Azure Table  INT90-AA+" doc:id="03c84b91-fc58-40a5-9ee7-4b475a011ec0">
+                            <ee:message />
+                            <ee:variables>
+                                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT90-AA+",
+	"action": "Currency Conversion Rates",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+                            </ee:variables>
+                        </ee:transform>
+                        <flow-ref doc:name="Add record in Azure Table" doc:id="a2446723-342e-451a-8ea4-74566a1d5be5" name="azurestorageFlow" />
+                        <flow-ref doc:name="call unexchangeratesFlow" doc:id="063fed8c-9cdd-4a93-b4fa-34a9e0db59f2" name="unexchangeratesFlow" />
+                    </when>
+                    <otherwise>
+                        <raise-error doc:name="INT90-AA+ disabled" doc:id="7cada974-26a5-4cd5-bbc7-64749d3509d0" type="ANY" description="INT90-AA+ disabled" />
+                    </otherwise>
+                </choice>
+            </otherwise>
+        </choice>
+    </flow>
+    <flow name="get:\worker:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT126b"]        <ee:transform doc:name="Build info to be loged in Azure Table INT126b" doc:id="06232e4e-2cad-4ecd-900c-8b81229884ef">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT126b",
+	"action": "DNU - Generic Worker Outbound (RaaS)",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]        <flow-ref doc:name="Add record in Azure Table" doc:id="4012050c-f3bf-4167-9a12-9f7411da65a3" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Flow Reference"]        <flow-ref doc:name="Flow Reference" doc:id="e6598327-a537-4be8-a31b-e9ebb57abad3" name="bms-worker-get" /> [STUDIO] -->
+        <ee:transform doc:name="deprecated, please use /workerdata" doc:id="536cfad6-0c5a-4ed3-987b-b799205d4357">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "deprecated, please use /workerdata",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\compensationgrades:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT231" doc:id="dad86392-5129-4919-810a-a4451d86984e">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT231",
+	"action": "Compensation Grades",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<choice doc:name="Choice" doc:id="087168da-ac86-4951-9bbf-d4187670d8ad" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."231" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="ef735381-426b-42af-b59e-358786f87b0c" name="azurestorageFlow" />
+				<flow-ref doc:name="Compensation Grades" doc:id="622d9f7a-8def-48b8-b057-1c76fa22624a" name="compensationgradesFlow" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT231 disabled" doc:id="40b0fa60-c285-4e93-bd89-e3adb268cdcb" type="ANY" description="INT231 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="get:\leaveevents:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Set default values to missing params" doc:id="0438b7a9-63d8-4cc6-a4b7-b58313cf40a9">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+import utilities::checkInputParameter
+var defaultParameters = {
+	page: 1,
+	pageSize: 100
+}
+
+output application/java
+---
+utilities::checkInputParameter::checkMininalInputParameter(vars.eventQueryParams,defaultParameters)]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Save array query params" doc:id="0b236eb0-ffe5-4b16-aca9-7df7bf528388">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="leaveTypeId"><![CDATA[attributes.queryParams.*leaveTypeId]]></ee:set-variable>
+                <ee:set-variable variableName="majorOfficeId"><![CDATA[attributes.queryParams.*majorOfficeId]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT38" doc:id="fbf55818-83d8-4d41-ba0e-cb2db9aedd78">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT38",
+	"action": "Generic Workday Leave events",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <!-- [STUDIO:"Choice"]		<choice doc:name="Choice" doc:id="23ba3cfb-c02c-4b3e-a0cc-afa5a4b22958">
+            <when expression="#[%dw 2.0&#xA;output application/json&#xA;import between from dw::core::Periods&#xA;var lastUpdatedDate = if (!isEmpty(vars.eventQueryParams.lastUpdated)) (vars.eventQueryParams.lastUpdated as DateTime) else null&#xA;var approvalDate = if(!isEmpty(vars.eventQueryParams.approvalDate)) (vars.eventQueryParams.approvalDate as DateTime) else null&#xA;&#45;&#45;-&#xA;(lastUpdatedDate != null and daysBetween(lastUpdatedDate, now()) &gt; 30) or (approvalDate != null and daysBetween(approvalDate, now()) &gt; 30)]">
+                <raise-error doc:name="Last Updated Date earlier than 1 month" doc:id="979a5add-c6fe-4fee-95f4-b8213e952af5" type="CUSTOM:BAD_REQUEST" description="Last Functionally Updated Date and Approval Date should not be earlier than 1 month." />
+            </when>
+            <when expression="#[(vars.eventQueryParams.startDate != null and vars.eventQueryParams.endDate == null) or (vars.eventQueryParams.startDate == null and vars.eventQueryParams.endDate != null)]">
+                <raise-error doc:name="Start Date and End Date not passed together" doc:id="3d1ad02c-4104-413b-bd48-f96672bd4c21" type="CUSTOM:BAD_REQUEST" description="Start Date and End Date parameters should be provided together." />
+            </when>
+            <when expression="#[%dw 2.0&#xA;output application/json&#xA;import between from dw::core::Periods&#xA;var startDate = if(!isEmpty(vars.eventQueryParams.startDate)) (vars.eventQueryParams.startDate as LocalDateTime {format: &quot;yyyy-MM-dd-HH:mm&quot;}) else null&#xA;var endDate = if(!isEmpty(vars.eventQueryParams.endDate)) (vars.eventQueryParams.endDate as LocalDateTime {format: &quot;yyyy-MM-dd-HH:mm&quot;}) else null&#xA;&#45;&#45;-&#xA;startDate != null and endDate != null and daysBetween(startDate, endDate) &gt; 30]">
+                <raise-error doc:name="Difference between startDate and endDate " doc:id="3f374d35-6a2f-4a90-a722-8294b0b39cc3" type="CUSTOM:BAD_REQUEST" description="The range between Start Date and End Date should be less than 1 month." />
+            </when>
+            <when expression="#[isEmpty(vars.eventQueryParams.lastUpdated) and isEmpty(vars.eventQueryParams.approvalDate) and isEmpty(vars.eventQueryParams.startDate) and isEmpty(vars.eventQueryParams.endDate)]">
+                <raise-error doc:name="No mandatory param provided" doc:id="4969cb9c-5761-4c74-ab9f-22974717e5af" type="CUSTOM:BAD_REQUEST" description="Mandatory parameters not provided" />
+            </when>
+        </choice> [STUDIO] -->
+		<choice doc:name="Choice" doc:id="4a6cfe3d-6318-4bc2-9769-a4c8d2fff14f" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."38" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="64f02788-1b45-4f68-a770-61f1a3917a22" name="azurestorageFlow" />
+				<flow-ref doc:name="Get Leave Events" doc:id="b6c8dc22-1353-4703-994f-5c634bfffadd" name="leaveevents-get" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT38 disabled" doc:id="3e7cdd33-df2c-4f1a-b30c-620354ecc329" type="ANY" description="INT38 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <!-- [STUDIO:"post:\AssessmentResults:application\xml:eapi-bms-proxy-hq-config"]<flow name="post:\AssessmentResults:application\xml:eapi-bms-proxy-hq-config">
+        				<logger level="INFO" doc:name="EAPI-PROXY INT60-128" doc:id="95d715b6-3b25-4fd1-adc9-73054221e5f1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}&#93;" />
+        <ee:transform doc:name="Build info to be loged in Azure Table INT60" doc:id="0b3a84a4-5786-49e7-95eb-b65a9cff7245">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT60",
+	"action": "eskill - Receive results from eskill",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": "This should come from eskill. The payload should be in XML"
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <set-variable value="#[&quot;873280cb-8802-4c6d-a8a1-1bac4520fe8a&quot;&#93;" doc:name="Set defaultapplicationid with eskill" doc:id="73b6189f-1f5e-40a5-9b06-503cf21c51e4" variableName="defaultapplicationid" />
+        <flow-ref doc:name="Add record in Azure Table" doc:id="e520806d-2023-4492-bffa-256ad30ddaad" name="azurestorageFlow" />
+        <flow-ref doc:name="Assessment results flow reference" doc:id="c00d6d01-7adb-4ce2-8aab-a641dc1e7738" name="assessmentResultsSub_Flow" />
+        <ee:transform xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240119 - jerome carton - updated payload output
+ */
+output application/json
+&#45;&#45;-
+{
+  clientOrderId: payload.clientOrderId,
+  jobRequisitionId: payload.jobRequisitionId,
+  WDIRecruitingAssessmentID: payload.WDIRecruitingAssessmentID,
+  tenant: payload.tenant,
+  uniquekeyObjectStore: payload.uniquekeyObjectStore
+}
+/*{
+	Applicant: "",
+	AssessmentName: payload.AssessmentName,
+	ElapsedTime: "",
+	SessionEnd: "",
+	OverallScore: "",
+	KnowledgeLevel: "",
+}*/&#93;&#93;></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\eskill:application\xml:eapi-bms-proxy-hq-config"]<flow name="post:\eskill:application\xml:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT128" doc:id="cd247fd1-0248-437f-8c72-7abc5252e265">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT128",
+	"action": "eskill - Request an assessment",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": "This should come from WD. The payload should be in XML"
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="f6d4cc1c-78f1-4044-92d5-f21034fe4451" name="azurestorageFlow" />
+        <flow-ref doc:name="Request assessment flow reference" doc:id="55263ca3-563a-4de9-b744-c2a40a66845a" name="requestAssessmentSub_Flow.eSkill" />
+    </flow> [STUDIO] -->
+    <flow name="get:\genericworktag:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Save array query params" doc:id="eeacc891-1cc0-45f1-b671-4c85107d72e3">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="Taggable_Type_ID"><![CDATA[attributes.queryParams.*taggableTypeId]]></ee:set-variable>
+                <ee:set-variable variableName="Taggable_Type_Enum"><![CDATA[attributes.queryParams.*taggableTypeName]]></ee:set-variable>
+                <ee:set-variable variableName="Worktag_Type_ID"><![CDATA[attributes.queryParams.*worktagTypeId]]></ee:set-variable>
+                <ee:set-variable variableName="Worktag_Type_Enum"><![CDATA[attributes.queryParams.*worktagTypeName]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <choice doc:name="Choice" doc:id="3a122156-25b8-4f95-b4a8-e7b80ee23bcb">
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."107" == "On"]'>
+				<choice doc:name="Choice" doc:id="d986c966-a30a-4cee-a947-5e76a214b815">
+            <when expression="#[(!isEmpty(vars.eventQueryParams.'Taggable_Types!Taggable_Type_ID') and !isEmpty(vars.eventQueryParams.'Taggable_Types!Enum')) or (!isEmpty(vars.eventQueryParams.'Worktag_Types!Worktag_Type_ID') and !isEmpty(vars.eventQueryParams.'Worktag_Types!Enum'))]">
+                <raise-error doc:name="Raise error" doc:id="3c232f5d-3a85-44a3-b903-542c2a4baf40" type="CUSTOM:BAD_REQUEST" description="ID and Enum query parameters are not allowed at the same time." />
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Build info to be loged in Azure Table INT107" doc:id="76da4f38-3012-4619-8bf5-ea6628a4d721">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT107",
+	"action": "Generic Worktag",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": "This should come from WD. The payload should be in XML"
+}]]></ee:set-variable>
+                        <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="3cbe9109-fabe-45dd-a39d-2a017ecde2d3" name="azurestorageFlow" />
+                <flow-ref doc:name="Generic Worktag" doc:id="0f53e8c3-bee6-477d-b6b1-b1feae393ebc" name="genericworktagFlow" />
+            </otherwise>
+        </choice>
+			</when>
+			<otherwise>
+				<raise-error doc:name="INT107 disabled" doc:id="2f9af97a-9295-4aa9-98ce-78f2b7092e08" type="ANY" description="INT107 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="get:\organization:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Set default values to missing params" doc:id="eababec0-6d2a-420a-a893-b2feee3e5639">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+import utilities::checkInputParameter
+var defaultParameters = {
+	page: 1,
+	pageSize: 100
+}
+
+output application/java
+---
+utilities::checkInputParameter::checkMininalInputParameter(vars.eventQueryParams,defaultParameters)]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT365 (previously integration 127)" doc:id="335353a3-cc2d-4383-b452-6cc26d4b6308">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT365",
+	"action": "Generic Org",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<choice doc:name="Choice" doc:id="ae3a7ecf-fe45-4983-8f95-90dfdf4053fc" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."365" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="1e4b31d9-b4c2-4b47-b282-eb4cbcb0cdfb" name="azurestorageFlow" />
+				<flow-ref doc:name="call organizationFlow" doc:id="d4d3f9f2-d98f-43e3-8ac1-c09a205f4eb5" name="organizationFlow" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT365 disabled" doc:id="724412da-54cf-4351-ab04-e1a6c7a4894f" type="ANY" description="INT365 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="post:\journals:application\json:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT32"]<ee:transform doc:name="Build info to be loged in Azure Table INT32" doc:id="64b06383-ab04-4b25-aabc-80fc72b60dc0">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT32",
+	"action": "Generic Journals to Workday Journals",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="8a39c836-8e26-4853-afa5-d04224067113" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"call journalsFlow"]<flow-ref doc:name="call journalsFlow" doc:id="b5869393-ac14-4273-906e-947344045819" name="journalsFlow" /> [STUDIO] -->
+        <ee:transform doc:name="Decommissioned" doc:id="acbd96c1-285c-443f-ac04-9ffbafe6ca99">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\locations:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Set default values to missing params" doc:id="02445beb-a580-4573-8125-ecc9855f276c">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+import utilities::checkInputParameter
+var defaultParameters = {
+	page: 1,
+	pageSize: 100
+}
+
+output application/java
+---
+utilities::checkInputParameter::checkMininalInputParameter(vars.eventQueryParams,defaultParameters)]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Save array query params" doc:id="43aa3e14-bd99-4665-9581-52418b07150f">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="locationUsage"><![CDATA[attributes.queryParams.*locationUsage joinBy (",")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT457 (previoulsy 108)" doc:id="72621f3a-8568-4343-bbab-2088976c27b6">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT457",
+	"action": "Generic Locations",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<choice doc:name="Choice" doc:id="8d520f2f-995b-4bc4-98d7-a9434c57bfa7" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."457" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="ce146f8c-f87a-4ed2-bfa8-7001dbaad9e4" name="azurestorageFlow" />
+				<flow-ref doc:name="Locations" doc:id="762c8011-0988-4569-ac08-f81a9f31f4b5" name="locations" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT457 disabled" doc:id="5f79a63b-45de-47f7-b6f8-6fb6058bc8b3" type="ANY" description="INT457 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="get:\bankbranches:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT295" doc:id="af9fa6d2-cd68-4ecf-b2c3-535007f26f42">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT295",
+	"action": "Bank Branches",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<choice doc:name="Choice" doc:id="33285f93-c09b-4c50-b660-6a76e5334917" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."295aa" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="3ef489b2-8dfa-4480-9dc8-16374c1f0488" name="azurestorageFlow" />
+				<flow-ref doc:name="Bank Branches" doc:id="ad552aa8-6504-4562-845a-d64b9bd2862b" name="bankbranches" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT295aa disabled" doc:id="b7fbfc1b-4858-4adb-8a45-e525c8546278" type="ANY" description="INT295aa disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="get:\orghierarchy:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT336"]<ee:transform doc:name="Build info to be loged in Azure Table INT336" doc:id="52d5f823-7e89-4a05-b4b0-9e5501e8aaeb">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT336",
+	"action": "Org Hierarchy",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="b2309b37-be59-478b-a8a9-0f72c3414774" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Org Hierarchy"]<flow-ref doc:name="Org Hierarchy" doc:id="731c7962-138e-4a63-9fc4-71da4889763e" name="orgHierarchy" /> [STUDIO] -->
+        <ee:transform doc:name="Decommissioned" doc:id="26a4403d-ca96-42b1-88c7-c5c753ea622c">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"get:\test:eapi-bms-proxy-hq-config"]<flow name="get:\test:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="call testapiFlow_GET" doc:id="6a5f1172-95f6-4826-b287-631d580f7301" name="testapiFlow_GET" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\test:application\json:eapi-bms-proxy-hq-config"]<flow name="post:\test:application\json:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="call testapiFlow_POST" doc:id="f9cbb9cf-8cf4-4204-b12d-e13673d66772" name="testapiFlow_POST" />
+    </flow> [STUDIO] -->
+    <flow name="get:\testOAuth:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="call testapiFlow_GET" doc:id="594abd46-8d79-45be-a147-c5f399eabbda" name="testapiFlow_GET" />
+    </flow>
+    <flow name="post:\testOAuth:application\json:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="call testapiFlow_POST" doc:id="031d7025-d7d0-40a7-8e5c-cc3ecb6643c0" name="testapiFlow_POST" />
+    </flow>
+    <flow name="get:\testOAuthcc:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="call testapiFlow_GET" doc:id="9a793324-1e38-4115-b313-7bc07a009524" name="testapiFlow_GET" />
+    </flow>
+    <flow name="post:\testOAuthcc:application\json:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="call testapiFlow_POST" doc:id="ef7234b7-0ecd-4e0a-ab45-e5c0cc68b984" name="testapiFlow_POST" />
+    </flow>
+    <flow name="get:\genericpositions:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Array Query Params"]<ee:transform doc:name="Array Query Params" doc:id="0abe4960-99d7-42b6-be3a-5bb1f7d11bd5">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="staffingStatus"><![CDATA[attributes.queryParams.*staffingStatus&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="workerType"><![CDATA[attributes.queryParams.*workerType&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT129"]<ee:transform doc:name="Build info to be loged in Azure Table INT129" doc:id="6456061c-f33f-4327-b804-02172d98529b">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT129",
+	"action": "Generic Positions",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="4bad48da-6349-454e-b2e9-7a8ae4db3432" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"call genericpositionsFlow"]<flow-ref doc:name="call genericpositionsFlow" doc:id="33b10837-a911-481d-ae33-f2306fb4c10c" name="genericpositionsFlow" /> [STUDIO] -->
+        <ee:transform doc:name="Decommissioned" doc:id="a4e30d66-c923-422c-b23d-f6b9af49f2ef">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\payee:application\json:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT286"]<ee:transform doc:name="Build info to be loged in Azure Table INT286" doc:id="4df61a9d-1b5a-4b43-aa32-f3d9998f2ede">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT286",
+	"action": "Generic Miscellaneous Payee",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="c05c0a6c-a453-4522-8bb7-11d15849fbad" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"call genericmiscellaneouspayeeFlow"]<flow-ref doc:name="call genericmiscellaneouspayeeFlow" doc:id="e1e12d4e-1935-4f8c-bcf3-31b3efee6351" name="genericmiscellaneouspayeeFlow" /> [STUDIO] -->
+        <ee:transform doc:name="Decommissioned" doc:id="67c8136f-ecab-4ea6-b477-9dd76ecf5807">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\genericcountrycc:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT233"]<ee:transform doc:name="Build info to be loged in Azure Table INT233" doc:id="e57fa51b-e060-45a1-a4ee-57b78e85219c">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT233",
+	"action": "Generic Country Currencies",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="8dfbf62b-e385-4588-8e8b-8aa894476685" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Generic country & country currencies flow reference"]<flow-ref doc:name="Generic country &amp; country currencies flow reference" doc:id="8efbcbc3-9ea3-433d-a85e-09adad9bee2e" name="genericcountrycurrenciesSub_Flow" /> [STUDIO] -->
+        <ee:transform doc:name="Decommissioned" doc:id="98b4326d-de28-41e1-9f22-bc62ad467af2">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"get:\miscpayment:eapi-bms-proxy-hq-config"]<flow name="get:\miscpayment:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT285" doc:id="d494a0aa-e842-4b5d-9a63-5aa00b526619">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT285",
+	"action": "Generic Miscellaneous Payment to Workday",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="f5f2b612-69e6-4b78-b392-2ce64a124e59" name="azurestorageFlow" />
+        <flow-ref doc:name="Get miscellaneous payment processing " doc:id="ac4419f1-6289-49c7-97b2-4ccde240f7d9" name="miscpaymentGetPaymentsProcessing" />
+    </flow> [STUDIO] -->
+    <flow name="get:\payee:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT286"]<ee:transform doc:name="Build info to be loged in Azure Table INT286" doc:id="d7860834-0f49-4ed3-9397-47a0a32cb256">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT286",
+	"action": "Generic Miscellaneous Payee Details",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="69ce187f-6f36-4a86-bdb8-3b48052552ca" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"call genericmiscellaneouspayeedetailsFlow"]<flow-ref doc:name="call genericmiscellaneouspayeedetailsFlow" doc:id="ab8ca2ff-1f01-47b7-85bb-8815e06e657b" name="genericmiscellaneouspayeedetailsFlow" /> [STUDIO] -->
+        <ee:transform doc:name="Decommissioned" doc:id="f401cded-e501-4741-8415-f1ee7954a6ea">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\workerdata:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Set default values to missing params" doc:id="e64d1cb9-3a96-483a-9d5f-dad974ab8bb0">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+import utilities::checkInputParameter
+var defaultParameters = {
+	page: 1,
+	pageSize: 100
+}
+
+output application/java
+---
+utilities::checkInputParameter::checkMininalInputParameter(vars.eventQueryParams,defaultParameters)]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="9e3826a3-623f-4118-b1a9-faac1a718620">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT126c",
+	"action": "Generic Worker Outbound (CCW)",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": "workerdataFlow"
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <!-- [STUDIO:"Choice zdr"]		<choice doc:name="Choice zdr" doc:id="1e8f2f50-902e-4e62-9b55-edc8c9fcaf80">
+            <when expression="#[(vars.eventQueryParams.workerData default &quot;&quot;) == &quot;dailyData&quot; and (vars.eventQueryParams.bypass default &quot;&quot;) != &quot;testit&quot;]">
+                <ee:transform doc:name="Implementation in progress" doc:id="07e5cb89-8ffc-4bf7-be47-3ed2645864b8">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  message: "Error 400 Bad Request",
+  description: "Implementation in progress",
+  url: ""
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </when>
+            <when expression="#[(vars.eventQueryParams.oldImplementation default &quot;&quot;) == &quot;v2&quot;]">
+                <flow-ref doc:name="Flow Reference" doc:id="58f3459d-d5ea-48c2-bcfe-8156ca92b24f" name="workerdataFlow" />
+            </when>
+            <otherwise>
+                <flow-ref doc:name="workerdataFlow" doc:id="181b5cf4-c254-40c5-a03d-8c15fb6cd0d6" name="workerdataFlow" />
+            </otherwise>
+        </choice> [STUDIO] -->
+		<choice doc:name="Choice" doc:id="64361d9d-d9e5-4ef5-b201-3f6a00e94b3a" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."126c" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="83c27ce6-ffc8-40a8-96ca-7268242c0471" name="azurestorageFlow" />
+				<flow-ref doc:name="workerdataFlow1" doc:id="b50580d3-fb4d-4f9d-b751-e3d1a74a451a" name="workerdataFlow" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT126c disabled" doc:id="2fa82142-16bf-4d36-b6ae-197549123ade" type="ANY" description="INT126c disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="get:\workerdatabyjobid:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT126c"]<ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="ba53d082-a0f2-4dd0-9ee7-3e35d6702c87">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT126c",
+	"action": "Generic Worker Outbound (CCW)",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": "workerdataByJobIdFlow"
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="64269027-d165-4ff1-9b9c-b33dc7cbdbdb" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Choice"]<choice doc:name="Choice" doc:id="60d2100c-c8bd-434b-9df2-5dcecf92136e">
+            <when expression="#[(vars.eventQueryParams.bypass default &quot;&quot;) == &quot;testit&quot;&#93;">
+                <flow-ref doc:name="workerdataByJobIdFlow" doc:id="deaab636-e591-48e0-a38f-ebb72e045dc9" name="workerdataByJobIdFlow" />
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Implementation in progress" doc:id="b2376d42-9173-4772-bc23-8bd79c49f249">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  message: "Error 400 Bad Request",
+  description: "Implementation in progress",
+  url: ""
+}&#93;&#93;></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="3a75f1a4-09ce-45ab-a6d2-1ff29b65a3bc">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"post:\miscpayment:application\json:eapi-bms-proxy-hq-config"]<flow name="post:\miscpayment:application\json:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT285" doc:id="35d35823-849b-4a94-a437-cc8b4b73f912">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT285",
+	"action": "Generic Miscellaneous Payment to Workday",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="6a78c4a0-d697-40d2-92a6-0405105b1574" name="azurestorageFlow" />
+        <flow-ref doc:name="miscpaymentPostPayments" doc:id="4a56a62d-8995-45a5-9580-7da0e65d9c0b" name="miscpaymentPostPayments" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\onehr:application\xml:eapi-bms-proxy-hq-config"]<flow name="post:\onehr:application\xml:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT22,182" doc:id="6a88c30a-02ba-4083-8c52-eaebe8946d8b">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT22,182",
+	"action": "Workday Applicant Background Check (OneHR, clearCheck)",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="79cdfa33-4449-4007-aa0c-d5f59a594cbd" name="azurestorageFlow" />
+        <flow-ref doc:name="call backgroundIdentifycheckstoperformed" doc:id="0b8aa006-0b40-4f05-acfa-140503757c13" name="backgroundIdentifycheckstoperformed" />
+    </flow> [STUDIO] -->
+    <flow name="get:\miscpayee:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT287"]<ee:transform doc:name="Build info to be loged in Azure Table INT287" doc:id="e5338275-bc0a-428a-87c0-1c42c81026f3">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT287",
+	"action": "Generic Miscellaneous Payee",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="653973ae-9abf-4bc3-98fb-7022d73030c7" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Generic Miscellaneous Payee Workday"]<flow-ref doc:name="Generic Miscellaneous Payee Workday" doc:id="6a49a66c-d2ac-419d-a24e-541aad958b57" name="miscpayee-get" /> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="fc94420a-4bbb-4aa1-a9ee-5949749b86c0">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\dutystation:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Set default values to missing params" doc:id="8599a112-9c3a-44f7-af64-31d1bc253221">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+import utilities::checkInputParameter
+var defaultParameters = {
+	page: 1,
+	pageSize: 100
+}
+
+output application/java
+---
+utilities::checkInputParameter::checkMininalInputParameter(vars.eventQueryParams,defaultParameters)]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT367 (previously INT175)" doc:id="cef0231d-218f-4b96-a40e-2977d2f6a6dc">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT367",
+	"action": "Duty Station",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<choice doc:name="Choice" doc:id="0694e8f0-a64c-4da3-8500-a71928f45aa0" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."367" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="ee889855-8bb8-4f44-859a-95314396bfb6" name="azurestorageFlow" />
+				<flow-ref doc:name="Get Duty Station" doc:id="c4d435cd-661c-45b6-8bff-87fd2dda2a79" name="dutystation-get" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT367 disabled" doc:id="aa746091-2cf6-4d06-b809-1acf591db356" type="ANY" description="INT367 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="post:\budgetcheck:application\json:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT169"]<ee:transform doc:name="Build info to be loged in Azure Table INT169" doc:id="1b2eb9b5-eac9-4d6f-b7c2-5ade4da44138">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT169",
+	"action": "Budget Check",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="9ed5a276-eaa0-4d6e-8d10-42491342d281" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Flow ref to budget check"]<flow-ref doc:name="Flow ref to budget check" doc:id="0c87dc9a-a14c-4dd8-8ac6-c7b93e64bbbb" name="budgetCheck" /> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="76167e0f-8a32-4557-ab31-9a87de705482">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"get:\financialinstitutions:eapi-bms-proxy-hq-config"]    <flow name="get:\financialinstitutions:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Decommissioned" doc:id="d21dfacc-c2dd-4548-8412-800417e6387a">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  message: "The endpoint has been decommissioned."
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+<!&#45;&#45; [STUDIO:"Build info to be loged in Azure Table INT294"]		<ee:transform doc:name="Build info to be loged in Azure Table INT294" doc:id="c958295a-8dc6-4a01-b838-29cf69757ccb">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT294",
+	"action": "Financial Institutions",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+<!&#45;&#45; [STUDIO:"Add record in Azure Table"]        <flow-ref doc:name="Add record in Azure Table" doc:id="3914b97b-3783-4523-9eb4-02990030a6a1" name="azurestorageFlow" />
+        <flow-ref doc:name="Financial Institutions" doc:id="4bc8990f-17f2-4ca2-bbf9-22dd8947b578" name="financialInstitutions" />
+    </flow> [STUDIO] -->
+    <flow name="get:\paymenttypes:eapi-bms-proxy-hq-config" doc:id="7f67c6f6-e128-483b-b292-ba11322a668d">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT293"]<ee:transform doc:name="Build info to be loged in Azure Table INT293" doc:id="d366edbd-efd9-4faf-acb8-29840f639893">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT293",
+	"action": "Get payment types",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="11ba490e-87bb-4271-b056-f7dd56d22169" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"get paymentTypes"]<flow-ref doc:name="get paymentTypes" doc:id="8a77bd7a-5975-42de-919a-ae18dcd4a84d" name="getPaymentTypesFlow" /> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="61d25d46-6c77-4e15-bc0c-f73292778377">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"get:\miscpayeestatus:eapi-bms-proxy-hq-config"]<flow name="get:\miscpayeestatus:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT285" doc:id="6c61b4ce-eff8-444e-ae66-441f01b45b3d">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT285",
+	"action": "MPR Status to Workday",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="9552c162-2806-45f6-bc76-6fdadcdda1a8" name="azurestorageFlow" />
+        <flow-ref doc:name="miscpaymentPostPayments" doc:id="e2328ea7-b871-4bb1-9920-a19b8c1ad736" name="miscpayeestatus-get" />
+    </flow> [STUDIO] -->
+    <flow name="get:\workerdatajobid:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT126c"]<ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="770aadc0-d3c1-4ccf-af27-899de29f3b87">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT126c",
+	"action": "Generic Worker Outbound (CCW)",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": "workerdataJobIdFlow"
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="766c2232-2657-42e7-bdc2-7092489bdf52" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Choice"]<choice doc:name="Choice" doc:id="fa10867e-e7e1-4e27-8bfd-fd41dfedde7c">
+            <when expression="#[(vars.eventQueryParams.bypass default &quot;&quot;) == &quot;testit&quot;&#93;">
+                <flow-ref doc:name="workerdataJobIdFlow" doc:id="fc7c581e-4029-4d5b-8e38-1c957cac0195" name="workerdataJobIdFlow" />
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Implementation in progress" doc:id="d09ab3d8-4dde-4b76-b70c-eff455b75839">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  message: "Error 400 Bad Request",
+  description: "Implementation in progress",
+  url: ""
+}&#93;&#93;></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="28566d16-5d25-40ff-a9ab-9ac6bfac36b8">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"get:\genericsupplier:eapi-bms-proxy-hq-config"]<flow name="get:\genericsupplier:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT140" doc:id="db0aea32-0950-4311-871c-8e75b329c3cd">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT140",
+	"action": "Generic Supplier to Workday",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="f221b593-12eb-4fdc-8325-212d2deeed6e" name="azurestorageFlow" />
+        <flow-ref doc:name="genericsupplierGet" doc:id="68ba51f2-4571-419f-b759-b83c514b45e4" name="genericsupplier-get" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"put:\sapconcurtest:eapi-bms-proxy-hq-config"]<flow name="put:\sapconcurtest:eapi-bms-proxy-hq-config">
+        <set-variable value="#[&quot;b7e50896-f8d3-43aa-8306-53b8e6a835c9&quot;&#93;" doc:name="Set defaultapplicationid with SAP Concurr" doc:id="30802129-2682-46da-9c51-8d2397673bee" variableName="defaultapplicationid" />
+        <flow-ref doc:name="call sapwebhookFlow" doc:id="56e1460e-03e8-4fe2-82bc-474dc39026fa" name="sapwebhookFlow" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"get:\sapconcurtest:eapi-bms-proxy-hq-config"]<flow name="get:\sapconcurtest:eapi-bms-proxy-hq-config">
+        <set-variable value="#[&quot;b7e50896-f8d3-43aa-8306-53b8e6a835c9&quot;&#93;" doc:name="Set defaultapplicationid with SAP Concurr" doc:id="af291b65-c236-44b9-9801-c9e41003d619" variableName="defaultapplicationid" />
+        <flow-ref doc:name="call sapwebhookFlow" doc:id="077b3767-35a5-424f-9a63-a378a744fcbf" name="sapwebhookFlow" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\sapconcurtest:eapi-bms-proxy-hq-config"]<flow name="post:\sapconcurtest:eapi-bms-proxy-hq-config">
+        <set-variable value="#[&quot;b7e50896-f8d3-43aa-8306-53b8e6a835c9&quot;&#93;" doc:name="Set defaultapplicationid with SAP Concurr" doc:id="912602bd-8f08-4060-9fe5-8976e54a4c86" variableName="defaultapplicationid" />
+        <flow-ref doc:name="call sapwebhookFlow" doc:id="c6a17368-da93-44bd-a900-3d9aa5e05771" name="sapwebhookFlow" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\supplierinvoice:application\json:eapi-bms-proxy-hq-config"]    <flow name="post:\supplierinvoice:application\json:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Decommissioned" doc:id="1bf5e32b-ee12-4e3e-9661-70dd402244d1">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  message: "The endpoint has been decommissioned."
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+<!&#45;&#45; [STUDIO:"Build info to be loged in Azure Table INT137"]		<ee:transform doc:name="Build info to be loged in Azure Table INT137" doc:id="8f99e0c6-810a-4c40-9b9b-a079b4b87b7e">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT137",
+	"action": "Supplier Invoice",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]        <flow-ref doc:name="Add record in Azure Table" doc:id="8e50610c-00bf-43d0-8995-b93341cd0dc2" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Flow ref to supplier invoice"]        <flow-ref doc:name="Flow ref to supplier invoice" doc:id="323d6d46-7177-4fc7-894e-6e789a0556e3" name="supplierInvoice" /> [STUDIO] -->
+    <!-- [STUDIO:"post:\adhocpayment:eapi-bms-proxy-hq-config"]    <flow name="post:\adhocpayment:eapi-bms-proxy-hq-config" doc:id="6ef30114-e10a-4199-8b66-2300b7a5e0d9">
+
+        <ee:transform doc:name="Decommissioned" doc:id="19d55d32-4046-4a03-8d1a-6d728a4879da">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  message: "The endpoint has been decommissioned."
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+<!&#45;&#45; [STUDIO:"Build info to be loged in Azure Table INT166"]		<ee:transform doc:name="Build info to be loged in Azure Table INT166" doc:id="a4769e6e-c53a-49b0-95a7-53f5b5878ee2">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT166",
+	"action": "Adhoc Payment to Workday",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+<!&#45;&#45; [STUDIO:"Add record in Azure Table"]        <flow-ref doc:name="Add record in Azure Table" doc:id="073f36d9-a3a5-4ce4-9adb-024251d84d05" name="azurestorageFlow" />
+<!&#45;&#45; [STUDIO:"adhocpaymentPost "]        <flow-ref doc:name="adhocpaymentPost " doc:id="faaec6c7-1acf-446d-b50b-0567e67540a9" name="adhocpayment-post" />
+    </flow> [STUDIO] -->
+    <flow name="post:\adhocbanktransaction:application\json:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT98"]<ee:transform doc:name="Build info to be loged in Azure Table INT98" doc:id="2ce50c73-dc18-46e7-a80b-431b443fe359">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT98",
+	"action": "Adhoc Bank Transaction to Workday",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="9437a619-0775-4815-a4d9-df6303988b9c" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"adhocpaymentPost "]<flow-ref doc:name="adhocpaymentPost " doc:id="49f64cf5-d277-4a36-bb00-973d0f7d4597" name="adhocbanktransaction-post" /> [STUDIO] -->
+        <ee:transform doc:name="Decommissioned" doc:id="65e420d7-31cf-4d71-85ff-c31bc41651d7">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"post:\sapconcurpoevent:application\json:eapi-bms-proxy-hq-config"]<flow name="post:\sapconcurpoevent:application\json:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT301" doc:id="5b4abaf7-8a5f-4882-bd8f-2454e37b58d3">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT301",
+	"action": "Purchase Order Event from SAP Concur to Workday",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <set-variable value="#[&quot;b7e50896-f8d3-43aa-8306-53b8e6a835c9&quot;&#93;" doc:name="Set defaultapplicationid with SAP Concurr" doc:id="eac05e6c-931b-4f1d-b319-4b9ea4250644" variableName="defaultapplicationid" />
+        <flow-ref doc:name="Add record in Azure Table" doc:id="e550a2b2-872e-41dc-8a88-6b4b17a8a630" name="azurestorageFlow" />
+        <flow-ref doc:name="Purchase Orders" doc:id="155b9160-8f01-4bef-a9e0-f385b504ec7f" name="purchase-orders" />
+    </flow> [STUDIO] -->
+    <flow name="get:\travelrequests:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT350"]<ee:transform doc:name="Build info to be loged in Azure Table INT350" doc:id="37c76a07-885e-4acf-a054-7a8962ce72dc">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT350",
+	"action": "Travel Requests to Sap",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="91b653ff-cdd8-48a5-a01b-835466a7409f" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"travelrequests"]<flow-ref doc:name="travelrequests" doc:id="5c41cd03-e4fd-48b9-bab9-2476e321732d" name="travelrequests-get" /> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="4f499eb3-fab4-42e2-b399-33910c3683f5">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\payrollinputs:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Save piid array parameter"]<ee:transform doc:name="Save piid array parameter" doc:id="7959a24e-68d1-4a7f-a49e-35bdf0462e3d">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="piid"><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+vars.eventQueryParams.*'piid' joinBy(",")&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Choice"]<choice doc:name="Choice" doc:id="74c6bffa-f15b-4d48-ba27-457fc10919a2">
+            <when expression="#[(!isEmpty(vars.eventQueryParams.page) and vars.eventQueryParams.page &gt;= 2) and isEmpty(vars.eventQueryParams.asOfEntryDatetime)&#93;">
+                <raise-error doc:name="Raise error" doc:id="5d9bc87d-4131-4ed1-915d-8e161a0f4775" type="CUSTOM:BAD_REQUEST" description="asOfEntryDatetime query parameter is required for a page greater than 1" />
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Build info to be loged in Azure Table INT370" doc:id="f96bc636-4965-41e1-86b0-ba0e74a66be4">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT370",
+	"action": "WD Payroll Inputs",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="f47b51d4-18d5-4705-ae10-6b011e84354e" name="azurestorageFlow" />
+                <flow-ref doc:name="Get Payroll Inputs" doc:id="ba2903ac-7dae-4da4-912a-6c097482a39b" name="payrollinputs-get" />
+            </otherwise>
+        </choice> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="46b7e95d-7d6c-42e6-8ad9-8d5d86ebdad1">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\organizationDaily:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT365"]<ee:transform doc:name="Build info to be loged in Azure Table INT365" doc:id="393dba23-9a91-4378-bb6f-70e92c2fcf05">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT365",
+	"action": "Get Organization from Workday by XML File",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Get organization info"]<flow-ref doc:name="Get organization info" doc:id="965ecada-98ab-4289-8f2d-365d210926b8" name="organizationDailyGetSub_Flow" /> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]		<flow-ref doc:name="Add record in Azure Table" doc:id="a1625d59-ef33-4a7a-a017-daeb23bb3181" name="azurestorageFlow" /> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="5f6f7720-0871-4507-8fdb-921e751904a3">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"post:\budget:application\json:eapi-bms-proxy-hq-config"]<flow name="post:\budget:application\json:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT26" doc:id="7e54fc0b-e31e-4a9b-b3e7-b52bb690f0aa">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT26",
+	"action": "Financial Budget to workday",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="fa76585e-1de9-44a2-b586-852dbbceb827" name="azurestorageFlow" />
+        <flow-ref doc:name="Financial Budget" doc:id="3889331b-a409-41a9-961d-c83b82439217" name="financialBudget" />
+		<ee:transform doc:name="decommissioned" doc:id="fa75994a-eb0f-4c35-a4ec-37e062762074" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+    </flow> [STUDIO] -->
+    <flow name="get:\costcenterandfunds:eapi-bms-proxy-hq-config">
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT328"]<ee:transform doc:name="Build info to be loged in Azure Table INT328" doc:id="49f2449c-d3ae-47e5-99fc-b8a05f7f528d">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT328",
+	"action": "Cost Center and Funds to Azure",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="1799dfd5-dfcc-4ec0-aeb8-8d3e0047c116" name="azurestorageFlow" /> [STUDIO] -->
+        <!-- [STUDIO:"Cost Center and Funds"]<flow-ref doc:name="Cost Center and Funds" doc:id="7a9b20d9-0ec0-4b91-882b-1f92f020c743" name="costcenterandfunds-get" /> [STUDIO] -->
+        <ee:transform doc:name="decommissioned" doc:id="2e3ae7c8-7b58-4b47-8d8f-fe941fb6d7d0">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "decommissioned",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\wrapper:application\json:eapi-bms-proxy-hq-config">
+        <choice doc:name="Choice" doc:id="a8dc4d81-5f58-4636-bfd1-3f4820e272a8">
+            <when expression="#[vars.globalconfigvariable.IntegrationStatus.&quot;wrapper&quot; as String == &quot;On&quot;]">
+                <flow-ref doc:name="Flow Reference" doc:id="ef535e6b-62b3-48b3-a765-802c95f7cfc4" name="wrapperFlow" />
+            </when>
+            <otherwise>
+                <raise-error doc:name="Wrapper disabled" doc:id="13e8d75a-b805-4e40-98f4-afd549f1e85e" type="ANY" description="Wrapper disabled" />
+            </otherwise>
+        </choice>
+    </flow>
+    <flow name="get:\perdiemrates:eapi-bms-proxy-hq-config" doc:id="4951c321-4065-4824-a70e-5ad96488e179">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT476" doc:id="ddc850b7-9eb0-48d0-9875-e46492102f1a">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT476",
+	"action": "Per Diem Rates to Azure",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<choice doc:name="Choice" doc:id="213f4512-68c3-4c26-a112-2766513308fc" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."476" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="5c7211ac-9921-4ab8-bb6b-da840fc83a16" name="azurestorageFlow" />
+				<flow-ref doc:name="Get Per Diem Rates" doc:id="8854f383-8091-43a7-8a31-8e8aaf42b3de" name="perDiemRates-get" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT367 disabled" doc:id="8165b390-7701-4440-96b2-c30ef7feffa9" type="ANY" description="INT367 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="get:\sapsftppoc:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="Sap Sftp Poc" doc:id="dc32cb80-3e4c-489d-bb15-26d24a755e50" name="sapSftpPocFlow" />
+    </flow>
+    <flow name="get:\oraclecloudpoc:eapi-bms-proxy-hq-config">
+        <flow-ref doc:name="Oracle Cloud Poc" doc:id="8de2fa97-67d2-41ee-9bc3-b0f5a5eff095" name="oracleCloudPocFlow" />
+    </flow>
+    <flow name="post:\fundcheck:application\json:eapi-bms-proxy-hq-config">
+        <ee:transform doc:name="build info to be logged in azure table int169" doc:id="f952471a-8857-4e1b-bc74-21dc79518897">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT169AA",
+	"action": "Generic Fund Check and Retrieve Allocation from GSM",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <choice doc:name="Choice" doc:id="23f870c6-77c3-48e8-aede-86c175ad068f">
+            <when expression="#[vars.globalconfigvariable.IntegrationStatus.&quot;INT169AA&quot; == &quot;On&quot;]">
+                <flow-ref doc:name="add record in azure table" doc:id="20a6b0aa-8c20-4ec8-9f22-816dcdadcea9" name="azurestorageFlow" />
+                <flow-ref doc:name="gsm fund check and retrieve allocation" doc:id="e256f1fd-2074-4a89-81f2-7387bc5cd1fd" name="gsm-fund-check-retrieve-allocation" />
+            </when>
+            <otherwise>
+                <raise-error doc:name="INT169AA disabled" doc:id="be94b606-893a-4ee9-8a8e-41a03a3f5156" type="ANY" description="INT169AA disabled" />
+            </otherwise>
+        </choice>
+    </flow>
+</mule>

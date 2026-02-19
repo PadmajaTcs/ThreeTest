@@ -1,0 +1,1 @@
+{call apps.XXWHO_ITEM_MASTER_INBOUND_PKG.xxwho_create_item_main (:P_BATCH_ID, :P_STATUS, :P_ERROR_MESSAGE)}

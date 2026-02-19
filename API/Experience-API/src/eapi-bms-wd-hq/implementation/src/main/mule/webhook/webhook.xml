@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="webhook-flow" doc:id="472f6a35-779b-48ce-bf95-148fb318ba6d" >
+		<set-variable value="#[attributes.uriParams.systemName]" doc:name="system name from uri param" doc:id="f70a4eb8-3a1b-469d-89c5-e7ad08eeb016" variableName="systemName"/>
+		<logger level="INFO" doc:name="start webhook flow" doc:id="f2a8bd98-fece-412e-8197-cff176eb1435" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start &quot; ++ vars.systemName ++ &quot; webhook flow&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="ecc3c9b0-b771-414c-8463-c9c609364973" >
+			<when expression='#[vars.systemName == "adf"]'>
+				<choice doc:name="Choice" doc:id="708f6390-9498-4650-a74b-8ff9ce772e22" >
+					<when expression='#[payload.intId == "1106-2"]'>
+						<choice doc:name="Choice" doc:id="105ad0c9-5fdc-47d8-b490-cdbdc940e114" >
+							<when expression='#[vars.globalconfigvariable.AdfWebhook."1106-2" as String == "On"]'>
+								<logger level="INFO" doc:name="start 1106-2 integration" doc:id="d1361629-5855-4b3c-8203-d69a5d24bf2b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sync employee data&quot; &#10;}]" />
+								<http:request method="POST" doc:name="papi bms core syncemployeedata endpoint" doc:id="08eefc62-d83b-49db-a617-fa6a7d318235" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.syncemployeedata.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+							<reconnect count="3" />
+							<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+						</http:request>
+								<ee:transform doc:name="webhook response" doc:id="a9ebfc51-7eb6-4232-b195-c835f17e6d2f">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "running"
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+							</when>
+							<otherwise >
+								<logger level="INFO" doc:name="1106-2 disabled" doc:id="dc37bf99-8111-4da5-a112-31c17727d445" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT1106-2 is disabled&quot; &#10;}]" />
+								<raise-error doc:name="Int disabled" doc:id="7f92ccd3-a438-4447-b7d7-a0f5ea8f86c8" type="APP:INTEGRATION_DISABLED" description="Integration 1106-2 is disabled."/>
+							</otherwise>
+						</choice>
+					</when>
+					<when expression='#[payload.intId == "372" or payload.intId == "5" or payload.intId == "455" or payload.intId == "1042" or payload.intId == "457"]'>
+						<choice doc:name="Choice" doc:id="736430bf-19b8-4372-ab89-bb18943277ba" >
+							<when expression='#[vars.globalconfigvariable.AdfWebhook.azureFactoryGeneric as String == "On"]'>
+								<logger level="INFO" doc:name="start azure data factory generic flow" doc:id="ce3140ba-0e71-4301-9a8c-4b0846ab4c48" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start generic azure data factory flow&quot; &#10;}]" />
+								<async doc:name="Async" doc:id="e776df29-0a00-4147-b43f-7f9fb684c3d6" >
+									<http:request method="GET" doc:name="Call PAPI connectors processAzureFactoryJobs" doc:id="e3e1c82b-2ede-41cf-a680-4dd0e1c2dec8" config-ref="HTTP_Request_configuration_PAPI_CONNECTOR" path="${papi.connector.resources.processAzureFactoryJobs.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+							<reconnect count="3" />
+							<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id": vars.eventHeaders.client_id,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+						</http:request>
+								</async>
+								<ee:transform doc:name="webhook response" doc:id="41a842ff-a2bf-4f57-b50c-a9b5c6e7d75f">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "running"
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+							</when>
+							<otherwise >
+								<logger level="INFO" doc:name="azure factory integrations disabled" doc:id="3d3ddfc3-00c4-4d8e-9c8d-90f935967e32" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Azure factory generic integrations disabled&quot; &#10;}]" />
+								<raise-error doc:name="Int disabled" doc:id="e887f302-9bfc-429e-9ac9-933ba0fe53bc" type="APP:INTEGRATION_DISABLED" description="Azure factory generic integrations are disabled." />
+							</otherwise>
+						</choice>
+					</when>
+					<when expression='#[payload.intId == "24-2aa"]'>
+						<choice doc:name="Choice" doc:id="768f6cb0-2a55-42c2-8fc8-ae002e96eaa9" >
+							<when expression='#[vars.globalconfigvariable.AdfWebhook."24-2aa" as String == "On"]'>
+								<ee:transform doc:name="query param for genericeibtrigger endpoint" doc:id="d6e95925-4f5e-4916-820c-01dd2baf74d6" >
+									<ee:message />
+									<ee:variables >
+										<ee:set-variable variableName="adfWebhookQueryParams" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+{
+	"batchId": payload.batchId,
+	"intId": payload.intId
+}]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<http:request method="POST" doc:name="papi bms core genericeibtrigger endpoint" doc:id="6bd7d558-78fa-4730-8f7f-d4b319cf06b3" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.genericEibTrigger.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+									<reconnect count="3" />
+									<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+									<http:query-params ><![CDATA[#[vars.adfWebhookQueryParams]]]></http:query-params>
+								</http:request>
+								<ee:transform doc:name="webhook response" doc:id="3d913bf4-44a2-4853-b81d-69591c5ed2e8" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+{
+	"status": "running"
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							</when>
+							<otherwise >
+								<logger level="INFO" doc:name="24-2aa disabled" doc:id="1a1b75c0-c56d-4a97-a275-73d96600bdbd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;24-2aa is disabled&quot; &#10;}]" />
+								<raise-error doc:name="Int disabled" doc:id="1026a611-6c3d-4586-9b69-118c5584d058" type="APP:INTEGRATION_DISABLED" description="Integration 24-2aa is disabled." />
+							</otherwise>
+						</choice>
+					</when>
+					<when expression='#[payload.intId == "25-2aa"]'>
+						<choice doc:name="Choice" doc:id="45489290-1c39-4c39-9d80-1d7ee3f80bc5" >
+							<when expression='#[vars.globalconfigvariable.AdfWebhook."25-2aa" as String == "On"]' >
+								<ee:transform doc:name="query param for genericeibtrigger endpoint" doc:id="1bf20b91-9625-4ca8-a0b9-ef3c9d5eae1e" >
+									<ee:message />
+									<ee:variables >
+										<ee:set-variable variableName="adfWebhookQueryParams" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+{
+	"batchId": payload.batchId,
+	"intId": payload.intId
+}]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<http:request method="POST" doc:name="papi bms core genericeibtrigger endpoint" doc:id="33900289-8452-4190-a9d0-865bb0771798" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.genericEibTrigger.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+									<reconnect count="3" />
+									<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+									<http:query-params ><![CDATA[#[vars.adfWebhookQueryParams]]]></http:query-params>
+								</http:request>
+								<ee:transform doc:name="webhook response" doc:id="071bc2f2-6a18-4c58-990a-adce8a8233ed" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+{
+	"status": "running"
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+							</when>
+							<otherwise >
+								<logger level="INFO" doc:name="25-2aa disabled" doc:id="51360c79-c8d9-4681-a4b8-4cc67872812f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;25-2aa is disabled&quot; &#10;}]" />
+								<raise-error doc:name="Int disabled" doc:id="db7f41df-f47a-4ba9-ad41-de1b5a4f7635" type="APP:INTEGRATION_DISABLED" description="Integration 25-2aa is disabled." />
+							</otherwise>
+						</choice>
+					</when>
+					<otherwise>
+						<logger level="INFO" doc:name="unknown integration number" doc:id="697a715f-1880-4424-b31b-cef54c9631b6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Unknown integration number&quot; &#10;}]"/>
+						<raise-error doc:name="unknown integration number" doc:id="44acbf5d-d79c-4319-b7b3-d3d3c6f6613f" type="APP:UNKNOWN_INTEGRATION" description="Unknown integration number." />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="unknown system name" doc:id="76fc6503-6885-4a15-a4b1-b607516274d7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Unknown system name&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end webhook flow" doc:id="d3ad4d2f-a762-4889-b9e4-9d20ffddb098" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End &quot; ++ vars.systemName ++ &quot; webhook flow&quot;  &#10;}]" />
+	</sub-flow>
+	</mule>

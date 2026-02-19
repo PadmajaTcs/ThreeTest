@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="workerdataJobId_generation_flow" doc:id="8852c280-3ebb-446c-a452-2eebef1c6152" >
+		<set-variable value='"Started"' doc:name="Set Variable" doc:id="8c7c1b05-74f2-4468-9c2d-75e55b5e1352" variableName="status" />
+		<ee:transform doc:name="EffectiveDate and LastDate Variables" doc:id="e18d236b-151e-48ed-82d1-93587306e085">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable resource="dwl/workerdata/lastUpdate.dwl" variableName="lastupdate" />
+								<ee:set-variable resource="dwl/workerdata/effectiveDateVariable.dwl" variableName="effectivedate" />
+							</ee:variables>
+						</ee:transform>
+		<ee:transform doc:name="JobID Genaration Payload" doc:id="81b0ee96-983e-4190-8b08-3f84621b23ba">
+							<ee:message>
+								<ee:set-payload resource="dwl/workerdata/jobIdGenerationPayloadPreparation.dwl" />
+							</ee:message>
+						</ee:transform>
+		<http:request method="POST" doc:name="WDRequest To Get JobStatus" doc:id="c43db3c6-d27a-4781-8522-374430171a8b" config-ref="HTTP_Request_Workday_bankBranches" path="${workday.workerData.getJobIdPath}">
+							<reconnect count="3" />
+						</http:request>
+		<set-variable value="#[now().seconds]" doc:name="calculateduration_endTime" doc:id="2c101806-9b8e-4257-9da6-9ce9c6bc55d6" variableName="calculateduration_endTime" />
+		<ee:transform doc:name="Workday Response" doc:id="f2c9eede-10a4-4e16-9ab8-7a7718e694b0">
+							<ee:message>
+								<ee:set-payload resource="dwl/workerdata/workdayInitialResponse.dwl" />
+							</ee:message>
+						</ee:transform>
+		<http:request method="POST" doc:name="Papi-bms-core Call To Store JobId" doc:id="4ce41909-0f40-46db-b366-67ac63923bee" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+							<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+						</http:request>
+		<ee:transform doc:name="Response" doc:id="0f6b62f3-3c23-4519-a05b-e90330eb29b5">
+							<ee:message>
+								<ee:set-payload resource="dwl/workerdata/response.dwl" />
+							</ee:message>
+						</ee:transform>
+	</flow>
+	<flow name="workerdataJobIdFlow" doc:id="187846cf-969b-4af7-9c03-ae630d491077" >
+		<logger level="INFO" doc:name="Start Workerdata" doc:id="c65a1eb1-4465-4603-a06a-f1c3edeb62c3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Workerdata&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Papi-bms-core Call To verify last call" doc:id="99aad50c-2f39-4844-ad08-7f0acf34eb8d" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.workerDataJobId.uniquekey'),
+	"objecttype": vars.eventHeaders.'original_client_id'
+}]]]></http:query-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="7aeb6610-1a5c-40aa-a656-e4848b595bfb">
+			<when expression='#[(payload[0].objectproperties.applicationId == vars.eventHeaders.original_client_id) and ((payload[0].objectproperties.status == "Started") or (payload[0].objectproperties.status == "In Progress"))]'>
+				<ee:transform doc:name="Set JobID variable" doc:id="a99de0fe-8436-4f87-8cc7-e5cd9f4f497c" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable resource="dwl/workerdata/workerdataJobIdVariable.dwl" variableName="jobId" />
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Payload To Get Status Id" doc:id="16d41d0f-6781-4c71-b529-1b17a98829f1" >
+					<ee:message >
+						<ee:set-payload resource="dwl/workerdata/getJobStatusPayloadPreparation.dwl" />
+					</ee:message>
+				</ee:transform>
+				<set-variable value="#[now().seconds]" doc:name="calculateduration_startTime" doc:id="05861d71-b13e-4e58-86b5-585729482abd" variableName="calculateduration_startTime"/>
+				<http:request method="POST" doc:name="WDRequest To Get JobStatus" doc:id="c06a1015-7fc3-45fb-b8db-9c053e3304d6" config-ref="HTTP_Request_Workday_bankBranches" path="${workday.workerData.getJobIdPath}" >
+					<reconnect count="3" />
+				</http:request>
+				<ee:transform doc:name="Get Status" doc:id="deed8a65-f901-4be1-b1e1-9536c3c2f369" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable resource="dwl/workerdata/jobIdStatusVariable.dwl" variableName="jobIdStatus" />
+					</ee:variables>
+				</ee:transform>
+				<choice doc:name="Choice" doc:id="117264de-5cb3-48c1-8189-03c22bc6f604" >
+					<when expression='#[vars.jobIdStatus == "Deliverable"]'>
+						<flow-ref doc:name="workerdataJobId_generation_flow" doc:id="14f5e17a-bd4f-4396-a78d-6388e9f74708" name="workerdataJobId_generation_flow" />
+					</when>
+					<otherwise >
+						<set-variable value='"In Progress"' doc:name="Set Variable" doc:id="02b04ec4-0cb9-41c5-87c5-baae327b3107" variableName="status"/>
+						<set-variable value="#[now().seconds]" doc:name="calculateduration_endTime" doc:id="7242e2a2-62c3-46a5-b8dc-76ee15ee1677" variableName="calculateduration_endTime" />
+						<ee:transform doc:name="Workday Response" doc:id="a0a6ce8f-a08a-4e42-831e-bc54e804adf3" >
+							<ee:message >
+								<ee:set-payload resource="dwl/workerdata/workdayInitialResponse.dwl" />
+							</ee:message>
+						</ee:transform>
+						<http:request method="POST" doc:name="Papi-bms-core Call To Store JobId" doc:id="e4c0d990-925e-4935-8037-1d4aa2423ca2" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+							<reconnect count="3" />
+							<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+						</http:request>
+						<ee:transform doc:name="Response" doc:id="3decb853-2378-4e2d-adc8-5d78e7d4b879" >
+							<ee:message >
+								<ee:set-payload resource="dwl/workerdata/response.dwl" />
+							</ee:message>
+						</ee:transform>
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<flow-ref doc:name="workerdataJobId_generation_flow" doc:id="8ca20305-f418-4090-b642-64468645867d" name="workerdataJobId_generation_flow" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Output Payload" doc:id="c0eb99b8-af90-43ac-a4cf-63f7e96fe5c4">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var data =Mule::p('workday.workerData.getJobIdPath') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+---
+{
+"tenant": (result default[])[0],
+"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+"data": payload
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+		<logger level="INFO" doc:name="Start Workerdata" doc:id="9b90c8a4-91da-4e55-a6ee-2934f308fc2b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End  Workerdata&quot; &#10;}]" />
+	</flow>
+</mule>

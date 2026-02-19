@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<flow name="sync-dangerPayAreasFlow" doc:id="7bc26840-383c-4097-9dce-f22c5fd34011" >
+		<sftp:list doc:name="List danger pay areas" doc:id="a2a338fd-5163-4a1a-abda-4d1787e5cc24" config-ref="DangerAreas_SFTP_Config" directoryPath="${dangerareas.filecurrent}" >
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}*"/>
+		</sftp:list>
+		<validation:is-false doc:name="is false danger area" doc:id="1d9a38ee-89ef-4151-872d-0e88c47b12a3" expression="#[sizeOf(payload) == 0]" config-ref="Validation_Config" message='#["File not found in ICSC platform"]'/>
+		<sftp:read doc:name="Read danger pay areas" doc:id="1740dc3d-4f8b-4116-b525-173cf934b556" config-ref="DangerAreas_SFTP_Config" path="#[payload[0].payload]" outputMimeType="application/xml" outputEncoding="ISO-8859-1"/>
+		<ee:transform doc:name="Set dates" doc:id="db093afe-4135-464a-868e-8f6c7499f270" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json  
+import * from dwl::mapping::icsc2sap::dangerpayareas::dangerpayareas
+---
+listDangerStruct(payload, 'level1', Mule::p('syncdangerpayareas.listId'), Mule::p('syncdangerpayareas.typeObject'), 'item', 'target') default []]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="initDate" ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-variable>
+				<ee:set-variable variableName="currentPath" ><![CDATA[%dw 2.0
+output application/json
+---
+attributes.path]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Records to sap" doc:id="73eb4918-16f7-4026-a471-c8564f21c06d" name="sync-dangerPayAreas"/>
+		<flow-ref doc:name="Flow paths" doc:id="1bb64581-024e-4776-82dd-940f8050861b" name="sync-dangerAreasPath" />
+		<flow-ref doc:name="Flow moves" doc:id="9dc3c283-7ee2-49ba-a6c5-0ee08210bf39" name="sync-dangerAreasChange"/>
+		<set-payload value='#[%dw 2.0&#10;output application/csv quoteValues=true,escape="",header=true,separator=","&#10;---&#10;if (vars.areaItems != null)&#10;	vars.collectResp default [] ++ vars.areaItems default []&#10;else &#10;	vars.collectResp default []]' doc:name="Set payload attachment" doc:id="1fe550b6-f4b4-4e3d-aa86-b92a4bb5a175" />
+		<logger level="INFO" doc:name="End logger" doc:id="d1e07153-d463-4452-9deb-2446e7b917a3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	'correlationId': correlationId, &#10;	'payload': &quot;&quot;, &#10;	'message': &quot;End message danger pay areas&quot;&#10;}]" />
+	</flow>
+	<sub-flow name="sync-dangerPayAreas" doc:id="5fa71da9-0ecf-4183-a939-fe9c50b599c5" >
+		<ee:transform doc:name="Acc messages" doc:id="7cd775c8-8bca-4ced-9226-85dd81e8f0ec">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="acc"><![CDATA[[]]]></ee:set-variable>
+				<ee:set-variable variableName="accumulator"><![CDATA[[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="81afab1f-56cc-4609-a79f-54a9741325b7" variableName="calculateduration_startTime" />
+		<foreach doc:name="For Each" doc:id="c0f67871-1188-42f5-be00-5ddf82e4c679" collection="#[payload]">
+			<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="Set Variable Danger Area" doc:id="50c7f871-223f-41ad-b989-f6e8a16bbce1" variableName="source"/>
+			<http:request method="POST" doc:name="Request papi-bms to insert record" doc:id="d76ab19f-c7a2-4672-be4e-82470ee0ab90" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.sapconcur.postRecord.path}" target="target" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+				<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+}]]]></http:headers>
+			</http:request>
+			<ee:transform doc:name="Accumulate response" doc:id="4eab2524-07ec-476a-adc5-920109b2153f" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="acc" ><![CDATA[%dw 2.0
+output application/csv quoteValues=true,escape="",header=true,separator=","
+---
+vars.acc ++ [vars.target]]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<flow-ref doc:name="Flow Reference Sync Level" doc:id="8add291b-c84e-4de9-a5e2-daceaa62064a" name="sync-dangerPayAreasSecond"/>
+		</foreach>
+		<set-variable value="#[now()]" doc:name="Calculate duration end time" doc:id="d3d55bdd-fff5-4bf5-b31d-cab77de28bf6" variableName="calculateduration_endTime" />
+		<ee:transform doc:name="Response" doc:id="6e1a4188-7fb0-4403-a3a1-64ae16a03c38" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="collectResp" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.acc default [] ++ vars.accumulator default []]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="sync-dangerPayAreasSecond" doc:id="a543671d-790a-424b-a66b-d62222b3ef22" >
+		<set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="8a40683d-36c3-4d18-97ae-ac476f55bf95" variableName="calculateduration_startTime_Sec" />
+		<ee:transform doc:name="Level Dangerous Areas" doc:id="7c644dfc-2607-435e-9de2-4c5f2c47ca75" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="levelAreas" ><![CDATA[%dw 2.0
+output application/json  
+import * from dwl::mapping::icsc2sap::dangerpayareas::dangerpayareas
+---
+listDangerStruct(vars.initDate, 'level2', Mule::p('syncdangerpayareas.listId'), Mule::p('syncdangerpayareas.typeObject'), vars.target.targetId, vars.source.sourceId) default []
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="f99cd439-b598-400c-b9a6-8b274d39759f" collection="#[vars.levelAreas]">
+			<http:request method="POST" doc:name="Request papi-bms to insert record" doc:id="44adeba2-2f3a-47d2-a8de-47d11fe81397" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.sapconcur.postRecord.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+}]]]></http:headers>
+		</http:request>
+			<ee:transform doc:name="Accumulate response" doc:id="4dfb520d-3d1a-4ec8-b23b-e9daefd48c4a" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="accumulator" ><![CDATA[%dw 2.0
+output application/csv quoteValues=true,escape="",header=true,separator=","
+---
+vars.accumulator ++ [payload]
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+		<set-variable value="#[now()]" doc:name="Calculate duration end time" doc:id="47a8a1f5-c994-47a6-bf6e-c036544fb219" variableName="calculateduration_endTime_Sec" />
+	</sub-flow>
+	<sub-flow name="sync-dangerAreasChange" doc:id="d3b461b0-0b73-4069-b2a6-c0e46b4fb55d">
+		<sftp:move doc:name="Records to archive" doc:id="7878ae42-8c8d-4bcf-8044-de23fc4dadc3" config-ref="DangerAreas_SFTP_Config" sourcePath="#[vars.prev_prev_path]" targetPath="${dangerareas.filearchive}" createParentDirectories="false" />
+		<sftp:move doc:name="Records to prev prev" doc:id="859a50be-d5be-4791-bd5e-ea0bc5b9f5e1" config-ref="DangerAreas_SFTP_Config" sourcePath="#[vars.prev_path]" targetPath="${dangerareas.filepreviousprevious}" createParentDirectories="false" />
+		<sftp:move doc:name="Records to prev" doc:id="cf61e01b-ad54-4628-87f6-98597f911774" config-ref="DangerAreas_SFTP_Config" sourcePath="#[vars.currentPath]" targetPath="${dangerareas.fileprevious}" createParentDirectories="false" />
+	</sub-flow>
+	<sub-flow name="sync-dangerAreasPath" doc:id="abc0a3f3-1232-4ea0-aac3-10417f39fc48" >
+		<scatter-gather doc:name="Scatter-Gather" doc:id="b55828fa-a1ac-4a0d-9007-b95df25f66b4" >
+			<route >
+				<sftp:list doc:name="List prev prev" doc:id="344944a0-06b3-4498-ab6a-9df3e4294532" config-ref="DangerAreas_SFTP_Config" directoryPath="${dangerareas.filepreviousprevious}" recursive="true">
+					<sftp:matcher filenamePattern="${sftp.listener.onoff}*" />
+				</sftp:list>
+				<set-variable value="#[payload[0].payload]" doc:name="Set Variable prev prev path" doc:id="5363eced-b89d-4e01-a6d2-e436ac70e692" variableName="prev_prev_path" />
+				<sftp:read doc:name="Read prv prv" doc:id="6e81cf49-4d26-4aa0-b79c-1477a74a4a9d" config-ref="DangerAreas_SFTP_Config" path="#[payload[0].payload]" outputMimeType="application/xml" outputEncoding="ISO-8859-1" />
+				<set-variable value="#[payload]" doc:name="Set Variable prev prev" doc:id="202350e2-8417-481b-886e-e58f5013ddf2" variableName="prev_prev_data" mimeType="application/xml" encoding="ISO-8859-1" />
+			</route>
+			<route >
+				<sftp:list doc:name="List previous" doc:id="715aaa6e-0666-4b9f-a5e2-3bec1180b736" config-ref="DangerAreas_SFTP_Config" directoryPath="${dangerareas.fileprevious}" recursive="true">
+					<sftp:matcher filenamePattern="${sftp.listener.onoff}*" />
+				</sftp:list>
+				<set-variable value="#[payload[0].payload]" doc:name="Set Variable previous path" doc:id="a6cab5af-a335-4af8-a0cd-d1364568b0f6" variableName="prev_path" />
+				<sftp:read doc:name="Read prev" doc:id="053aa13f-1462-454d-92ac-8e0478fe31b2" config-ref="DangerAreas_SFTP_Config" path="#[payload[0].payload]" outputMimeType="application/xml" outputEncoding="ISO-8859-1" />
+				<set-variable value="#[payload]" doc:name="Set Variable prev" doc:id="5c8f3ba1-3f11-4e97-9729-9f3894062806" variableName="prev_data" mimeType="application/xml" encoding="ISO-8859-1" />
+			</route>
+		</scatter-gather>
+		<ee:transform doc:name="Mapping rec unique" doc:id="236aca95-5ba7-48fc-b7e8-37dec1cf116a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="uniqueRec" ><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Strings
+var dataIds = (payload) -> payload.Report.Tablix1.Details_Collection.*Details.@DS_ID
+var dateDlt = (dataIds(vars.prev_prev_data) default [] -- dataIds(vars.initDate) default []) -- dataIds(vars.prev_data) default []
+---
+{
+    requests: dateDlt map ((item, index) -> {
+        code: substring(item, 0, 3) ++ '-' ++ item,
+        deleted: true
+    })
+}
+]]></ee:set-variable>
+				<ee:set-variable variableName="attributes" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="d869197e-1cae-4a79-9b52-feeab2ff4ced" >
+			<when expression="#[vars.uniqueRec.requests != []]">
+				<foreach doc:name="For Each" doc:id="b39c70d4-00f2-4c5f-a45a-d33e8de0f596" batchSize="250" collection="#[vars.uniqueRec.requests]">
+						<try doc:name="Try" doc:id="266ae9af-47ea-47ed-9f0d-2400455730ff">
+					<http:request method="DELETE" doc:name="Pay areas delete" doc:id="db1eaea5-d21c-45a3-810a-06da4cc80319" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sap.resources.bulkRecord.path}" target="targetId" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+							<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+requests: payload]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	listId :  Mule::p('syncdangerpayareas.listId')
+}]]]></http:query-params>
+		</http:request>
+					<error-handler>
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="597ce906-31f0-4544-a46e-0d3d14c70b91">
+							<validation:is-true doc:name="Check areas" doc:id="67c3c850-9a39-418d-bc82-582082091128" config-ref="Validation_Config" expression="#[!isEmpty(error.errorMessage.payload.previousErrors.errors)]" message="#['Check data for delete']" />
+							<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;error.errorMessage.payload.previousErrors]" doc:name="Set variable target" doc:id="88f709eb-fca9-4eb4-bd29-247771f85967" variableName="targetId" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+					<ee:transform doc:name="Set areas" doc:id="cf0ebdf2-1370-4661-82b8-2b1621008f78">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="areaItems"><![CDATA[%dw 2.0
+import * from dwl::mapping::icsc2sap::dangerpayareas::dangerpayareas
+output application/csv quoteValues=true,escape="",header=true,separator=","
+---
+vars.attributes ++ requestStructObj(vars.uniqueRec, vars.targetId).data
+
+]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</foreach>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Logger delete message" doc:id="a844925d-bce3-4eb6-be4f-84ce034839f8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	'correlationId': correlationId, &#10;	'payload': &quot;&quot;, &#10;	'message': &quot;No data for delete&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+</mule>

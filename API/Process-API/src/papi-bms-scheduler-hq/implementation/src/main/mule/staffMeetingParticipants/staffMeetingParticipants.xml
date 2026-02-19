@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="staffmeetingparticipants-scheduler" doc:id="2147542b-87ac-48f6-ac33-56fd8aad6ac8" maxConcurrency="1">
+    <scheduler doc:name="staff meeting participants scheduler" doc:id="40587d18-cb2e-41d0-9b69-193650e3c221">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2cvent.staffMeetingParticipants}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="e62258ca-2f20-4a0e-95d4-433e20967163">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="3fdf3bf7-d5dd-485b-a757-a2499fc1cbfc">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.staffMeetingParticipants as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler staff meeting participants" doc:id="4ae1d047-cb19-4727-87b9-b5edb866f065" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Staff Meeting Participants Scheduler from GSM to CVENT&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int481aa" doc:id="ce9ef147-fa1d-478c-841a-b3ce9a07faa5">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT481AA",
+	"action": "Sync staff meeting participants from GSM to CVENT",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/staffMeetingParticipants/staffMeetingParticipants.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="1599fe0b-5f83-4660-a7d8-cece42ecb36f" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="6466e9cd-f5a0-4a9a-bcf4-974cc8994b4b" name="azurestorageFlow"/>
+        <flow-ref doc:name="staff meeting participants flow reference" doc:id="42b4d4ad-19f4-4e03-b281-95e31b72dbda" name="staffmeetingparticipants-subflow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler staff meeting participants" doc:id="a9d0d965-a40a-49ca-8e8a-a2c7cedc2932" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Staff Meeting Participants because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="staffmeetingparticipants-subflow" doc:id="7351b01f-e82f-4c08-a65a-5914e076347d">
+    <logger level="INFO" doc:name="start staff meeting participants sub flow" doc:id="c465c89b-8c80-4ba4-ab3a-bbdb3be42807" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start staff meeting participants sub flow&quot; &#10;}]"/>
+    <set-variable value="${integrationId.481aa}" doc:name="integration id" doc:id="024836c4-2f75-49bc-800f-d6e62accb0b1" variableName="intId"/>
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="e5a6c4c0-c154-48d6-8190-93766d0b482d" variableName="batchId"/>
+    <set-variable value="#[now()]" doc:name="current date timestamp" doc:id="e4cd15f5-b473-4c33-8268-8603e5299cf3" variableName="currentDateTime"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.staffMeetingParticipants.getTime.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.staffMeetingParticipants.getTime.action'),&#10;}]" doc:name="query params for object store invocation" doc:id="335a35a6-b794-4e49-948a-961797dea7af" variableName="eventQueryParams"/>
+    <flow-ref doc:name="fetch last run " doc:id="3ecd12e5-d3c0-4d07-85b2-f6c2e687ec17" name="retrieve-last-rundateTime-from-os" target="lastRunDate" targetValue="#[payload.objectproperties.lastdatetimerun[0]]"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId,&#10;  lastRunDate: vars.lastRunDate&#10; }]" doc:name="query params for gsm invocation" doc:id="26cda0eb-ba18-4448-b899-d33686891e40" variableName="queryParams"/>
+    <flow-ref doc:name="fetch data from gsm" doc:id="faee3b33-6d2c-4228-b024-6d7c5fe8f8a1" name="request-sapi-gsm-genericoutbound"/>
+    <choice doc:name="records found?" doc:id="58e3ea97-2f3b-4a22-a853-406407d2a30d">
+      <when expression="#[sizeOf(payload) &gt; 0]">
+        <logger level="INFO" doc:name="before calling sapi extsys core" doc:id="d996e13c-fd43-41ca-ba7e-b7eea3c7ed5b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling sapi-extsys-core&quot;&#10;}]"/>
+        <http:request method="POST" doc:name="post records to sapi extsys core" doc:id="27cf524b-dc57-450e-b767-783cb7076349" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.staffMeetingParticipants.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+          <http:query-params><![CDATA[#[output application/json
+---
+{
+	batchId: vars.batchId
+}]]]></http:query-params>
+        </http:request>
+        <logger level="INFO" doc:name="after calling sapi extsys core" doc:id="95acef87-cdbf-4be3-9c9b-1230d484d5ca" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After calling sapi-extsys-core&quot;&#10;}]"/>
+        <scatter-gather doc:name="process parallelly" doc:id="969193bf-557c-4eb4-abf2-033d62ff18c5">
+          <route>
+            <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId&#10; }]" doc:name="query params from gsm invocation" doc:id="fde64adc-c6be-441f-8d35-58fc56edac84" variableName="statusQueryParams"/>
+            <ee:transform doc:name="transform to gsm outbound status format" doc:id="1b809bea-961e-489a-9f88-0f8f0b4117f3">
+              <ee:message>
+                <ee:set-payload resource="dwl/mapping/staffMeetingParticipants/gsm_outbound_status.dwl"/>
+              </ee:message>
+            </ee:transform>
+            <flow-ref doc:name="update statuses to gsm" doc:id="65355fb0-9240-4ab9-9f73-64718ce95571" name="request-sapi-gsm-genericoutboundstatus"/>
+          </route>
+          <route>
+            <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.staffMeetingParticipants.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.staffMeetingParticipants.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.staffMeetingParticipants.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="ca873424-674a-4c65-94f3-6249784ac6c3"/>
+            <flow-ref doc:name="update last run timestamp" doc:id="ec44f631-e316-42b9-8ffb-c476dae530b4" name="store-last-rundateTime-to-os"/>
+          </route>
+        </scatter-gather>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no records found" doc:id="696e8ae2-b8e6-4e16-91a1-88a4c457e812" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records found to process&quot;&#10;}]"/>
+        <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.staffMeetingParticipants.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.staffMeetingParticipants.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.staffMeetingParticipants.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="41e14fec-5ffa-4da6-aaf3-0575003c84ea"/>
+        <flow-ref doc:name="update last run timestamp" doc:id="108caea0-75f3-49cd-9ea9-739e9720ed10" name="store-last-rundateTime-to-os"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end staff meeting participants sub flow" doc:id="c8647c3d-baa7-4155-a97d-9be333e9c01c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End staff meeting participants sub flow&quot; &#10;}]"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="9b097144-5c8d-4f58-a815-2f936465b61c">
+        <flow-ref doc:name="prepare email content" doc:id="7ccf5cd2-ca9f-4f2c-ab8a-af1033713783" name="staffMeetingParticipants-prepare-email-content"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="staffMeetingParticipants-prepare-email-content" doc:id="3c9e65a1-1bd8-4b5a-9643-520b781c8d65">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [481AA] [ Staff Meeting Participants to CVENT] ERROR&quot;]" doc:name="email subject" doc:id="06c4f7cb-dcc4-4b83-ba0c-8046219bb547" variableName="emailSubject"/>
+    <set-variable value="${email.staffMeetingParticipants.fromAddress}" doc:name="from address" doc:id="81f12fda-aec4-4d5f-8432-44befe9aab3e" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.staffMeetingParticipantsMuleToAddress splitBy &quot;;&quot;]" doc:name="to address" doc:id="b3b3757e-849f-4a9c-9e60-653093091776" variableName="toAddress"/>
+    <set-variable value="#[{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1052&quot;,&#10; integrationAction: &quot;Staff Meeting Participants update to CVENT&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;) ++ &quot; - &quot;  ++ (error.errorMessage.payload.previousErrors.errordescription default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred during the process.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: &quot; &#10; ++ vars.batchId,&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/staffMeetingParticipants/staffMeetingParticipants.xml&quot;,&#10; messageUniqueId: &quot;ce9abc84-2a2c-4560-ac20-322a69214ec2&quot;&#10;}]" doc:name="email content details" doc:id="c7289f3b-ca94-468e-a576-512d598defe9" variableName="emailContentDetails"/>
+    <ee:transform doc:name="email body" doc:id="f8efbc79-1561-40cd-b2b9-c1acfb654e27">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="f3d6564f-0b8c-4306-b20a-55875bd01da2" name="sendEmail" target="emailResponse"/>
+  </sub-flow>
+</mule>

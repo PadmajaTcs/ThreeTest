@@ -1,0 +1,2284 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd">
+  <flow name="salesforce-event-processor-abolish-position" doc:id="4a5d39e5-24c7-40f4-ae09-83f03aff4ad5">
+    <!-- <salesforce:subscribe-channel-listener doc:name="Subscribe channel listener" doc:id="d627834c-0ad5-4dba-95ea-8c4961c810ce" config-ref="Salesforce_Config_Spm" streamingChannel="/event/SPM_Abolish_Position_Request_Event__e">
+			<non-repeatable-stream />
+		</salesforce:subscribe-channel-listener> -->
+    <!-- <http:listener doc:name="Listener" doc:id="6b337de0-8948-4232-b02e-a2cea898e83e" config-ref="HTTP_Listener_config" path="/testpe"/> -->
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_Approved_Plan_Approval_Sync__e" doc:name="Subscribe channel listener Approved_Plan_Approval_Sync__e" doc:id="20bf50cb-e298-49e0-8c80-6653a8a67bbb" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="3d9f80e0-7c2b-4a63-b134-2abc24678e36">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="847f94e8-6029-4d55-8ba6-363e8e095f3c" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="3c58903a-5ac0-45ce-ad9d-db1eee1d3d3a">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'209' == 'Off']">
+        <logger level="INFO" doc:name="end processor abolish position" doc:id="c9c726ca-82e6-42c6-8d37-d0fba15924d7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for abolish position&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT209" doc:id="6b81f73d-37e6-4cd2-b351-76ae4f522125">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT209",
+	"action": "SPM Position Abolished to Workday Close Position",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Plans (Approved_Plan_Approval_Sync__e) (/event/Approved_Plan_Approval_Sync__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload)]]></ee:set-variable>
+            <ee:set-variable variableName="systemNameIntegration"><![CDATA['spm']]></ee:set-variable>
+            <ee:set-variable variableName="integrationId"><![CDATA[Mule::p('integrationId.209')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="9fb5f506-8740-42a6-b135-791bcfeaab69" name="azurestorageFlow"/>
+        <choice doc:name="Choice" doc:id="ff5933a1-9c5c-4e5f-a045-c9fed033d7f7">
+          <when expression="#[lower(payload.data.payload.SPM_PositionStatus__c) == &quot;closed&quot;]">
+            <ee:transform doc:name="Set email data" doc:id="549ff8fd-d960-40a7-ad91-1ba4f08111ed">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"integrationId": "209",
+	"fromAddress": "${email.spm.closeposition.fromaddress}",
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.ClosePositionToAddress default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "dd66f046-afb6-4884-b709-9087d214af08"
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="Salesforce Event Processor" doc:id="5a401192-0550-4067-af95-d2f6e32001d7" name="salesforce-event-processor"/>
+            <choice doc:name="Choice" doc:id="c764b365-7b60-4cd4-a33e-b7a9b63d6a7f">
+              <when expression="#[vars.statusOfIntegration == 'Successful']">
+                <flow-ref doc:name="Generic send email" doc:id="c0adf53d-3086-47d5-88c7-e6840362106a" name="genericPrepareAndSendEmail"/>
+              </when>
+              <otherwise>
+                <logger level="INFO" doc:name="Message status" doc:id="3db8a908-fe99-4ffb-974d-46ca92400b77" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+              </otherwise>
+            </choice>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="Logger message" doc:id="748098a3-8609-49bd-8ba2-69d5e5b7b663" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; 'correlationId': correlationId, &#10; 'payload': &quot;&quot;, &#10; 'message': &quot;Position received from the platform event is not closed, so the flow will stop. The id of record is: &quot; ++ (payload.data.payload.SPM_RecordID__c default &quot;&quot;) &#10;}]"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+  </flow>
+  <!-- [STUDIO:"salesforce-event-processor-workplan-workforce-to-projects"]<flow name="salesforce-event-processor-workplan-workforce-to-projects" doc:id="39dba49e-2d19-4c7e-a647-57eaa082b1be" >
+		<salesforce:subscribe-channel-listener doc:name="Subscribe channel listener SPM_Plans__e" doc:id="fbd264db-4f55-4c30-b2d2-669e56ed3b54" config-ref="Salesforce_Config_Spm" streamingChannel="/event/SPM_Plans__e">
+			<non-repeatable-stream />
+		</salesforce:subscribe-channel-listener>
+
+	    <!&#45;&#45; ============================================================================================================
+		=== Please do not delete the scheduler and the payload, they serve as sample data to be used for testing ===
+		============================================================================================================ &#45;&#45;>
+    	
+		<!&#45;&#45; <scheduler doc:name="Scheduler" doc:id="7041e84e-f038-4457-80b7-55ab367289c7">
+			<scheduling-strategy>
+				<fixed-frequency />
+			</scheduling-strategy>
+		</scheduler>
+		<set-payload value='#[%dw 2.0
+output application/json
+-&#45;&#45;
+{
+	"data": {
+    "schema": "oA0BGQqdbscVKfBgcY_BRA",
+    "payload": {
+      "SPM_Budget__c": null,
+      "SPM_StartDate__c": null,
+      "SPM_Object_Name__c": "ampi__Implementation_Plan__c",
+      "SPM_EmergencyName__c": null,
+      "SPM_Name__c": "EM_LEB 2022-2023 Workforce Plan",
+      "CreatedById": "0051x00000EVWXiAAP",
+      "SPM_Status__c": "Approved",
+      "SPM_Description__c": "",
+      "SPM_Plan_Type__c": "Workplan",
+      "SPM_Plan_ID__c": "WFPEMLEB2200030",
+      "SPM_Owning_Org_Unit_Major_Office__c": null,
+      "SPM_CurrentApprover__c": null,
+      "SPM_WorkplanProjectNumber__c": null,
+      "SPM_IntegrationStatus__c": "In Progress",
+      "SPM_RecordID__c": "a4f1x000000DbU7AAK",
+      "SPM_EmergencyGrade__c": null,
+      "SPM_EmergencyProtractedAcute__c": null,
+      "SPM_Type__c": "",
+      "SPM_ApprovalSubmittedBy__c": null,
+      "SPM_WorkforcePlanNumber__c": null,
+      "SPM_Org_Unit_External_ID__c": "CEM_INT_776",
+      "SPM_ResponsibleOfficer__c": null,
+      "SPM_Emergency__c": false,
+      "SPM_Work_Plan_Manager__c": null,
+      "SPM_Time_Period__c": null,
+      "CreatedDate": "2024-03-11T05:42:56.078Z",
+      "SPM_EndDate__c": null,
+      "SPM_EventType__c": "Workplan"
+    },
+    "event": {
+      "EventUuid": "4cf7bdd0-e3ca-4c30-953b-5f1e7d084811",
+      "replayId": 6620301,
+      "EventApiName": "SPM_Plans__e"
+    }
+  },
+  "channel": "/event/SPM_Plans__e"
+}&#93;' doc:name="Set Platform Event" doc:id="d5eb0576-1557-4522-a27c-98bcd9bba5e9" /> &#45;&#45;>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="25b8317f-6d5c-49d6-945d-a6046c456001">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT24" doc:id="9d1737a1-b929-4409-82ba-975ccbc94ce5">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT24",
+	"action": "SPM Work Plan to Workday Project",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Plans (SPM_Plans__e) (/event/SPM_Plans__e)"
+}&#93;&#93;></ee:set-variable>
+				<ee:set-variable variableName="salesforceOfIntegrationStatus" ><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+&#45;&#45;-
+reqStructureSales(payload) &#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="dbcdad9a-6f84-4fa3-8eb9-4bde2d04664d" name="azurestorageFlow" />
+		<choice doc:name="Is Activity Workplan or Workforce Plan ?" doc:id="70c4f506-bf26-463f-9879-3dd47209936d">
+			<when expression="#[payload.data.payload.SPM_Plan_Type__c == 'Workplan'&#93;">
+				<set-variable value="#[%dw 2.0
+output application/dw
+&#45;&#45;-
+&quot;SELECT id, SPM_WorkplanProjectNumber__c,name,ampi__description__c,
+spm_owningorgunit__r.external_id__c,SPM_OwningOrgUnit__r.SPM_CostCenter_External_ID__c,
+spm_status__c,spm_type__c,SPM_WorkPlanManager__r.Email,SPM_ManagerEndDate__c,
+SPM_ManagerStartDate__c, spm_externalid__c,
+spm_startdate__c,spm_enddate__c,SPM_Emergency__c,SPM_EmergencyGrade__c,
+SPM_EmergencyNames__r.SPM_ExternalID__c, SPM_EmergencyProtractedAcute__c,WhoRegionalOffice__c,
+spm_integrationstatus__c&quot; ++ &quot; &quot; ++ &quot;FROM ampi__implementation_plan__c&quot; ++ &quot; &quot; ++
+&quot;WHERE RecordTypeName__c = 'Activity Workplan' AND id = '&quot; ++ payload.data.payload.SPM_RecordID__c default &quot;&quot; ++ &quot;'&quot;&#93;" doc:name="Set Salesforce Query for type Activity Workplan" doc:id="40607919-024e-4245-9cf2-0ddc27f6d0ca" variableName="salesforceQuery" />
+			</when>
+			<otherwise>
+				<set-variable value="#[%dw 2.0
+output application/dw
+&#45;&#45;-
+&quot;SELECT id,SPM_WorkforcePlanNumber__c,name,ampi__description__c,spm_owningorgunit__r.external_id__c,SPM_OwningOrgUnit__r.SPM_CostCenter_External_ID__c,spm_status__c,spm_type__c,SPM_ResponsibleOfficer__r.FederationIdentifier,spm_externalid__c,SPM_ProgrammeBudgetCycle__r.SPM_TimePeriodEndDate__c, SPM_ProgrammeBudgetCycle__r.SPM_TimePeriodStartDate__c,SPM_ManagerStartDate__c,SPM_ManagerEndDate__c,WhoRegionalOffice__c,spm_integrationstatus__c&quot; ++ &quot; &quot; ++ &quot;FROM ampi__implementation_plan__c&quot; ++ &quot; &quot; ++&quot;WHERE RecordTypeName__c = 'Workforce Plan' AND id = '&quot; ++ payload.data.payload.SPM_RecordID__c default &quot;&quot; ++ &quot;'&quot;&#93;" doc:name="Set Salesforce Query for type Workforce plan" doc:id="7fcd3464-54e1-4b22-ab28-9468aec9aa03" variableName="salesforceQuery" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Set email data" doc:id="4693c711-5c93-4816-83ed-5485653c4d20" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="emailData" ><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+{
+	"integrationId": "24,201",
+	"fromAddress": "${email.spm.projectsRoles.fromaddress}",
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.ProjectsRolesToAddress default "" as String splitBy(';'),
+	"fileName": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "dd4556a3-f196-4f44-98da-636ab98f6083"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="32057fb1-4b8e-42f2-9fcf-04fb99294e7c" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries" />
+		<flow-ref doc:name="Create project" doc:id="d032970e-cf63-45ed-a234-c3428ed83894" name="create-project-activity-workplan-or-workforce-plan" target="createProject"/>
+				<ee:transform doc:name="Set Salesforce Position Query" doc:id="8ed98a9d-25cb-4dfe-81f3-08e098731266" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="salesforceQuery" ><![CDATA[%dw 2.0
+output application/dw
+var newPayload = (flatten(vars.salesforceEntries)) reduce ($+$)
+&#45;&#45;-
+//it needs to be (payload reduce ($ +$)).SPM_ResponsibleOfficer__r.FederationIdentifier 
+"SELECT name " ++ " " ++ "FROM spm_position__c" ++ " " ++
+"WHERE SPM_PrimaryIncumbant__r.Email = '" ++ (newPayload.SPM_WorkPlanManager__r.Email default newPayload.SPM_ResponsibleOfficer__r.FederationIdentifier) ++ "'"&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="b823d09c-9d56-40d3-ad76-5e0a350b05ea" name="generic-execute-salesforce-querySub_Flow" target="positionName"/>
+		<flow-ref doc:name="[Assign Project Manager&#93;Salesforce Event Processor" doc:id="8583956e-59b9-42cb-82c4-ffb9d5fe702f" name="assign-role" target="assignProjectManager"/>
+		<set-payload value='#[%dw 2.0
+output application/json
+&#45;&#45;-
+payload  update {    
+	case value at .data.payload.SPM_EventType__c -&gt; "${salesforceEvents.mapping.unassignRole.type}"
+}&#93;' doc:name='Set event type to "Unassign Role"' doc:id="78c3c9c1-dad1-4af2-a81f-ec345d10ec4c" />
+		<flow-ref doc:name="[Unassign Project Manager&#93; Salesforce Event Processor" doc:id="7e398c45-c5a6-4081-8db5-09d3c970fc46" name="salesforce-event-processor"/>
+		<choice doc:name="Choice" doc:id="372aae86-944d-42aa-aa09-74fcfbfe59cc" >
+			<when expression="#[vars.statusOfIntegration == 'Successful'&#93;" >
+				<flow-ref doc:name="Generic prepare and send email" doc:id="8c6a1f1e-ce39-4078-8db5-d7834a05a968" name="genericPrepareAndSendEmail" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Message status" doc:id="9a80076c-1b68-49be-b039-afd654c04c78" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="01ac68f2-d96a-4596-88d2-5bbd8a7a21dd" >
+				<flow-ref doc:name="Flow Reference Status" doc:id="6a0f59a3-39e9-489b-9146-752462f244b2" name="inform-salesforce-of-integration-status" />
+				<flow-ref doc:name="Generic send email" doc:id="74adefe8-2b6e-47b0-b6d3-24829b37e764" name="genericPrepareAndSendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"salesforce-event-processor-financial-approver-to-projects"]<flow name="salesforce-event-processor-financial-approver-to-projects" doc:id="b58225d9-1720-4370-9d37-a7e50346aba7" >
+		<salesforce:subscribe-channel-listener doc:name="Subscribe channel listener SPM_Workplan_Financial_Approver_Event__e" doc:id="d5674e92-c7e9-4747-b7d8-7cf6ff299472" config-ref="Salesforce_Config_Spm" streamingChannel="/event/SPM_Workplan_Financial_Approver_Event__e">
+			<non-repeatable-stream />
+		</salesforce:subscribe-channel-listener>
+		<!&#45;&#45; =========================================================================================================
+		=== Please do not delete the scheduler and the payload, they serve as sample data to be used for testing ===
+		============================================================================================================ &#45;&#45;>
+    	
+<!&#45;&#45; 		<scheduler doc:name="Scheduler" doc:id="0785550b-0090-4285-ac44-f1d8d6344567">
+			<scheduling-strategy>
+				<fixed-frequency />
+			</scheduling-strategy>
+		</scheduler>
+		<set-payload value='#[%dw 2.0
+output application/json
+-&#45;&#45;
+{
+  "data": {
+    "schema": "UAW-gc0AcyWCA4ofI6Eq2Q",
+    "payload": {
+      "SPM_ObjectName__c": "SPM_WorkplanFinancialApprover__c",
+      "SPM_StartDate__c": "2024-03-08",
+      "SPM_IntegrationStatus__c": "In Progress",
+      "SPM_RelatedObjectName__c": "ampi__Implementation_Plan__c",
+      "SPM_ObjectId__c": "a671x000000GPcKAAW",
+      "SPM_RelatedExternalId__c": "",
+      "SPM_Approval_Amount_Upper_Threshold__c": "100,000",
+      "SPM_RelatedObjectId__c": "a4f1x000000DbSaAAK",
+      "SPM_ExternalId__c": "",
+      "CreatedById": "0051x00000EVWXiAAP",
+      "CreatedDate": "2024-03-08T10:02:21.703Z",
+      "SPM_EventType__c": "Workplan_Financial_Approver",
+      "SPM_EndDate__c": "2024-03-20",
+      "SPM_RoleApprovalLevel__c": "1"
+    },
+    "event": {
+      "EventUuid": "20564493-3773-47b4-9f47-50ccaccfbfa7",
+      "replayId": 6606376,
+      "EventApiName": "SPM_Workplan_Financial_Approver_Event__e"
+    }
+  },
+  "channel": "/event/SPM_Workplan_Financial_Approver_Event__e"
+}&#93;' doc:name="Set Platform Event" doc:id="a5978400-6a98-4288-8be7-20a684754840" /> &#45;&#45;>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="fd4eb73f-b89c-418f-8730-a2cecf189809">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT201" doc:id="4b2e1847-0d88-4dde-8f73-6f3d634037bc">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT201",
+	"action": "SPM Project (Workplan) Role Assignment",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Workplan Financial Approver Event (SPM_Workplan_Financial_Approver_Event__e) (/event/SPM_Workplan_Financial_Approver_Event__e)"
+}&#93;&#93;></ee:set-variable>
+				<ee:set-variable variableName="salesforceOfIntegrationStatus" ><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+&#45;&#45;-
+reqStructureSales(payload) &#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="c1e9296d-8867-4269-97c3-a527c1b214c2" name="azurestorageFlow" />
+		<ee:transform doc:name="Set email data" doc:id="cca88260-9d37-41d6-b431-69d4e1ea734f">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+{
+	"integrationId": "24,201",
+	"fromAddress": "${email.spm.projectsRoles.fromaddress}",
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.ProjectsRolesToAddress default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "1d314105-67c8-422b-9391-8c5b0831ae91"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[%dw 2.0&#10;output application/dw&#10;&#45;&#45;-&#10;&#10;&quot;SELECT id,Name,SPM_FinancialApprover__r.npe5__Contact__r.Email,SPM_Workplan__r.SPM_WorkplanProjectNumber__c,SPM_Workplan__r.spm_externalid__c,spm_roleapprovallevel__c,spm_startdate__c,spm_enddate__c,spm_approvalamountupperthreshold__c,spm_externalid__c,spm_integrationstatus__c&quot; ++ &quot; &quot; ++ &quot;FROM SPM_WorkplanFinancialApprover__c&quot; ++ &quot; &quot; ++&#10;&#10;&quot;WHERE id = '&quot; ++ payload.data.payload.SPM_RecordID__c default &quot;&quot; ++ &quot;'&quot;&#93;" doc:name="Set Salesforce Query for Workplan Financial Approver " doc:id="126c1541-8be1-4c3e-930f-c336c1e3bb88" variableName="salesforceQuery" />
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="8b6d47f9-adc1-4394-a599-afae2636d1e3" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+		<ee:transform doc:name="Set Salesforce Financial Approval Position Query" doc:id="1e462a89-0658-41f1-be6a-64865e8d7bce">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="salesforceQuery" ><![CDATA[%dw 2.0
+output application/dw
+var sfEntries = flatten(vars.salesforceEntries) reduce ($+$)
+&#45;&#45;-
+//it needs to be (payload reduce ($ +$)).SPM_ResponsibleOfficer__r.FederationIdentifier 
+"SELECT name" ++ " " ++ "FROM spm_position__c" ++ " " ++ "WHERE SPM_PrimaryIncumbant__r.Email = '" ++ sfEntries.SPM_FinancialApprover__r.npe5__Contact__r.Email default "" ++ "'"&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="783efd20-0ba4-412e-9eb5-79f3138f8cf8" name="generic-execute-salesforce-querySub_Flow" target="positionName"/>
+		<flow-ref doc:name="Call create project" doc:id="4e9ea36b-ebc1-480c-b925-da875681ed72" name="create-project-activity-workplan-or-workforce-plan" target="createProject"/>
+		<flow-ref doc:name="Assign Financial" doc:id="ae8e269b-2db1-4a56-a057-1ffd3560ce4e" name="assign-role" target="assignFinancial"/>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;payload update {    &#10;	case value at .data.payload.SPM_EventType__c -&gt; "${salesforceEvents.mapping.unassignRole.type}"&#10;}&#93;' doc:name='Set event type to "Unassign Role"' doc:id="5edb0633-e8fb-4c53-af12-3d89164342ce" />
+		<flow-ref doc:name="Unassign Financial" doc:id="6fc49871-41ff-4bba-b89a-1d0f4e4c401e" name="salesforce-event-processor"/>
+		<choice doc:name="Choice" doc:id="59f173dd-7f31-4e15-ae49-c263a35eb9aa" >
+			<when expression="#[vars.statusOfIntegration == 'Successful'&#93;" >
+				<flow-ref doc:name="Generic prepare and send email" doc:id="8567a5ba-b88f-4fe3-829d-ae9b0c541d4d" name="genericPrepareAndSendEmail" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Message status" doc:id="cfe6a8ca-2582-4486-9666-dc4594cd09d4" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ec703d9a-0685-4689-b645-7354d60686e0" >
+				<flow-ref doc:name="Flow Reference Status" doc:id="cd8f8ff0-cb7d-4bcf-ac42-2000d7351cb7" name="inform-salesforce-of-integration-status" />
+				<flow-ref doc:name="Generic send email" doc:id="d627829c-affc-483e-847c-1706d2c5f039" name="genericPrepareAndSendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"salesforce-event-processor-pe"]<flow name="salesforce-event-processor-pe" doc:id="1497d717-0be3-46b2-bb7d-26058cdd4717" >
+		<salesforce:subscribe-channel-listener streamingChannel="/event/SPM_PE__e" doc:name="Subscribe channel listener SPM_PE__e" doc:id="9cd30a98-8fe2-4c0b-9c8f-194591436673" config-ref="Salesforce_Config_Spm" >
+			<non-repeatable-stream />
+		</salesforce:subscribe-channel-listener>
+		<!&#45;&#45;
+	    ============================================================================================================
+		=== Please do not delete the scheduler and the payload, they serve as sample data to be used for testing ===
+		============================================================================================================
+    	&#45;&#45;>
+<!&#45;&#45; 		<scheduler doc:name="Scheduler" doc:id="ed4b4f9e-7943-4f37-adf8-2530500f8bcd">
+			<scheduling-strategy>
+				<fixed-frequency />
+			</scheduling-strategy>
+		</scheduler>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;  "data": {&#10;    "schema": "EQriGb6SN1TfOpqTWe96nw",&#10;    "payload": {&#10;      "SPM_ObjectName__c": "ampi__Activity__c",&#10;      "CreatedById": "0051x00000EVjSgAAL",&#10;      "SPM_RecordID__c": "a4O1x000000IYNnEAO",&#10;      "SPM_WD_WorkplanTopTask_ID__c": "",&#10;      "CreatedDate": "2024-06-05T14:06:49.964Z",&#10;      "SPM_EventType__c": "Workplan_Planning_Element",&#10;      "SPM_WD_WorkplanTask_ID__c": "",&#10;      "SPM_Task_ID__c": "TSK-000234",&#10;      "SPM_Task_type__c": "Product/Service",&#10;      "SPM_WD_WorkplanTaskHierarchy_ID__c": ""&#10;    },&#10;    "event": {&#10;      "EventUuid": "53dbb4ee-c0c7-4833-965b-199af3907064",&#10;      "replayId": 6975357,&#10;      "EventApiName": "SPM_PE__e"&#10;    }&#10;  },&#10;  "channel": "/event/SPM_PE__e"&#10;}&#93;' doc:name="Set Platform Event" doc:id="e42de776-f91d-4ee0-a854-d76333b2bbc7" /> &#45;&#45;>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="2ddda760-2e64-4e1e-8725-534a77c72e5c">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT25" doc:id="fb175334-cbd4-4e51-ad59-4475b309f07d">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT25",
+	"action": "SPM Workplan Products/Services and Activities",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM PE (SPM_PE__e) (/event/SPM_PE__e)"
+}&#93;&#93;></ee:set-variable>
+				<ee:set-variable variableName="salesforceOfIntegrationStatus" ><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+&#45;&#45;-
+reqStructureSales(payload) &#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="9f82ca1c-b0be-4acf-b9e2-ab1c1038c351" name="azurestorageFlow" />
+		<ee:transform doc:name="Set email data" doc:id="d23aee77-71f2-4069-a89f-e124377758d8">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+{
+	"integrationId": "25",
+	"fromAddress": "${email.spm.projectsRoles.fromaddress}",
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.ProjectsRolesToAddress default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "b802cef5-2c27-4f5c-84d6-bce432fee168"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[%dw 2.0&#10;output application/dw&#10;&#45;&#45;-&#10;&quot;SELECT id,&#10;name,&#10;SPM_Task_ID__c,&#10;SPM_TaskNumber__c,&#10;RecordType.Name,&#10;ampi__Implementation_Plan__r.SPM_WorkplanProjectNumber__c,&#10;ampi__Parent_Activity__r.SPM_Task_ID__c,&#10;ApprovalStatus__c,&#10;ampi__Project_Objective__r.ampi__Parent_Project_Objective__r.SPM_ResultCode__c,&#10;SPM_ResponsibleOfficer__r.FederationIdentifier,&#10;SPM_OrgPath__c,&#10;SPM_BudgetCentreOrgPath__c,&#10;SPM_PBCycle__r.SPM_TimePeriod__r.name, &#10;SPM_WD_WorkplanTask_ID__C,&#10;SPM_WD_WorkplanTaskHierarchy_ID__C,&#10;SPM_WD_WorkplanTopTask_ID__C,&#10;ampi__Planned_Start_Date__c,&#10;ampi__Planned_End_Date__c,&#10;ampi__Actual_Start_Date__c,&#10;ampi__Actual_End_Date__c,&#10;ampi__Parent_Activity__r.SPM_TaskNumber__c,&#10;SPM_IntegrationStatus__c&quot; ++ &quot; &quot; ++ &quot;FROM ampi__Activity__c &quot; ++ &quot; &quot; ++&#10;&#10;&quot;WHERE id = '&quot; ++ payload.data.payload.SPM_RecordID__c default &quot;&quot; ++ &quot;'&quot;&#93;" doc:name="Set Salesforce Query for Activity Workplan" doc:id="0806302d-7a17-45eb-989e-2d749a9e579d" variableName="salesforceQuery" />
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="ed846a2f-ccb8-4d01-bef2-fc8d0fadd3ce" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries" />
+		<ee:transform doc:name="Set Salesforce Position Query" doc:id="77181155-ddd0-47f2-ab81-58fc032c6374" >
+<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="salesforceQuery" ><![CDATA[%dw 2.0
+output application/dw
+var sfEntries = flatten(vars.salesforceEntries) reduce ($+$)
+&#45;&#45;-
+"SELECT name" ++ " " ++ "FROM spm_position__c" ++ " " ++ "WHERE SPM_PrimaryIncumbant__r.Email = '" ++ sfEntries.SPM_ResponsibleOfficer__r.FederationIdentifier default "" ++ "'"&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="ecede03a-5185-4a7f-a442-2643667bf533" name="generic-execute-salesforce-querySub_Flow" target="positionName" />
+		<flow-ref doc:name="Workplan Task Hierarchy" doc:id="ae5903f0-339f-452e-9830-9e75d9f8f548" name="add-update-workplan-task-hierarchy" target="workplanTaskHierarchy" />
+		<flow-ref doc:name="Workplan task" doc:id="dfc18f6d-b026-4ea1-9af3-7d19fb2086ba" name="add-update-workplan-task" target="workplanTask" />
+		<flow-ref doc:name="Related worktags for Workplan Task" doc:id="af74c3de-c238-4b74-82b7-2b53b11d07ed" name="put-related-worktags-workplan-task" target="relatedWorktagsWorkplanTask" />
+		<flow-ref doc:name="Top Task" doc:id="df49bb22-0ae7-4294-85fa-fdd7ace8b734" name="add-update-top-task" target="topTask" />
+		<flow-ref doc:name="Related worktags for Top Task" doc:id="f0ab0f6b-ec4b-45b4-aace-4aaf1df993ac" name="put-related-worktags-top-task" target="relatedWorktagsTopTask" />
+		<flow-ref doc:name="Assign Task Responsible Officer" doc:id="3721700a-b964-43f5-83fd-88e00ffaebeb" name="assign-role" target="assignTaskResponsibleOfficer" />
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;payload update {    &#10;	case value at .data.payload.SPM_EventType__c -&gt; "${salesforceEvents.mapping.unassignTaskResponsibleOfficer.type}"&#10;}&#93;' doc:name='Set event type unassign task' doc:id="14f251a5-9a2b-4e3c-baea-49f1df21ddeb" />
+		<flow-ref doc:name="Unassign Task Responsible Officer" doc:id="45802a4c-024b-48a4-a816-58d1897f9a5a" name="salesforce-event-processor"/>
+		<choice doc:name="Choice" doc:id="50de950b-641b-41e1-9d6b-c9bbe64e2430" >
+			<when expression="#[vars.statusOfIntegration == 'Successful'&#93;" >
+				<flow-ref doc:name="Generic prepare and send email" doc:id="4786f1b3-8e2d-4d2d-b212-697052538966" name="genericPrepareAndSendEmail" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Message status" doc:id="a11e95db-43c6-4e25-92c3-64ec183cb63f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="0256c021-8a11-4a99-af5c-fcd780992e69" >
+				<flow-ref doc:name="Flow Reference Status" doc:id="87d1e0bb-ce30-402b-bb48-e0e0975d298e" name="inform-salesforce-of-integration-status" />
+				<flow-ref doc:name="Generic prepare and send email" doc:id="514fa272-346b-4a51-91e7-d466e13ef7bf" name="genericPrepareAndSendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"salesforce-event-processor-approved-plan-approval-sync"]<flow name="salesforce-event-processor-approved-plan-approval-sync" doc:id="7a4752c2-e7e5-4ce7-b705-6913a2375f11" >
+		<salesforce:subscribe-channel-listener streamingChannel="/event/SPM_Approved_Plan_Approval_Sync__e" doc:name="Subscribe channel listener Approved_Plan_Approval_Sync__e" doc:id="cb61ccf6-20cb-4451-b224-1ae863d30261" config-ref="Salesforce_Config_Spm" >
+			<non-repeatable-stream />
+		</salesforce:subscribe-channel-listener>
+		
+		<!&#45;&#45;============================================================================================================
+		=== Please do not delete the scheduler and the payload, they serve as sample data to be used for testing ===
+		============================================================================================================ &#45;&#45;>
+		<!&#45;&#45; <scheduler doc:name="Scheduler" doc:id="00ec0208-fcaf-4892-abaa-11936e746ba2" >
+			<scheduling-strategy >
+				<fixed-frequency />
+			</scheduling-strategy>
+		</scheduler>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;  "data": {&#10;    "schema": "0zVnKlpY5TDEQrw&#45;&#45;T3AXw",&#10;    "payload": {&#10;      "SPM_Position_Grade__c": "D1",&#10;      "SPM_ObjectName__c": "ampi__Activity__c",&#10;      "SPM_RecordID__c": "a4O1x000000IY20EAG",&#10;      "SPM_WD_WorkplanTopTask_ID__c": "",&#10;      "SPM_RelatedObjectName__c": "SPM_Position__c",&#10;      "SPM_Related_ExternalID__c": "",&#10;      "SPM_External_ID__c": "",&#10;      "SPM_RelatedRecordID__c": "a5x1x000000D9IBAA0",&#10;      "SPM_Task_ID__c": null,&#10;      "SPM_Task_type__c": "Position",&#10;      "SPM_WD_WorkplanTaskHierarchy_ID__c": "",&#10;      "SPM_Name__c": "43026",&#10;      "SPM_PositionStatus__c": "Filled",&#10;      "CreatedById": "0051x00000EYRF3AAP",&#10;      "CreatedDate": "2024-06-04T11:49:51.994Z",&#10;      "SPM_EventType__c": "Promotion event Change",&#10;      "SPM_Workday_Id__c": "",&#10;      "SPM_WD_WorkplanTask_ID__c": "",&#10;      "SPM_EffectiveDate__c": "2022-01-01"&#10;    },&#10;    "event": {&#10;      "EventUuid": "067d1ed3-8de3-426b-a232-1872f3e1a0ec",&#10;      "replayId": 6974531,&#10;      "EventApiName": "Approved_Plan_Approval_Sync__e"&#10;    }&#10;  },&#10;  "channel": "/event/Approved_Plan_Approval_Sync__e"&#10;}&#93;' doc:name="Set Platform Event" doc:id="b3517c6d-79fd-4418-be45-52f8ad629f34" /> &#45;&#45;>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="84fc4cc7-3447-48ca-8289-06110b06e0e3">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT25" doc:id="6a70e569-69f2-4ee9-9c12-524969c05876">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT25",
+	"action": "SPM Workplan Products/Services and Activities",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Approved Plan Approval Sync (Approved_Plan_Approval_Sync__e) (/event/Approved_Plan_Approval_Sync__e)"
+}&#93;&#93;></ee:set-variable>
+				<ee:set-variable variableName="salesforceOfIntegrationStatus" ><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+&#45;&#45;-
+reqStructureSales(payload) &#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="0660377b-9be5-40b6-8b42-a55cdc0c8955" name="azurestorageFlow" />
+		<ee:transform doc:name="Set email data" doc:id="bf6abdff-d2d9-4a72-af4c-5c6be55ecbee">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+{
+	"integrationId": "25",
+	"fromAddress": "${email.spm.projectsRoles.fromaddress}",
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.ProjectsRolesToAddress default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "2bf635d9-5734-4ec5-ad97-51e859db9776"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[%dw 2.0&#10;output application/dw&#10;&#45;&#45;-&#10;&quot;SELECT id,&#10;name,&#10;SPM_Task_ID__c,&#10;RecordType.Name,&#10;ampi__Implementation_Plan__r.SPM_WorkforcePlanNumber__c,&#10;ampi__Parent_Activity__r.SPM_TaskID__c,&#10;ApprovalStatus__c,&#10;ampi__Actual_End_Date__c,&#10;SPM_ResponsibleOfficer__r.FederationIdentifier,&#10;SPM_OrgPath__c,&#10;SPM_BudgetCentreOrgPath__c,&#10;ampi__Implementation_Plan__r.SPM_ProgrammeBudgetCycle__r.SPM_TimePeriodName__c, &#10;SPM_WD_WorkplanTask_ID__C,&#10;SPM_WD_WorkplanTaskHierarchy_ID__C,&#10;SPM_WD_WorkplanTopTask_ID__C,&#10;ampi__Planned_Start_Date__c,&#10;ampi__Planned_End_Date__c,&#10;ampi__Actual_Start_Date__c,&#10;SPM_IntegrationStatus__c&quot; ++ &quot; &quot; ++ &quot;FROM ampi__Activity__c &quot; ++ &quot; &quot; ++ &quot;WHERE id = '&quot; ++ payload.data.payload.SPM_RecordID__c default &quot;&quot; ++ &quot;'&quot;&#93;" doc:name="Set Salesforce Query for type Workforce plan" doc:id="65f448ac-0c64-4306-803f-dc0537e9a986" variableName="salesforceQuery" />
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="09246fd0-4464-472c-b4ae-6e3235a02d15" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries" />
+		<ee:transform doc:name="Set Salesforce Financial Approval Position Query" doc:id="43fb08ec-3035-47d7-87dd-04fccd46a8ae" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="salesforceQuery" ><![CDATA[%dw 2.0
+output application/dw
+var sfEntries = flatten(vars.salesforceEntries) reduce ($+$)
+&#45;&#45;-
+"SELECT name" ++ " " ++ "FROM spm_position__c" ++ " " ++ "WHERE SPM_PrimaryIncumbant__r.Email = '" ++ sfEntries.SPM_ResponsibleOfficer__r.FederationIdentifier default "" ++ "'"&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="b7b85601-ce01-4617-85ea-4753878488d9" name="generic-execute-salesforce-querySub_Flow" target="positionName" />
+		<ee:transform doc:name="Set Salesforce Funding Source Query" doc:id="dadc2c21-32cc-4a98-b653-7035f693611f">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+output application/dw
+&#45;&#45;-
+"SELECT id, Name, SPM_PlannedCost__r.SPM_PlanningElement__r.RecordType.Name, SPM_PlanningElementName__c, SPM_BudgetCycle__c,  SPM_Award__r.CEM_AwardNumber__c, SPM_Funding_Source_Number__c, SPM_FundingAmount__c, SPM_FundingEndDate__c,  SPM_FundingStartDate__c, SPM_FundingType__c,SPM_PlannedCost__r.SPM_ResultOutput__c,SPM_PlannedCost__r.SPM_PlanningElement__r.ampi__Implementation_Plan__r.SPM_WorkforcePlanNumber__c ,SPM_IntegrationStatus__c,SPM_PlannedCost__r.SPM_PlanningElement__r.ampi__Implementation_Plan__r.SPM_ResponsibleOfficer__r.FederationIdentifier ,SPM_PlannedCost__r.SPM_PlanningElement__r.ampi__Implementation_Plan__r.SPM_OrgPath__c" ++ " " ++ "FROM SPM_FundingSource__c" ++ " " ++ "WHERE SPM_PlanningElementName__c  = '" ++ (payload.data.payload.SPM_Name__c default "") ++ "'"&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="fad19f17-cf15-42e0-9468-47909f33bafd" name="generic-execute-salesforce-querySub_Flow" target="fundingSource" />
+		<flow-ref doc:name="Workplan Task Hierarchy" doc:id="cb30cf7d-7cd6-49dc-a152-8e71cd28e349" name="add-update-workplan-task-hierarchy" target="workplanTaskHierarchy" />
+		<flow-ref doc:name="Call workplanTask" doc:id="ab097061-4811-41ff-8fc0-3d2dd8b52636" name="add-update-workplan-task" target="workplanTask" />
+		<flow-ref doc:name="Related worktags for Workplan Task" doc:id="03f0ae53-ba58-4868-a1a7-6d5113161ddd" name="put-related-worktags-workplan-task" target="relatedWorktagsWorkplanTask" />
+		<flow-ref doc:name="Top Task" doc:id="b868f62a-7431-465f-bbf5-0751046826a8" name="add-update-top-task" target="topTask" />
+		<flow-ref doc:name="Related worktags for Top Task" doc:id="46e1dfb7-851f-4b82-bf62-87b1042eafdb" name="put-related-worktags-top-task" target="relatedWorktagsTopTask" />
+		<flow-ref doc:name="Assign Task Responsible Officer" doc:id="9f11a003-9481-47c1-8ad8-c3aa84187ae6" name="assign-role" target="assignTaskResponsibleOfficer" />
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;payload update {    &#10;	case value at .data.payload.SPM_EventType__c -&gt; "${salesforceEvents.mapping.unassignTaskResponsibleOfficer.type}"&#10;}&#93;' doc:name='Set event type to unassign task' doc:id="06c38fee-c199-41fb-8b9b-a8d84e447edc" />
+		<flow-ref doc:name="Unassign Task Responsible Officer" doc:id="f662342d-f2dc-4225-8ca0-4c31c8222da5" name="salesforce-event-processor"/>
+		<choice doc:name="Choice" doc:id="55b0b2d0-fb82-4f42-9351-f6d3aceeafb6" >
+			<when expression="#[vars.statusOfIntegration == 'Successful'&#93;" >
+				<flow-ref doc:name="Generic prepare and send email" doc:id="d7e4e953-96af-4f3b-aaf2-4217163d94f4" name="genericPrepareAndSendEmail" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Message status" doc:id="6ac911d6-879b-44e6-8f0a-eaf683a1dc9f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="9553c664-3dd7-4b5b-864f-233ac6ba354b" >
+				<flow-ref doc:name="Flow Reference Status" doc:id="5746309d-b37c-4807-9675-6d28da78e60a" name="inform-salesforce-of-integration-status" />
+				<flow-ref doc:name="Generic send email" doc:id="1b48be79-548a-4405-a32b-f0c5d6604715" name="genericPrepareAndSendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+  <sub-flow name="genericPrepareAndSendEmail" doc:id="a4845f82-a7cd-4b36-a4fc-99642ef2c49b">
+    <choice doc:name="Choice" doc:id="aed7b1e8-cce8-4bf9-963e-b51ff9d664aa">
+      <when expression="#[error != null or vars.errorStatus == true]">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SPM] [&quot; ++ vars.emailData.integrationId ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="e3723b40-1f32-41d7-8ade-db00b7867570" variableName="emailSubject"/>
+      </when>
+      <otherwise>
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SPM] [&quot; ++ vars.emailData.integrationId ++ &quot;] [Success]&quot;]" doc:name="emailSubject" doc:id="d7e455c9-c138-4c32-88c3-b385d8e1fa74" variableName="emailSubject"/>
+      </otherwise>
+    </choice>
+    <set-variable value="#[vars.emailData.fromAddress]" doc:name="emailFromAddress" doc:id="e87c863b-265b-4d7d-a784-00ef092e8e70" variableName="fromAddress"/>
+    <set-variable value="#[vars.emailData.toAddress]" doc:name="emailToAddress" doc:id="61621069-2bae-4ff1-aee6-f543bd10e89c" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="7bea432f-6ad5-4e4c-a50e-b35892189c9c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+/*
+* 20241010 - Marius Paraschiv + Update mapping of transaction details
+* 20250402 - Marius Paraschiv + Update mapping to treat multiple scenarios for details
+* 20250609 - Marius Paraschiv + Update error mapping with new case
+* 20251024 - Marius Paraschiv + Update the data mapping for regarding message details
+*/
+output application/json
+---
+{
+	notificationcategory: if(error != null or vars.errorStatus == true) "Error" else "Successful",
+	IntegrationID: vars.emailData.integrationId,
+	IntegrationAction: "",
+	Messageinfo: if(error != null or vars.errorStatus == true) "Error" else "Successful",
+	MessageDetails: if(error != null and typeOf(error.description) ~= 'String') (error.errorMessage.payload.message) default (error.description default '') else "",
+	TransactionDetails: vars.emailData.transactionDetails default
+"<strong><u>Transaction details</u>: </strong><br>
+<br>",
+	filename: (vars.emailData.fileName default vars.emailData.filename),
+	MessageUniqueId: vars.emailData.MessageUniqueId
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="bedef3e1-3e4f-4846-acde-1d6cb6d4e56a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="07d980a8-28e4-4a0f-bdcc-09ad518f5f6d" name="sendEmail"/>
+  </sub-flow>
+  <flow name="salesforce-event-processor-position-to-projects" doc:id="4605cefb-024c-4316-aee5-a6ced141ee88">
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_Approved_Plan_Approval_Sync__e" doc:name="Subscribe channel listener Approved_Plan_Approval_Sync__e" doc:id="b5cbdba0-9553-40ee-b442-36031ae8e849" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="5be4f5fa-133b-42de-9423-51d55edfd6b5">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="1460806d-f447-41ac-8d39-9e1a60578e74" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="46fd3dc6-86e7-4efb-ad53-687d36cbf731">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'177' == 'Off']">
+        <logger level="INFO" doc:name="end processor position to projects" doc:id="20bc5ff3-1022-473f-8576-689571522568" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for position to projects&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT177" doc:id="0a0d7372-df1a-4ca1-9ba3-c9ed3dbbbce0">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT177",
+	"action": "SPM Edit Position Restrictions to Workday",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Approved Plan Approval Sync (Approved_Plan_Approval_Sync__e) (/event/Approved_Plan_Approval_Sync__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload)]]></ee:set-variable>
+            <ee:set-variable variableName="systemNameIntegration"><![CDATA['spm']]></ee:set-variable>
+            <ee:set-variable variableName="integrationId"><![CDATA[Mule::p('integrationId.177')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="55bf8d98-1415-4215-8603-4c8343446e2e" name="azurestorageFlow"/>
+        <ee:transform doc:name="Set Salesforce Query" doc:id="ba8c9bdc-bd30-4588-b91c-8903606d7792">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+output application/dw
+---
+"SELECT
+SPM_First_Level_Supervisor_Org_Unit__r.External_ID__c, SPM_First_Level_Supervisor_Org_Unit__r.SPM_Location__c,
+SPM_OrgPath__c, ampi__Implementation_Plan__r.SPM_OwningOrgUnit__r.CEM_WhoRegionalOffice__c, 
+SPM_First_Level_Supervisor_Org_Unit__r.OwningEntity__c, SPM_First_Level_Supervisor_Org_Unit__r.SPM_CostCenter_External_ID__c,
+ampi__Planned_Start_Date__c, ampi__Planned_End_Date__c, SPM_Role__r.SPM_ExternalID__c,
+SPM_Role__r.Name, SPM_FTE__c, SPM_ContractType__c, SPM_TaskID__c, SPM_Duty_Station__r.SPM_ExternalID__c, 
+SPM_PositionPlanningElementStatus__c, SPM_PositionStatus__c, SPM_EffectiveDate__c,
+Name, SPM_OccupantName__r.SPM_EmployeeNumber__c, SPM_IntegrationStatus__c, id" 
+ ++ " " ++ "FROM ampi__Activity__c" ++ " " ++
+"WHERE id = '" ++ payload.data.payload.SPM_RecordID__c default "" ++ "'"]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Set email data" doc:id="f0d28682-8a73-47c2-b2d4-b867bb02011f">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"integrationId": "177",
+	"fromAddress": "${email.spm.editposition.fromaddress}",
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.ToAddressEditPosition default "" as String splitBy(';'),
+	"fileName": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "f3e3f683-2853-4ed3-91a3-aa3d0efa734a"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Generic query Salesforce" doc:id="a8d5d0fe-92a9-468c-a69b-115c39263c92" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+        <choice doc:name="Choice" doc:id="934b7adb-f8bf-4bec-8d6d-4161255731ef">
+          <when expression="#[vars.salesforceEntries.SPM_PositionStatus__c[0] == 'Open' and payload.data.payload.SPM_EventType__c == &quot;suporgchange&quot;]">
+            <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload update {&#10;    case value at .data.payload.SPM_EventType__c -&gt; &quot;${salesforceEvents.mapping.editRestriction.type}&quot;&#10;}]" doc:name="Set Value Event" doc:id="b37fc22d-deed-4e1d-9e11-e05342e01432"/>
+            <flow-ref doc:name="Flow Reference Edit Restriction" doc:id="cea55bb9-9c2a-433c-b548-fc27b3e5c2e5" name="salesforce-event-processor"/>
+            <choice doc:name="Choice" doc:id="cabbb592-1990-413f-ab83-06001316beb4">
+              <when expression="#[vars.statusOfIntegration == 'Successful']">
+                <flow-ref doc:name="Generic send email" doc:id="cd1b075e-a5e5-47f2-a95d-0bb30f97f95a" name="genericPrepareAndSendEmail"/>
+              </when>
+              <otherwise>
+                <logger level="INFO" doc:name="Message status" doc:id="b77a4d43-e4ec-42e5-8bf1-6b07239eaba8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+              </otherwise>
+            </choice>
+          </when>
+          <when expression="#[vars.salesforceEntries.SPM_PositionStatus__c[0] == 'Filled' and payload.data.payload.SPM_EventType__c == &quot;suporgchange&quot;]">
+            <flow-ref doc:name="Flow Reference Identify Worker" doc:id="07ba07d3-9920-4354-a47d-18a146955fb7" name="get-positions" target="ident-worker"/>
+            <flow-ref doc:name="Flow Reference Move Worker" doc:id="55ebd725-5526-4975-8cd9-4e959e18e849" name="move-worker" target="move-worker"/>
+            <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload update {&#10;    case value at .data.payload.SPM_EventType__c -&gt; &quot;${salesforceEvents.mapping.editRestriction.type}&quot;&#10;}]" doc:name="Set Value Event" doc:id="9da0d4df-c21a-4311-8a4b-59202ac9484f"/>
+            <flow-ref doc:name="Flow Reference Edit Restriction" doc:id="b7824e6f-cc98-44b6-b991-7fc8589cfe43" name="salesforce-event-processor"/>
+            <choice doc:name="Choice" doc:id="241b5af8-18e6-41b9-93ea-efc5100eb14d">
+              <when expression="#[vars.statusOfIntegration == 'Successful']">
+                <flow-ref doc:name="Generic send email" doc:id="ed4e0d2a-1b9e-4337-942e-193719cfb98b" name="genericPrepareAndSendEmail"/>
+              </when>
+              <otherwise>
+                <logger level="INFO" doc:name="Message status" doc:id="053ca00f-dd42-4762-bf76-547623852e48" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+              </otherwise>
+            </choice>
+          </when>
+          <when expression="#[(vars.salesforceEntries.SPM_PositionStatus__c[0] == 'Open' or vars.salesforceEntries.SPM_PositionStatus__c[0] == 'Filled') &#10;and (payload.data.payload.SPM_EventType__c == 'Position PE Plan Approved' or payload.data.payload.SPM_EventType__c == 'dutystationchange' or payload.data.payload.SPM_EventType__c == 'Promotion event Change')]">
+            <choice doc:name="Choice" doc:id="a66429eb-2dfe-40c9-b2a6-85010f0cb0fb">
+              <when expression="#[vars.salesforceEntries.SPM_PositionStatus__c[0] == 'Filled' and payload.data.payload.SPM_EventType__c == &quot;dutystationchange&quot;]">
+                <ee:transform doc:name="Set values Event and Id" doc:id="7b769def-8071-4ede-a2f5-571222c8c8f3">
+                  <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update {
+    case value at .data.payload.SPM_EventType__c -> "${salesforceEvents.mapping.editRestriction.type}"
+}]]></ee:set-payload>
+                  </ee:message>
+                  <ee:variables>
+                    <ee:set-variable variableName="originalSalesforceEventPayload"><![CDATA[payload]]></ee:set-variable>
+                  </ee:variables>
+                </ee:transform>
+                <scatter-gather doc:name="Scatter-Gather" doc:id="9d40ab0b-ef00-4222-8036-1a689c8f8896">
+                  <route>
+                    <flow-ref doc:name="Flow Reference Edit Restriction" doc:id="20bdf16d-07fc-4b40-a9c5-70f83602b53d" name="salesforce-event-processor"/>
+                    <choice doc:name="Choice" doc:id="b6f0304d-2e61-42cb-b1e8-3e1406cd2af4">
+                      <when expression="#[vars.statusOfIntegration == 'Successful']">
+                        <flow-ref doc:name="Generic send email" doc:id="97013706-5cc6-4b0d-ba7b-ca7ef0f4c847" name="genericPrepareAndSendEmail"/>
+                      </when>
+                      <otherwise>
+                        <logger level="INFO" doc:name="Message status" doc:id="2a0e3445-d7ea-4d49-8ef2-0ed3667719d6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+                      </otherwise>
+                    </choice>
+                  </route>
+                  <route>
+                    <flow-ref doc:name="Update SF with Success" doc:id="96a31479-a217-49e5-902b-e360da1b29ff" name="inform-salesforce-of-integration-status"/>
+                    <ee:transform doc:name="Set email data" doc:id="17051ec8-7065-4584-a756-58fd1d4a7ddd">
+                      <ee:message/>
+                      <ee:variables>
+                        <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"integrationId": "177",
+	"fromAddress": "${email.spm.editposition.fromaddress}",
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.ToHrAddressEditPosition default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "f3e3f683-2853-4ed3-91a3-aa3d0efa734a"
+}]]></ee:set-variable>
+                      </ee:variables>
+                    </ee:transform>
+                    <flow-ref doc:name="Send Notification" doc:id="bf66436f-9b7e-411e-a39f-a018d67c2cda" name="hrNotificationPrepareAndSendEmail"/>
+                  </route>
+                </scatter-gather>
+              </when>
+              <when expression="#[vars.salesforceEntries.SPM_PositionStatus__c[0] == 'Open' and payload.data.payload.SPM_EventType__c == &quot;dutystationchange&quot;]">
+                <scatter-gather doc:name="Scatter-Gather" doc:id="fc2c6a3e-72ec-4115-80b4-02cc89c9623b">
+                  <route>
+                    <ee:transform doc:name="Set values Event and Id" doc:id="0fd44108-adf5-46f1-ac95-92ca2c04b495">
+                      <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update {
+    case value at .data.payload.SPM_EventType__c -> "${salesforceEvents.mapping.orgAssignment.type}"
+}]]></ee:set-payload>
+                      </ee:message>
+                      <ee:variables>
+                        <ee:set-variable variableName="originalSalesforceEventPayload"><![CDATA[payload]]></ee:set-variable>
+                      </ee:variables>
+                    </ee:transform>
+                    <flow-ref doc:name="Flow Reference Org Assign" doc:id="9e0810ed-2089-4adc-96be-e8ef48785d40" name="salesforce-event-processor"/>
+                    <choice doc:name="Choice" doc:id="e01f52c2-11ca-45f6-8454-a008adf99ddd">
+                      <when expression="#[vars.statusOfIntegration == 'Successful']">
+                        <flow-ref doc:name="Generic send email" doc:id="d2386339-a910-4a12-80f3-5b5e688c3550" name="genericPrepareAndSendEmail"/>
+                      </when>
+                      <otherwise>
+                        <logger level="INFO" doc:name="Message status" doc:id="169727a3-234d-49c7-bb74-7c902b9706d1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+                      </otherwise>
+                    </choice>
+                  </route>
+                  <route>
+                    <ee:transform doc:name="Set values Event and Id" doc:id="3b4d23f8-04dc-4798-8a52-31f7e8ffb6ab">
+                      <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update {
+    case value at .data.payload.SPM_EventType__c -> "${salesforceEvents.mapping.editRestriction.type}"
+}]]></ee:set-payload>
+                      </ee:message>
+                      <ee:variables>
+                        <ee:set-variable variableName="originalSalesforceEventPayload"><![CDATA[payload]]></ee:set-variable>
+                      </ee:variables>
+                    </ee:transform>
+                    <flow-ref doc:name="Flow Reference Edit Restriction" doc:id="de261c19-fe60-47b8-9522-57dd160e620a" name="salesforce-event-processor"/>
+                    <choice doc:name="Choice1" doc:id="6293094b-b15e-4d7b-a6e5-a7e7d5e6b81e">
+                      <when expression="#[vars.statusOfIntegration == 'Successful']">
+                        <flow-ref doc:name="Generic send email" doc:id="96be3693-1c35-4b05-99de-8d22410506e4" name="genericPrepareAndSendEmail"/>
+                      </when>
+                      <otherwise>
+                        <logger level="INFO" doc:name="Message status" doc:id="aceed87e-9862-4fd9-ae46-06c0880374aa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+                      </otherwise>
+                    </choice>
+                  </route>
+                </scatter-gather>
+              </when>
+              <when expression="#[(vars.salesforceEntries.SPM_PositionStatus__c[0] == 'Filled' or vars.salesforceEntries.SPM_PositionStatus__c[0] == 'Open') and (payload.data.payload.SPM_EventType__c == 'Position PE Plan Approved' or payload.data.payload.SPM_EventType__c == 'Promotion event Change')]">
+                <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload update {&#10;    case value at .data.payload.SPM_EventType__c -&gt; &quot;${salesforceEvents.mapping.editRestriction.type}&quot;&#10;}]" doc:name="Set Value Event" doc:id="f72ae979-9aa0-4db8-9daa-da89eacde301"/>
+                <flow-ref doc:name="Flow Reference Edit Restriction" doc:id="c914dcac-fe75-41d7-a737-ea7cbdaceb85" name="salesforce-event-processor"/>
+                <choice doc:name="Choice" doc:id="b9572e90-cfe7-41b5-94de-24e5f16b105f">
+                  <when expression="#[vars.statusOfIntegration == 'Successful']">
+                    <flow-ref doc:name="Generic send email" doc:id="fd4c963c-95e8-4295-94a2-cc97ff6b260b" name="genericPrepareAndSendEmail"/>
+                  </when>
+                  <otherwise>
+                    <logger level="INFO" doc:name="Message status" doc:id="88f684f5-915b-4e40-9320-8861249a8b27" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+                  </otherwise>
+                </choice>
+              </when>
+              <otherwise>
+                <raise-error doc:name="Raise message" doc:id="e56962ac-d131-4ae3-9871-2caee29fff83" type="ANY" description="&quot;No valid value for status position or event.&quot;"/>
+              </otherwise>
+            </choice>
+          </when>
+          <otherwise>
+            <raise-error doc:name="Raise message" doc:id="03e5bfab-1546-4fea-8f46-1a037dfedaf2" type="ANY" description="&quot;No valid value for status position or event.&quot;"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="f023faa1-6b7e-4a75-89ac-242c929a1883">
+        <flow-ref doc:name="Flow Reference Status" doc:id="afcefcf7-dbea-4d82-a600-e25a70261034" name="inform-salesforce-of-integration-status"/>
+        <flow-ref doc:name="Generic send email" doc:id="189ea7e6-6474-4dd9-8ebe-4a0b5cb19507" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="hrNotificationPrepareAndSendEmail" doc:id="d1bc1293-fe21-48fa-bd2b-12e72fd79f49">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SPM] [&quot; ++ vars.emailData.integrationId ++ &quot;] [Duty Station]&quot;]" doc:name="emailSubject" doc:id="db709f45-1a60-429a-bede-87c168c002ca" variableName="emailSubject"/>
+    <set-variable value="#[vars.emailData.fromAddress]" doc:name="emailFromAddress" doc:id="70acc157-4ced-41fd-8368-c219a714a41c" variableName="fromAddress"/>
+    <set-variable value="#[vars.emailData.toAddress]" doc:name="emailToAddress" doc:id="3627f7e1-73b1-4fce-ac4b-ec39af9a0184" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="19c97d35-b9e0-44a8-bf81-ecc97c9af6ab">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Duty Station",
+	IntegrationID: vars.emailData.integrationId,
+	IntegrationAction: "",
+	Messageinfo: "Please update the Duty Station for the Position.",
+	MessageDetails: 'Position Number: ' ++  (vars.salesforceEntries[0].Name default '') ++ ' Duty Station Code: ' ++ (vars.salesforceEntries[0].SPM_Duty_Station__r.SPM_ExternalID__c default ''), 
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>",
+	filename: vars.emailData.fileName,
+	MessageUniqueId: vars.emailData.MessageUniqueId
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="6bb82fa6-3eba-4f0f-8381-685e91b63fcf">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="59b5b9ba-d97e-414b-8043-ebb3f6e0081e" name="sendEmail"/>
+  </sub-flow>
+  <flow name="salesforce-event-processor-org-unit" doc:id="29c8e6f8-76d2-4ae4-9fb6-0cedc796db25">
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_Sync_Approved_Workforce_org_unit__e" doc:name="Subscribe channel listener SPM_Sync_Approved_Workforce_org_unit__e" doc:id="20d574f1-8bdf-4c3c-abd6-2cd9cd0c56ba" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <!--
+	    ============================================================================================================
+		=== Please do not delete the scheduler and the payload, they serve as sample data to be used for testing ===
+		============================================================================================================
+    	-->
+    <!-- 		<scheduler doc:name="Scheduler" doc:id="7041e84e-f038-4457-80b7-55ab367289c7">
+			<scheduling-strategy>
+				<fixed-frequency />
+			</scheduling-strategy>
+		</scheduler>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;  "data": {&#10;    "schema": "exiZwbCNRrisu502LYj9mw",&#10;    "payload": {&#10;      "SPM_ObjectName__c": "ampi__Activity__c",&#10;      "SPM_ParentPlanningElementName__c": "test1133f",&#10;      "Name__c": "TestOrgUnit_09_0033",&#10;      "Record_Id__c": "a4O1x000000IY3wEAG",&#10;      "OrgUnit_SPM_Location__c": "Egypt",&#10;      "SPM_Task_ID__c": "TSK-000085",&#10;      "SPM_Abbreviations__c": "TestOr",&#10;      "SPM_ExternalId__c": "12ee444r",&#10;      "CreatedById": "0051x00000EVjSbAAL",&#10;      "SPM_OrgUnitStatus__c": "New",&#10;      "OrgUnit_External_Id__c": "CEM_INT_900",&#10;      "CreatedDate": "2024-03-04T05:44:09.174Z",&#10;      "OwningOrgUnit_ExternalID__c": "CEM_INT_900",&#10;      "SPM_EventType__c": " SPM_OrgUnit",&#10;      "SPM_OrgUnitType__c": "Department",&#10;      "OwningOrgUnit_SPM_Location__c": "Egypt",&#10;      "SPM_EffectiveDate__c": "2024-03-01"&#10;    },&#10;    "event": {&#10;      "EventUuid": "71d7ee94-a5f1-4d53-a117-464bfd8dd0b1",&#10;      "replayId": 6586360,&#10;      "EventApiName": "SPM_Sync_Approved_Workforce_org_unit__e"&#10;    }&#10;  },&#10;  "channel": "/event/SPM_Sync_Approved_Workforce_org_unit__e"&#10;}]' doc:name="Set Platform Event" doc:id="d5eb0576-1557-4522-a27c-98bcd9bba5e9" /> -->
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="299b0b32-87f5-4185-a69e-34b86848cf72">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="fcfda950-8792-4c7f-b04f-34959403326a" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="ea49a0b0-4dda-4722-9289-873ffb8b96f4">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'28a' == 'Off']">
+        <logger level="INFO" doc:name="end organization unit" doc:id="1bdd186c-1af4-4cce-81b6-a7a663a6f67e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for organization unit&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT28" doc:id="acba1700-edf9-4c87-8bbf-8f43694f8d7b">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT28",
+	"action": "SPM Budgeted Positions to Workday (org unit)",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Sync Approved Workforce org unit (SPM_Sync_Approved_Workforce_org_unit__e) (/event/SPM_Sync_Approved_Workforce_org_unit__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) ]]></ee:set-variable>
+            <ee:set-variable variableName="systemNameIntegration"><![CDATA['spm']]></ee:set-variable>
+            <ee:set-variable variableName="integrationId"><![CDATA['28a']]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="90c96bc5-bc66-494b-ac3b-fb4c70f6cb32" name="azurestorageFlow"/>
+        <choice doc:name="Is it a new org ?" doc:id="7f063631-84f5-4c39-a0a5-fa51aee36a53">
+          <when expression="#[lower(payload.data.payload.SPM_OrgUnitStatus__c) == &quot;new&quot;]">
+            <ee:transform doc:name="Set email data" doc:id="86fbe3ba-a63f-4378-8b8c-ce2ba257261e">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"integrationId": "28",
+	"fromAddress": Mule::p('email.spm.orgUnitPosition.fromaddress'),
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.OrgUnitToAddress default "" as String splitBy(';'),
+	"fileName": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "d5ccd4e5-f7a0-41ae-860f-a31cfa4c9dfd"
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <set-variable value="#[%dw 2.0&#10;output application/dw&#10;---&#10;&quot;SELECT Name,&#10;SPM_Abbreviations__c,&#10;SPM_OrgUnitStatus__c,&#10;SPM_OrgUnitType__c,&#10;SPM_ParentPlanningElementName__c,SPM_EffectiveDate__c,&#10;ampi__Parent_Activity__r.SPM_OrgUnit__r.External_ID__c,&#10;ampi__Parent_Activity__r.SPM_OrgUnit__r.SPM_Location__c,&#10;ampi__Parent_Activity__r.SPM_OrgUnit__r.CEM_WhoRegionalOffice__c,&#10;ampi__Parent_Activity__r.SPM_OrgUnit__r.SPM_CostCenter_External_ID__c,&#10;SPM_IntegrationStatus__c&quot; ++ &quot; &quot; ++ &quot;FROM ampi__Activity__c&quot; ++ &quot; &quot; ++&#10;&#10;&quot;WHERE id = '&quot; ++ payload.data.payload.SPM_RecordID__c default &quot;&quot; ++ &quot;'&quot;]" doc:name="Set Salesforce Query for Org Unit" doc:id="97e59aba-c1d4-4703-b6dd-ca393f47782e" variableName="salesforceQuery"/>
+            <flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="f15ee2b5-b553-404c-b5ed-6bbd6c99ede5" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+            <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload update {        &#10;    case value at .data.payload.SPM_EventType__c -&gt; &quot;${salesforceEvents.mapping.createOrgUnit.type}&quot;&#10;}]" doc:name="Set event Org Unit" doc:id="c508540e-6f14-46d1-b37f-e2259b02c21e"/>
+            <flow-ref doc:name="Call create org unit" doc:id="4ed6704a-96f4-4a03-9fb5-594fadd86930" name="salesforce-event-processor"/>
+            <choice doc:name="Choice" doc:id="82362821-29a2-4d2e-b550-bfd630bcd2b0">
+              <when expression="#[vars.statusOfIntegration == 'Successful']">
+                <flow-ref doc:name="Generic send email" doc:id="f0f801ca-0a29-4ab3-b083-0041e43c3805" name="genericPrepareAndSendEmail"/>
+              </when>
+              <otherwise>
+                <logger level="INFO" doc:name="Message status" doc:id="e7751318-3785-42b0-82d7-a7c40ea4b8c8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+              </otherwise>
+            </choice>
+          </when>
+          <otherwise>
+            <ee:transform doc:name="Set email data" doc:id="ccf65cdf-ac5e-46f2-a55c-1947e3375358">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable resource="dwl/org-unit-is-not-new.dwl" variableName="emailData"/>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="Send error e-mail" doc:id="dbded3eb-52d4-44be-81ba-333a8fd8fe0d" name="genericPrepareAndSendEmail"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d5d45cbf-2a18-4dc3-a09e-6b7fe961dd66">
+        <flow-ref doc:name="Flow Reference Status" doc:id="424415d0-7c3f-43c5-acae-d7955d8630f3" name="inform-salesforce-of-integration-status"/>
+        <flow-ref doc:name="Generic send email" doc:id="8843442b-914d-4f3c-b9ae-6d535b5d0c1c" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-processor-create-position" doc:id="991942b2-9399-4cb2-af6a-c99c03f9b822">
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_Sync_Approved_Workforce_Position__e" doc:name="Subscribe channel listener SPM_Sync_Approved_Workforce_Position__e" doc:id="17fbd80c-c835-4bb1-84f0-5eac530b1589" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <!-- ============================================================================================================
+		=== Please do not delete the scheduler and the payload, they serve as sample data to be used for testing ===
+		============================================================================================================ -->
+    <!-- 		<scheduler doc:name="Scheduler" doc:id="bd1159c1-d139-47df-9f8b-4428cb59599b">
+			<scheduling-strategy>
+				<fixed-frequency />
+			</scheduling-strategy>
+		</scheduler>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;  "data": {&#10;    "schema": "exiZwbCNRrisu502LYj9mw",&#10;    "payload": {&#10;      "SPM_ObjectName__c": "ampi__Activity__c",&#10;      "SPM_ParentPlanningElementName__c": "test1133f",&#10;      "Name__c": "TestOrgUnit_09_0033",&#10;      "Record_Id__c": "a4O1x000000IY3wEAG",&#10;      "OrgUnit_SPM_Location__c": "Egypt",&#10;      "SPM_Task_ID__c": "TSK-000085",&#10;      "SPM_Abbreviations__c": "TestOr",&#10;      "SPM_ExternalId__c": "12ee444r",&#10;      "CreatedById": "0051x00000EVjSbAAL",&#10;      "SPM_OrgUnitStatus__c": "New",&#10;      "OrgUnit_External_Id__c": "CEM_INT_900",&#10;      "CreatedDate": "2024-03-04T05:44:09.174Z",&#10;      "OwningOrgUnit_ExternalID__c": "CEM_INT_900",&#10;      "SPM_EventType__c": " Org Unit",&#10;      "SPM_OrgUnitType__c": "Department",&#10;      "OwningOrgUnit_SPM_Location__c": "Egypt",&#10;      "SPM_EffectiveDate__c": "2024-03-01"&#10;    },&#10;    "event": {&#10;      "EventUuid": "71d7ee94-a5f1-4d53-a117-464bfd8dd0b1",&#10;      "replayId": 6586360,&#10;      "EventApiName": "SPM_Sync_Approved_Workforce_org_unit__e"&#10;    }&#10;  },&#10;  "channel": "/event/SPM_Sync_Approved_Workforce_org_unit__e"&#10;}]' doc:name="Set Platform Event" doc:id="daa3b152-3834-4b09-8d6f-c582aa9f5a61" /> -->
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="ceb8bc9a-95c1-4f5b-9762-2a62f4e6c710">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="13604703-5bef-4deb-a818-3c2da63181a7" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="e6e0d96f-1b02-48c8-8759-4b8d4b6de231">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'28b' == 'Off']">
+        <logger level="INFO" doc:name="end create position" doc:id="04a5a041-1e5e-4f11-960d-dd6a90d70d97" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for create position&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT28" doc:id="6cb9a661-5d83-45d3-adc8-f53521facc31">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT28",
+	"action": "SPM Budgeted Positions to Workday (position)",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Sync Approved Workforce Position (SPM_Sync_Approved_Workforce_Position__e) (/event/SPM_Sync_Approved_Workforce_Position__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) ]]></ee:set-variable>
+            <ee:set-variable variableName="systemNameIntegration"><![CDATA['spm']]></ee:set-variable>
+            <ee:set-variable variableName="integrationId"><![CDATA[Mule::p('integrationId.28b')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="265df630-a79f-4782-ba47-c6ede144ae92" name="azurestorageFlow"/>
+        <ee:transform doc:name="Set email data" doc:id="c48ea626-4c85-4901-b1f7-febde1368e5e">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"integrationId": "28",
+	"fromAddress": Mule::p('email.spm.orgUnitPosition.fromaddress'),
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.CreatePositionToAddress default "" as String splitBy(';'),
+	"fileName": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "8d69f124-b1ef-4d1e-9e97-c0bdff567932"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[%dw 2.0&#10;output application/dw&#10;---&#10;&quot;SELECT ampi__Parent_Activity__r.SPM_OrgUnit__r.External_ID__c,&#10;ampi__Parent_Activity__r.SPM_OrgUnit__r.SPM_Location__c, &#10;SPM_First_Level_Supervisor_Org_Unit__r.CEM_WhoRegionalOffice__c,&#10;SPM_First_Level_Supervisor_Org_Unit__r.SPM_CostCenter_External_ID__c,&#10;SPM_OrgUnit__r.OwningEntity__c,&#10;ampi__Planned_Start_Date__c,&#10;ampi__Planned_End_Date__c,&#10;SPM_Role__r.Name,&#10;SPM_Role__r.SPM_Grade__c,&#10;SPM_Role__r.SPM_ExternalID__c,&#10;SPM_FTE__c,&#10;SPM_ContractType__c,&#10;SPM_TaskID__c,&#10;SPM_Duty_Station__r.SPM_ExternalID__c, &#10;SPM_Task_ID__c, &#10;SPM_PositionPlanningElementStatus__c,&#10;SPM_PositionStatus__c,&#10;SPM_EffectiveDate__c,&#10;Name,&#10;ampi__Implementation_Plan__r.SPM_WorkforcePlanNumber__c,&#10;SPM_IntegrationStatus__c&quot; ++ &quot; &quot; ++ &quot;FROM ampi__Activity__c&quot; ++ &quot; &quot; ++&#10;&quot;WHERE id = '&quot; ++ payload.data.payload.SPM_RecordID__c default &quot;&quot; ++ &quot;'&quot;]" doc:name="Set Salesforce Query for Position" doc:id="2e697563-f755-4355-9c62-db728d30a09a" variableName="salesforceQuery"/>
+        <flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="63205df2-c75f-4051-bfea-aa20b0f7bf61" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+        <choice doc:name="Choice" doc:id="c086328c-76c7-4d46-9347-f055a88a5c29">
+          <when expression="#[vars.salesforceEntries.SPM_PositionStatus__c[0] == 'New']">
+            <ee:transform doc:name="Set Salesforce Major Officer Query" doc:id="2ef8f8f5-fbfe-440c-b266-b9e2c043d11c">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+output application/dw
+var sfEntries = flatten(vars.salesforceEntries) reduce ($+$)
+---
+"SELECT External_ID__c " ++ " " ++ "FROM account" ++ " " ++ "WHERE name = '" ++ sfEntries.SPM_First_Level_Supervisor_Org_Unit__r.CEM_WhoRegionalOffice__c default "" ++ "'"]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="Generic execute Salesforce query flow reference" doc:id="33f08026-d3dd-4ff6-ad2f-4c4a235cb72b" name="generic-execute-salesforce-querySub_Flow" target="majorOffice"/>
+            <flow-ref doc:name="Call find org" doc:id="66b3e5f8-b142-45b2-853d-b14775ac901f" name="find-org-unit" target="findOrgUnit"/>
+            <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload update {     &#10; case value at .data.payload.SPM_EventType__c -&gt; &quot;${salesforceEvents.mapping.createPosition.type}&quot;&#10;}]" doc:name="Set event Create Position" doc:id="399c5d15-1499-4074-9503-e699b52eecb3"/>
+            <flow-ref doc:name="Call create position" doc:id="b0a29baf-9e00-42e1-b6ab-8661e554559a" name="salesforce-event-processor"/>
+            <choice doc:name="Choice" doc:id="487e9312-e622-4f22-ade4-4fc77cf37a66">
+              <when expression="#[vars.statusOfIntegration == 'Successful']">
+                <flow-ref doc:name="Generic send email" doc:id="e8348d87-1758-4c1e-9891-a0c6245cb313" name="genericPrepareAndSendEmail"/>
+              </when>
+              <otherwise>
+                <logger level="INFO" doc:name="Message status" doc:id="2dbcbb3e-9720-47d8-a63c-393225e00b18" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+              </otherwise>
+            </choice>
+          </when>
+          <otherwise>
+            <raise-error doc:name="Raise message" doc:id="1e6df21d-4124-4c11-9bb3-93a84b96c815" type="ANY" description="#[&quot;Position received from the platform event is not new. Id of the record is: &quot; ++ (payload.data.payload.SPM_RecordID__c default &quot;&quot;)]"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ca7ff605-b2fa-4127-b882-758a6d14eabf">
+        <flow-ref doc:name="Flow Reference Status" doc:id="f398afcd-8cca-4e88-83b4-1a297f0c518d" name="inform-salesforce-of-integration-status"/>
+        <flow-ref doc:name="Generic send email" doc:id="b304c639-9e54-4a69-bbb8-82bd25b57b42" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-processor-travel-plan-project" doc:id="740249fc-369a-4c0b-8bda-0ee9c58ac0b5">
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_TravelPlan__e" doc:name="Subscribe channel listener SPM_TravelPlan__e" doc:id="71899f30-67cb-43d0-aa69-d23fa62c6ef0" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="576a6aaf-6dbc-4de4-a9d9-0bbb25f4662a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="20910298-a932-45ec-a597-66cdde806f41" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="4413eb22-41a1-405c-abaf-587915476c05">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'469' == 'Off']">
+        <logger level="INFO" doc:name="end travel plan project" doc:id="2af95724-961b-4336-9739-47525ed12f57" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for travel plan project&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT469" doc:id="a11e8600-522f-4097-ae1a-2c4cd2004a03">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT469",
+	"action": "SPM travel plan to SAP Concur",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Travel Plan (SPM_TravelPlan__e) (/event/SPM_TravelPlan__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) update {
+    case value at .targetId -> 'sap'
+    case value at .details -> value ++ 'SPM_Travel_Request_Number__c': ''
+} 
+]]></ee:set-variable>
+            <ee:set-variable variableName="systemNameIntegration"><![CDATA['spm']]></ee:set-variable>
+            <ee:set-variable variableName="integrationId"><![CDATA[Mule::p('integrationId.469')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="acde4157-3ba2-4607-b26a-6ca638cc8a87" name="azurestorageFlow"/>
+        <ee:transform doc:name="Set email data" doc:id="d851e9d8-e057-4a71-8c5f-7bfafe62a364">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"integrationId": "469",
+	"fromAddress": "${email.spm.travelplan.fromaddress}",
+	"toAddress": vars.globalconfigvariable.Notifications.SPM.ToAddressTravelPlan default "" as String splitBy(';'),
+	"fileName": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "c39afa93-4a85-4a9e-b466-bb37aeaa2cfe"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Flow Reference User Employee" doc:id="f716d5ff-7817-4148-a2cf-a11de8d36e88" name="users-employee" target="idRef" targetValue="#[payload.Resources[0].id]"/>
+        <choice doc:name="Choice" doc:id="4b336c09-a876-4669-9e92-5ddff3b6349c">
+          <when expression="#[!isBlank(vars.idRef)]">
+            <set-variable value="#[%dw 2.0&#10;output application/dw&#10;---&#10;&quot;select SPM_All_Planning_Element__r.SPM_TaskNumber__c, SPM_ProposedAwardNumber__c from SPM_Travel_Plan__c where id = '&quot; ++ (payload.data.payload.SPM_RecordID__c default &quot;&quot;) ++ &quot;'&quot;]" doc:name="set salesforce query" doc:id="bd6218ce-79fd-4cf2-9f48-8ba044881f7f" variableName="salesforceQuery"/>
+            <flow-ref doc:name="execute query salesforce" doc:id="61458615-29cb-43fe-b006-fbaf2474f4b9" name="generic-execute-salesforce-querySub_Flow" target="entries"/>
+            <ee:transform doc:name="set data work parameters" doc:id="6eacb08e-9fe3-4aab-b201-8b2846dc43e0">
+              <ee:message>
+							</ee:message>
+              <ee:variables>
+                <ee:set-variable resource="dwl/mapping/spm2sap/travelPlan/travelPlan.dwl" variableName="extSysQueryParam"/>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="flow sql travel plan" doc:id="5fea80ff-b2dd-4a19-b0bf-b9cd582a57da" name="request-sapi-extsys-sql" target="customIds"/>
+            <flow-ref doc:name="Flow Reference Sap Task and grant" doc:id="ddcf88bd-62db-4cac-a0e2-f54e5d74b5db" name="sap-task-and-grant"/>
+            <choice doc:name="Choice" doc:id="579a38ef-6ee2-4c05-9dca-444af534cbff">
+              <when expression="#[!isEmpty(vars.concurTask.content[0].id) and !isEmpty(vars.concurGrant.content[0].id)]">
+                <flow-ref doc:name="Flow Reference Travel Request" doc:id="604d2833-09d1-4912-ae4c-43daafb7791d" name="travel-request" target="travel"/>
+                <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload update {    &#10; case value at .data.payload.SPM_EventType__c -&gt; &quot;${salesforceEvents.mapping.travelplan.type}&quot;&#10;}]" doc:name="Set Value Event" doc:id="6560a865-5680-4837-959a-4c392ac3a08e"/>
+                <flow-ref doc:name="Flow Reference Expenses" doc:id="4b9276d6-9914-420e-97aa-13861d667f70" name="salesforce-event-processor"/>
+                <choice doc:name="Choice" doc:id="2b247dd1-fd0e-4147-b345-a421385176d3">
+                  <when expression="#[vars.statusOfIntegration == 'Successful']">
+                    <flow-ref doc:name="Generic send email" doc:id="3c540aae-5c0c-4ad2-9c48-f2bcc5259956" name="genericPrepareAndSendEmail"/>
+                  </when>
+                  <otherwise>
+                    <logger level="INFO" doc:name="Message status" doc:id="fa21ed56-ef0b-49f1-bdff-e59e028d4369" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}]"/>
+                  </otherwise>
+                </choice>
+              </when>
+              <otherwise>
+                <raise-error doc:name="Raise message" doc:id="47f9f64c-5703-4f25-afec-8fac1c635c24" type="ANY" description="#[&quot;PTA entered in SPM is not valid in Concur&quot;]"/>
+              </otherwise>
+            </choice>
+          </when>
+          <otherwise>
+            <raise-error doc:name="Raise message" doc:id="90c24772-21ac-4972-bbd4-f237f5af0c06" type="ANY" description="&quot;There is no valid value for user id.&quot;"/>
+          </otherwise>
+        </choice>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="5d4bee04-d6db-4a20-9d52-ad50d42b61c3">
+        <flow-ref doc:name="Flow Reference Status" doc:id="41453e61-7dd5-4a39-b9c0-380739885458" name="inform-salesforce-of-integration-status"/>
+        <flow-ref doc:name="Generic send email" doc:id="3a745c8f-0368-4693-855d-790ba44d7359" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <!-- 20250625 - ramya shenoy - commenting this as INT 103 AA+ will be replacing INT 103. Hence, descoped -->
+  <!-- [STUDIO:"salesforce-event-processor-cem-sponsor-project"]<flow name="salesforce-event-processor-cem-sponsor-project" doc:id="fe55b4c5-1ea5-48e8-bfe7-cdebb6291999" >
+		<salesforce:subscribe-channel-listener doc:name="Subscribe channel listener" doc:id="56c06c49-51f5-4e38-b803-69a870b40eb2" config-ref="Salesforce_Config_Cem" streamingChannel="/event/CEM_Awards__e"/>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="240cb990-5554-4d66-bdca-babf60ae5736">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT103" doc:id="03899995-9095-4c2a-837c-c972a4d8bcb2" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="cemProcess" ><![CDATA["cem-processing-event"&#93;&#93;></ee:set-variable>
+				<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+    "intid": "INT103",
+    "action": "SPM travel plan to Workday",
+    "status": "Platform Event from SPM",
+    "logpayload": true,
+    "file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "message": "Event: "
+}&#93;&#93;></ee:set-variable>
+				<ee:set-variable variableName="salesforceOfIntegrationStatus" ><![CDATA[%dw 2.0
+/*
+* 20241015 - Marius Paraschiv + Update mapping of salesforce status of cem integration
+* 20241105 - Marius Paraschiv + Update mapping of status based on object name
+*/
+import * from dwl::salesstatus
+output application/json
+var structCem = reqStructureSales(payload) - 'details' ++ (details: reqStructureSales(payload).details update {
+    case value at .Id -> payload.data.payload.CEM_Award_Id    
+    } mapObject ((sponsor, proces, inOfs) -> 
+    ((proces as String) replace "SPM_IntegrationStatus__c" with "CEM_GSMIntegrationStatus__c"): sponsor 
+)) 
+&#45;&#45;-
+structCem update {
+	case value at .objectName -> payload.data.payload.CEM_ObjectName__c
+    case .details -> structCem.details mapObject ((detailsRef, inputsRef, InxOf) -> 
+    	((inputsRef as String) replace "SPM_ExternalID__c" with "CEM_Award_External_ID__c"): detailsRef)
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="12322b48-5c59-4fe1-84b0-7e28df9a5127" name="azurestorageFlow" />
+		<ee:transform doc:name="Set parameters" doc:id="8da76147-ff30-4453-8d8a-37af076e2e9b" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailData" ><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+{
+    "integrationId": "103",
+    "fromAddress": "${email.spm.cemsponsor.fromaddress}",
+    "toAddress": vars.globalconfigvariable.Notifications.SPM.ToAddressCemSponsor default "" as String splitBy(';'),
+    "filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "MessageUniqueId": "87a60b6e-a605-4f03-9412-29511621cf3e"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<try doc:name="Try Sponsor" doc:id="b63afd0c-f480-4588-b51c-0286725c7936" >
+			<flow-ref doc:name="Flow Reference Sponsors" doc:id="e5053fce-da25-4e5c-acfe-605809a3a56c" name="get-sponsors" target="sponsors"/>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="153a7bea-e3ab-4398-a61b-db2110523624" >
+					<flow-ref doc:name="Flow Reference Sponsor" doc:id="f78811fb-7fb5-418b-885d-75166c7187fd" name="put-sponsor" target="sponsor"/>
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<try doc:name="Try Grant" doc:id="eab1a27d-2aa8-42a9-af98-2947a3912178" >
+			<flow-ref doc:name="Flow Reference Grants" doc:id="e64a163d-bcab-41d9-8766-dee937318e1d" name="get-grants" target="grants"/>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="3146c9f9-f482-4c7e-a8eb-222b17d2116d" >
+					<flow-ref doc:name="Flow Reference Grant" doc:id="173b5f9f-dc6d-4ca0-af38-23d6bea01643" name="put-grant" target="grant"/>
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<try doc:name="Try A Schedule" doc:id="a84e8b31-8826-4955-aa6a-45b5df0ed864" >
+			<flow-ref doc:name="Flow Reference A Schedules" doc:id="ee730abf-03b5-4c0f-af63-dc71068fd902" name="get-award-schedules" target="award-schedules"/>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="6595d454-2fcc-438d-adaf-be3011b09147" >
+					<flow-ref doc:name="Flow Reference A Schedule" doc:id="2c6a108b-964a-495d-a98c-869fd4255a42" name="put-award-schedule" target="award-schedule"/>
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<try doc:name="Try Award" doc:id="b54d3368-097b-46a9-b7de-6417505243c7" >
+			<flow-ref doc:name="Flow Reference Awards" doc:id="a3f4b045-45e8-4ee2-a9f4-497d7a797ed4" name="get-awards"/>
+			<flow-ref doc:name="Flow Reference Status" doc:id="57f089ca-b868-4e35-b9af-05c3baa9137c" name="inform-salesforce-of-integration-status"/>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="02914551-1382-429b-bd1f-555afe7e21be" >
+					<ee:transform doc:name="Set Value Event" doc:id="4574e9a7-2a78-4b27-883e-c18f84f863fc" >
+						<ee:message >
+							<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload update {
+    case value at .data.payload.SPM_EventType__c! -> "${salesforceEvents.mapping.cemsponsor.type}"
+	case value at .data.payload.Cem_Award_Schedule_Id! -> vars.'award-schedule'..Award_Schedule_Reference.*ID filter ($.@'type' == "Award_Schedule_Reference_ID") reduce $
+}&#93;&#93;></ee:set-payload>
+						</ee:message>
+						<ee:variables >
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="Flow Reference Awards" doc:id="877ca4c7-d648-44ad-bf0a-b62a400347b4" name="salesforce-event-processor"/>
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<choice doc:name="Choice" doc:id="c39a4959-6df9-452f-a9a0-752c068594f5" >
+			<when expression="#[vars.statusOfIntegration == 'Successful'&#93;" >
+				<flow-ref doc:name="Generic send email" doc:id="767f54b1-0b29-46aa-b9ad-25fae1e0414a" name="genericPrepareAndSendEmail" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Message status" doc:id="ff352346-a4fa-4d84-a2c2-ee1007176024" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Status of integration is not succeeded.&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="aa310d54-251d-4d59-a452-717d7fc410a1" >
+				<flow-ref doc:name="Flow Reference Status" doc:id="bde519df-3f52-4d6a-8559-cc1463f49090" name="inform-salesforce-of-integration-status" />
+				<flow-ref doc:name="Generic send email" doc:id="bb17de1f-7a36-4706-886a-21228e00ff19" name="genericPrepareAndSendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+  <flow name="salesforce-event-processor-award-activation-request" doc:id="567dab10-10c5-42a3-b575-6cec3bad379e">
+    <salesforce:subscribe-channel-listener doc:name="award activation request subscribe channel listener" doc:id="510550ba-2b5c-4704-889a-2b89d708e2c3" config-ref="Salesforce_Config_Cem" streamingChannel="/event/CEM_Awards__e"/>
+    <logger level="INFO" doc:name="received platform event" doc:id="502b978d-c260-4930-8eaf-1c5bc058b145" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Received platform event for Award Activation Request&quot; &#10;}]"/>
+    <ee:transform doc:name="read global property and set a variable" doc:id="7c877b30-e321-42b2-9844-d84894a3a50b">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="a20477d5-af58-4604-9c30-f105dcc25b49" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="ee19d545-345d-4046-a168-c9eb015f6846">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'103aa' == 'Off']">
+        <logger level="INFO" doc:name="end processor award activation" doc:id="e88b03fb-6a3b-435e-a783-660318fb07fd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for award activation&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="build info to be loged in azure table int103aa+" doc:id="ebc85af1-0b16-4a5c-b6ca-c5fd3e4c9945">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "INT103AA+",
+    "action": "Award creation in GSM from the Award in CEM",
+    "status": "Platform Event from CEM",
+    "logpayload": true,
+    "file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "message": "Event: "
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="add record in azure table" doc:id="f493b6c7-025e-4d27-b521-3cd31219d602" name="azurestorageFlow"/>
+        <ee:transform doc:name="store batch id and record id from cem" doc:id="d4ce64da-4ea0-4e0e-9629-b4f48ac0b8e8">
+          <ee:message>
+			</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="batchId"><![CDATA[%dw 2.0
+output application/java
+---
+payload.data.event.EventUuid]]></ee:set-variable>
+            <ee:set-variable variableName="id"><![CDATA[%dw 2.0
+output application/java
+---
+payload.data.payload.'CEM_RecordID__c']]></ee:set-variable>
+            <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+output application/java
+---
+p("integrationId.103aa")]]></ee:set-variable>
+            <ee:set-variable variableName="eventType"><![CDATA[%dw 2.0
+output application/java
+---
+payload.data.payload.'CEM_Event_Type__c']]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="cem query parameters to retrieve award details" doc:id="797a178d-1f9a-462d-a52c-089587d657b1">
+          <ee:message>
+			</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="sfQueryParams"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ */
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).awardTransactionName')
+}]]></ee:set-variable>
+            <ee:set-variable variableName="sfQueryIds"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"id": [vars.id]
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="a530c980-6494-4146-afc2-87a0f8c654a1">
+          <flow-ref doc:name="retrieve award details from cem with record id" doc:id="4689d637-32cd-4402-a28d-feee45b3e5fa" name="query-to-salesforce" target="cemAwardsQueryResponse"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="483b3186-3b6d-45c7-8dbe-deaa4dcfad9b">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;103 AA+&quot;,&#10; integrationAction: &quot;Award creation in GSM from the Award in CEM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred while retrieving the award data from CEM&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10; messageUniqueId: &quot;b87a9246-ca82-44e8-ac9c-9b3b7c8d69a4&quot;&#10;}]" doc:name="email content details" doc:id="bc145371-0bb7-407f-b2de-3e9b348054cc" variableName="emailContentDetails"/>
+              <raise-error doc:name="cem failure" doc:id="c75ea9cb-3ba8-46ee-b29a-7ebe49affc0f" type="CEM_CUSTOM:FAILURE"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="cem query parameters to retrieve payment term details" doc:id="497cadb1-f557-4017-b14d-7a7a36dccbed">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="sfQueryParams"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ */
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).paymentTermTransactionName')
+}]]></ee:set-variable>
+            <ee:set-variable variableName="sfQueryIds"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"id": [vars.id]
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="3cfd9213-8d82-41a7-994b-7aa7517380b9">
+          <flow-ref doc:name="retrieve payment term details from cem with record id" doc:id="e93a689b-0f18-4114-a546-3cd9ceb9694f" name="query-to-salesforce" target="cemPaymentTermsQueryResponse"/>
+          <ee:transform doc:name="store record ids of payment term" doc:id="388321a5-3c3b-4a2a-b286-ba9c109de4b1">
+            <ee:message>
+				</ee:message>
+            <ee:variables>
+              <ee:set-variable variableName="paymentId"><![CDATA[%dw 2.0
+output application/json
+---
+vars.cemPaymentTermsQueryResponse.id]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="be33b13c-e1d9-4cbc-b4fb-3baa83e68f26">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;103 AA+&quot;,&#10;  integrationAction: &quot;Award creation in GSM from the Award in CEM&quot;,&#10;  messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.message != null) (&quot;&lt;br&gt;&quot;  ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10;  messageDetails: &quot;Failure occurred while retrieving the payment term data from CEM&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10;  messageUniqueId: &quot;05ecb4cd-53f6-4d95-bc3c-fc0197a7c09a&quot;&#10;}]" doc:name="email content details" doc:id="c0eeb7a8-eba4-463b-a7a8-24bf48c254d5" variableName="emailContentDetails"/>
+              <raise-error doc:name="cem failure" doc:id="7103a91c-9a95-46fc-9542-8ac7fd2d9725" type="CEM_CUSTOM:FAILURE"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <choice doc:name="payment term data available?" doc:id="6fa29d0e-fdbe-4323-b11d-527e82e58c1f">
+          <when expression="#[sizeOf(vars.cemPaymentTermsQueryResponse)&gt;0]">
+            <ee:transform doc:name="gsm inbound query params and body for payment term" doc:id="72f7b255-c8f2-4458-be7f-97f81aeb712e">
+              <ee:message>
+			</ee:message>
+              <ee:variables>
+                <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ */
+--- 
+{
+	"intId" : vars.intId,	
+	"batchId": vars.batchId,
+	"transactionName": p('$(vars.intId).gsmPaymentTransactionName')
+}]]></ee:set-variable>
+                <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+output application/json
+---
+vars.cemPaymentTermsQueryResponse]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <try doc:name="Try" doc:id="5a1bddf3-1293-4410-ac4d-5969a8fceeba">
+              <flow-ref doc:name="gsm inbound for payment term" doc:id="818216d9-edca-4fe6-98a7-629eacde8922" name="request-sapi-gsm-genericinbound"/>
+              <error-handler>
+                <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="a786ab45-b935-4339-95a1-8df9e646779d">
+                  <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;103 AA+&quot;,&#10; integrationAction: &quot;Award creation in GSM from the Award in CEM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred while inserting the payment term data to GSM &quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10; messageUniqueId: &quot;476da987-ba1e-4e6e-8287-0d4e454df953&quot;&#10;}]" doc:name="email content details" doc:id="b4baf1cf-0ace-4843-b554-f24c85bf118b" variableName="emailContentDetails"/>
+                  <raise-error doc:name="gsm failure" doc:id="b8d15cda-99ce-47d4-9ffe-a6567b71b226" type="GSM_CUSTOM:FAILURE"/>
+                </on-error-propagate>
+              </error-handler>
+            </try>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="no payment term data" doc:id="d07e87b1-d460-4cbf-ba91-4c419686b4d9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No payment term data corresponding to the id&quot; &#10;}]"/>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="gsm inbound query params and body for award" doc:id="ea4747c8-72c5-4d4c-95a8-5cf4fa42d624">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+output application/json
+---
+vars.cemAwardsQueryResponse]]></ee:set-variable>
+            <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ * 20250908 - ramya shenoy - updated query param for pooled award requirement CR#4003
+ */
+---
+{
+	"intId": vars.intId,
+	"batchId": vars.batchId,
+	"transactionName": p('$(vars.intId).gsmAwardTransactionName'),
+	"propertyName": p('$(vars.intId).gsmPaymentTransactionName'),
+	"propertyValue": if ( sizeOf(vars.cemPaymentTermsQueryResponse)>0 ) "true" else "false",
+	"eventType": vars.eventType
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="acb2e8a4-29f1-452e-8736-5170ec4f14e8">
+          <flow-ref doc:name="gsm inbound for award" doc:id="ec1e15c9-78c8-48c9-8c0c-0220dd547449" name="request-sapi-gsm-genericinbound" target="gsmInboundResponse"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="20a5efb8-8ef3-4539-a72a-c18a6bfa6c58" when="#[error.errorMessage.payload.message == 'Error in Executing GSM package with Error message: Error from SP']">
+              <ee:transform doc:name="gsm inbound status query params" doc:id="6d26864d-fd03-448c-a248-4ac05893f535">
+                <ee:message>
+						</ee:message>
+                <ee:variables>
+                  <ee:set-variable variableName="gsmInboundStatusQueryParam"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ */
+---
+{
+	"intId" : vars.intId,	
+	"batchId": vars.batchId,
+	"transactionName": p('$(vars.intId).gsmAwardTransactionName')
+}]]></ee:set-variable>
+                </ee:variables>
+              </ee:transform>
+              <flow-ref doc:name="get gsm generic inbound status" doc:id="e6bdf4f6-40ba-4275-a73b-940923dd861b" name="request-sapi-gsm-genericinboundstatus" target="gsmInboundResponse"/>
+            </on-error-continue>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="2e00fe57-d9db-42fd-967b-8e196e3be7fe">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;103 AA+&quot;,&#10;  integrationAction: &quot;Award creation in GSM from the Award in CEM&quot;,&#10;  messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.message != null) (&quot;&lt;br&gt;&quot;  ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10;  messageDetails: &quot;Failure occurred while inserting the award data to GSM &quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10;  messageUniqueId: &quot;c67ff4a6-79d8-441e-9bf4-0d59cd017d37&quot;&#10;}]" doc:name="email content details" doc:id="0edbbea9-7d52-4eb1-bfa3-aecadcbc45e5" variableName="emailContentDetails"/>
+              <raise-error doc:name="gsm failure" doc:id="40f961b9-81a1-4eef-9bd7-ff8ef25f43c1" type="GSM_CUSTOM:FAILURE"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <logger level="INFO" doc:name="info message gsm" doc:id="8a3f8146-fee1-4e4a-8f1a-cf1db0349b00" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': vars.gsmInboundResponse &#10;}]"/>
+        <ee:transform doc:name="cem upsert body for award" doc:id="b191f1a0-d028-4dcb-80af-9214be2bd74b">
+          <ee:message>
+			</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/awardActivation/cem_award_upsert_statusBody.dwl" variableName="sfUpsertBody"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="cem upsert query param" doc:id="28776526-1089-4cc9-8105-3a54b78ac0a6">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="sfUpsertQueryParams"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ * 20250908 - ramya shenoy - added property for Pooled award requirement CR#4003
+ * 20251103 - Paraschiv Marius - update the mapping regarding used case for status
+ */
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).awardTransactionName'),
+	"status_flag": if(isEmpty(vars.gsmInboundResponse.errorMessage) and vars.gsmInboundResponse != []) "P" else "F",
+	"eventType": vars.eventType
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="22250f80-6732-4fa5-bd80-0930184957b0">
+          <logger level="INFO" doc:name="start upsert cem" doc:id="eeb65d93-fe17-4146-acf0-73fc215c2a8c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start upsert award to cem&quot; &#10;}]"/>
+          <flow-ref doc:name="upsert award creation status to cem" doc:id="b5d4b55f-bc61-4e5f-a7c7-f1f316db1db9" name="upsert-to-salesforce" target="cemUpsertResponse"/>
+          <choice doc:name="status update failure in success response?" doc:id="fb73db9d-ce54-431e-89aa-dc6b53f0f424">
+            <when expression="#[vars.cemUpsertResponse.successful == false]">
+              <raise-error doc:name="cem failure" doc:id="6bfcbfab-e1dc-4119-bd76-0c0a2617eb36" type="CEM_CUSTOM:FAILURE"/>
+            </when>
+            <otherwise>
+              <choice doc:name="Choice" doc:id="fa5a1299-ede3-4815-a0de-7584fa056fec">
+                <when expression="#[(vars.gsmInboundResponse == []) or (sizeOf(vars.gsmInboundResponse filter ($.statusFlag != 'P')) &gt; 0)]">
+                  <set-variable value="#[true]" doc:name="set data message" doc:id="00355b0c-5f42-473b-8ff0-ea77a7ef07c3" variableName="dataGsmMessages"/>
+                  <raise-error doc:name="cem upsert failure" doc:id="0e177b69-0a00-4268-baab-7c622efcccaa" type="CEM_CUSTOM:FAILURE"/>
+                </when>
+                <otherwise>
+                  <logger level="INFO" doc:name="successful status update" doc:id="4b731e66-7f97-40d2-8ced-aa8e6499a098" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Successful status update to CEM&quot; &#10;}]"/>
+                </otherwise>
+              </choice>
+            </otherwise>
+          </choice>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ce333a31-1571-4d34-ae64-964d5b0ac36c">
+              <ee:transform doc:name="data that failed to upsert" doc:id="18166cac-7a06-413a-9fc9-26b4732275fb">
+                <ee:message>
+						</ee:message>
+                <ee:variables>
+                  <ee:set-variable resource="dwl/mapping/awardActivation/cem_award_upsertStatus_failedData.dwl" variableName="failedData"/>
+                </ee:variables>
+              </ee:transform>
+              <choice doc:name="Choice" doc:id="a6d496f1-c5c4-4c8b-a64e-e50ec20f3c7e">
+                <when expression="#[(vars.gsmInboundResponse == []) or (sizeOf(vars.gsmInboundResponse filter ($.statusFlag == 'P')) &gt; 0)]">
+                  <logger level="INFO" doc:name="data attachment" doc:id="c93e0ab2-ccf8-4886-a9ad-fd767df263e5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No attachment with cem failed records&quot; &#10;}]"/>
+                </when>
+                <otherwise>
+                  <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;var eventType = vars.eventType&#10;---&#10;(&#10;  (vars.failedData.awardData ++ vars.failedData.paymentTermData) map ((item) -&gt; {&#10;    (External_ID__c: item.External_ID__c) if((item.&quot;CEM_GSMIntegrationStatus__c&quot; == &quot;Successful&quot;) and eventType == &quot;CEM_Award_Creation&quot;),&#10;    Id: item.Id,&#10;    CEM_GSMIntegrationStatus__c: item.CEM_GSMIntegrationStatus__c,&#10;    (&quot;CEM_GSMIntegrationMessage__c&quot; : item.&quot;CEM_GSMIntegrationMessage__c&quot;) if(item.CEM_GSMIntegrationStatus__c == &quot;Error&quot;)&#10;  })&#10;)]" doc:name="email attachment" doc:id="fdb34554-0204-4b38-9d5d-793f04394dd2" variableName="emailAttachment"/>
+                  <set-variable value="#[&quot;INT103AA+&quot; ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="a3a316e0-8a7e-45b0-8c28-530eef3e6388" variableName="attachmentName"/>
+                </otherwise>
+              </choice>
+              <set-variable value="#[%dw 2.0&#10;/*&#10;* 20251103 - Marius Paraschiv + Update the data mapping for regarding message details&#10;*/&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;103 AA+&quot;,&#10;  integrationAction: &quot;Award creation in GSM from the Award in CEM&quot;,&#10;  messageInfo: if(((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;CEM_CUSTOM:FAILURE&quot;) vars.cemUpsertResponse.items[0].exception.message &#10;  else (((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.message != null) (&quot;&lt;br&gt;&quot;  ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;)),&#10;  messageDetails: if (vars.dataGsmMessages == true) &quot;Error message regarding failed gsm records&quot; else &quot;Failure occurred while updating the award creation status to CEM&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10;  messageUniqueId: &quot;5b2ac72a-f8e7-4804-bbba-5f205e6e7bbb&quot;&#10;}]" doc:name="email content details" doc:id="12c029ec-5c41-49c3-8ae9-062c1e1a788f" variableName="emailContentDetails"/>
+              <raise-error doc:name="cem failure" doc:id="ef3f5cc8-7261-433e-a6e1-e878c7ae0f14" type="CEM_CUSTOM:FAILURE"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <choice doc:name="payment term data available?" doc:id="a55cbef6-c8c6-4879-9a40-120a496babee">
+          <when expression="#[sizeOf(vars.cemPaymentTermsQueryResponse)&gt;0]">
+            <ee:transform doc:name="cem upsert body for payment terms" doc:id="68c3fa85-c417-4de5-ae37-6b3afd635117">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable resource="dwl/mapping/awardActivation/cem_payment_upsert_statusBody.dwl" variableName="sfUpsertBody"/>
+              </ee:variables>
+            </ee:transform>
+            <ee:transform doc:name="cem upsert query param" doc:id="fb808251-9825-4126-a4ac-d5e6455947d1">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="sfUpsertQueryParams"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ */
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).paymentTermTransactionName'),
+	"status_flag": if(isEmpty(vars.gsmInboundResponse.errorMessage)) "P" else "F"
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <try doc:name="Try" doc:id="77db09a7-a7c1-47e5-89e1-78dd698fb227">
+              <flow-ref doc:name="upsert payment term status to cem" doc:id="334860bc-706a-4fb2-af45-5f9024514983" name="upsert-to-salesforce" target="cemUpsertResponse"/>
+              <choice doc:name="status update failure in success response?" doc:id="2cd865c7-2a04-411a-8e45-ed83d4ab1a62">
+                <when expression="#[vars.cemUpsertResponse.successful == false]">
+                  <raise-error doc:name="cem failure" doc:id="1bef69cb-056f-4961-b1d3-cec6116eaf7d" type="CEM_CUSTOM:FAILURE"/>
+                </when>
+                <otherwise>
+                  <logger level="INFO" doc:name="successful status update" doc:id="616c1133-af90-42ba-936f-2bfd71ca663f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Successful status update to CEM&quot; &#10;}]"/>
+                </otherwise>
+              </choice>
+              <error-handler>
+                <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="bba66247-905e-4b25-ac1b-97ae0d5ee367">
+                  <ee:transform doc:name="data that failed to upsert" doc:id="fb15e533-5be5-444d-82b9-d1d65ca51d37">
+                    <ee:message/>
+                    <ee:variables>
+                      <ee:set-variable resource="dwl/mapping/awardActivation/cem_payment_upsertStatus_failedData.dwl" variableName="failedData"/>
+                    </ee:variables>
+                  </ee:transform>
+                  <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;(&#10;  (vars.failedData.paymentTermData) map ((item) -&gt; {&#10;    (External_ID__c: item.External_ID__c) if(item.&quot;CEM_GSMIntegrationStatus__c&quot; == &quot;Successful&quot;),&#10;    Id: item.Id,&#10;    CEM_GSMIntegrationStatus__c: item.CEM_GSMIntegrationStatus__c,&#10;    (&quot;CEM_GSMIntegrationMessage__c&quot; : item.&quot;CEM_GSMIntegrationMessage__c&quot;) if(item.CEM_GSMIntegrationStatus__c == &quot;Error&quot;)&#10;  })&#10;)]" doc:name="email attachment" doc:id="8318d5bf-da50-400e-8223-48ad50ab43a3" variableName="emailAttachment"/>
+                  <set-variable value="#[&quot;INT103AA+&quot; ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="b1a9b6b7-11f7-4665-ba6a-eef865856982" variableName="attachmentName"/>
+                  <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;103 AA+&quot;,&#10; integrationAction: &quot;Award creation in GSM from the Award in CEM&quot;,&#10; messageInfo: if ( ((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;CEM_CUSTOM:FAILURE&quot; ) vars.cemUpsertResponse.items.exception.message joinBy  &quot; || &quot; &#10;  else (((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;)),&#10; messageDetails: &quot;Failure occurred while updating the payment term status to CEM&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10; messageUniqueId: &quot;59671613-3414-44ff-bc94-4bb07d338b2b&quot;&#10;}]" doc:name="email content details" doc:id="e4be20a7-ba80-4ca7-91c3-c756050b7113" variableName="emailContentDetails"/>
+                  <raise-error doc:name="cem failure" doc:id="6b9423fc-ea05-4ad4-a8a8-78f35ebcd18d" type="CEM_CUSTOM:FAILURE"/>
+                </on-error-propagate>
+              </error-handler>
+            </try>
+          </when>
+        </choice>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ab1b9b76-690b-4792-8be5-ed93ef0f44a8">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ &quot;103 AA+&quot; ++ &quot;] [Award Activation Request] [ERROR]&quot;]" doc:name="email subject" doc:id="6fd1edc2-b556-4675-8632-99456ab95e94" variableName="emailSubject"/>
+        <set-variable value="${email.cem.awardActivation.fromaddress}" doc:name="from address" doc:id="5c5ed554-f991-45ec-ac98-90767ac63be0" variableName="fromAddress"/>
+        <choice doc:name="choice to decide the to address" doc:id="9a8cb141-1260-4e6b-a5a5-546b531b5afc">
+          <when expression="#[(((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;GSM_CUSTOM:FAILURE&quot;)]">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.CEM.awardActivationCemToAddress ++ &quot;;&quot; ++ vars.globalconfigvariable.Notifications.CEM.awardActivationMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="279660ab-9efa-4da0-802e-931c16f134cc" variableName="toAddress"/>
+          </when>
+          <when expression="#[((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;CEM_CUSTOM:FAILURE&quot;]">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.CEM.awardActivationCemToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="c813000a-76bc-4b40-8b7d-a3a93d45fdca" variableName="toAddress"/>
+          </when>
+          <otherwise>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;103 AA+&quot;,&#10; integrationAction: &quot;Award creation in GSM from the Award in CEM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Error occurred during the process&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10; messageUniqueId: &quot;e1df36a9-5277-4e8c-bed4-c3c4ac1dfb92&quot;&#10;}]" doc:name="email content details" doc:id="a75b1555-059e-4124-bf85-3b7297bacd81" variableName="emailContentDetails"/>
+            <set-variable value="#[vars.globalconfigvariable.Notifications.CEM.awardActivationMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="7151d8c5-b7fc-462b-ac64-8abbd313cc33" variableName="toAddress"/>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="email body" doc:id="3a63395b-0cb7-4237-9903-71054a369a4a">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="send email" doc:id="fa3007bd-2059-4245-945f-82bebdf436fc" name="sendEmail" target="emailResponse"/>
+        <set-variable value="#[200]" doc:name="http status" doc:id="d42721ef-66ec-4cd5-b9d8-ab92877f94aa" variableName="httpStaus"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-processor-awards-instalment" doc:id="b9af3e33-1715-4f9d-aa4a-8f873a6de274">
+    <salesforce:subscribe-channel-listener doc:name="awards instalment subscribe channel listener" doc:id="a302c923-77d5-4b25-879f-d7c22364a302" config-ref="Salesforce_Config_Cem" streamingChannel="/event/CEM_Instalments__e"/>
+    <logger level="INFO" doc:name="received platform event" doc:id="ffd66731-cb5f-4056-a15f-e7a6b4a11b8e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Received platform event for Award Installment&quot; &#10;}]"/>
+    <ee:transform doc:name="read global property and set a variable" doc:id="fb41eec9-9681-490f-89bd-2e7d269ca5b4">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="65f8b63a-e282-4ea7-ad08-0ae54f48f524" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="e349575e-0344-4805-80ca-654f5160907c">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'1074' == 'Off']">
+        <logger level="INFO" doc:name="end processor awards instalment" doc:id="b4d8bfe4-bba3-4f7d-9501-6cce44cb665f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for awards instalment&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <try doc:name="Try" doc:id="a7a7f382-716e-4e7f-b9b8-4aad3df2821e">
+          <until-successful maxRetries="#[vars.globalconfigvariable.Installment.maxRetries as Number]" doc:name="until process" doc:id="44797592-7da6-4d83-9c55-928a5b9e6835" millisBetweenRetries="#[vars.globalconfigvariable.Installment.timeRetries as Number]">
+            <ee:transform doc:name="build info to be loged in azure table int1074" doc:id="986f6ff4-608e-4eb7-8b61-9d15858c61ce">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "INT1074",
+    "action": "Sync actual award instalments creation from CEM to GSM",
+    "status": "Platform Event from CEM",
+    "logpayload": true,
+    "file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "message": "Event: "
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="add record in azure table" doc:id="79435078-2a06-4772-8edb-a423e9c9f1b6" name="azurestorageFlow"/>
+            <ee:transform doc:name="store batch id and record id from cem" doc:id="2081e1c0-7fca-483c-aad0-bf112949e115">
+              <ee:message>
+			</ee:message>
+              <ee:variables>
+                <ee:set-variable variableName="batchId"><![CDATA[%dw 2.0
+output application/java
+---
+payload.data.event.EventUuid]]></ee:set-variable>
+                <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+output application/java
+---
+p("integrationId.1074")]]></ee:set-variable>
+                <ee:set-variable variableName="id"><![CDATA[%dw 2.0
+output application/java
+---
+payload.data.payload.'CEM_RecordID__c']]></ee:set-variable>
+                <ee:set-variable variableName="eventType"><![CDATA[%dw 2.0
+output application/java
+---
+payload.data.payload.'CEM_Event_Type__c']]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <ee:transform doc:name="cem query parameters to retrieve award instalment details" doc:id="1804c57f-9b54-4b78-8697-b9409cd24ecc">
+              <ee:message>
+			</ee:message>
+              <ee:variables>
+                <ee:set-variable variableName="sfQueryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).transactionName')
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sfQueryIds"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"id": [vars.id]
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <try doc:name="Try" doc:id="d506e359-ce66-442a-abbc-20d9c1c06d5d">
+              <flow-ref doc:name="retrieve award instalment details from cem with record id" doc:id="36a6b894-19cb-4b5a-908f-a14bdd5b6970" name="query-to-salesforce" target="gsmInboundPayload"/>
+              <error-handler>
+                <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="003ff89c-44bd-4ea6-b964-7712de3d314d">
+                  <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1074&quot;,&#10; integrationAction: &quot;Award Installment creation sync from CEM to GSM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred while retrieving the award Installments data from CEM&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10; messageUniqueId: &quot;b87a9246-ca82-44e8-ac9c-9b3b7c8d69a4&quot;&#10;}]" doc:name="email content details" doc:id="913fae84-47c4-4e33-9a1e-40fb9b596120" variableName="emailContentDetails"/>
+                  <raise-error doc:name="cem failure" doc:id="6672bb0c-72d7-4fa6-9688-5222d5457875" type="CEM_CUSTOM:FAILURE"/>
+                </on-error-propagate>
+              </error-handler>
+            </try>
+            <ee:transform doc:name="gsm inbound query parameters" doc:id="41cb2e23-9ef2-4c83-aea8-500686dfb8a5">
+              <ee:message>
+			</ee:message>
+              <ee:variables>
+                <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/java
+--- 
+{
+	"intId" : vars.intId,	
+	"batchId": vars.batchId ++ '-' ++ (now() then $ as Number),
+	"eventType": vars.eventType
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <logger level="INFO" doc:name="gsm params" doc:id="805499ea-7edc-46aa-8bd2-e1ad70a60866" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': vars.gsmQueryParams&#10;}]"/>
+            <try doc:name="Try" doc:id="96d6ea61-a969-468c-ab69-d8bf4cd57373">
+              <flow-ref doc:name="post awards instalment data to gsm" doc:id="99c80cb8-4584-42f3-9347-ca1571717321" name="request-sapi-gsm-genericinbound" target="gsmInboundResponse"/>
+              <error-handler>
+                <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="70317abc-9ce9-4891-a20e-55977e1de2bb" when="#[error.errorMessage.payload.message == 'Error in Executing GSM package with Error message: Error from SP']">
+                  <logger level="INFO" doc:name="errors in GSM" doc:id="5300e4de-d547-4063-a37b-01eb2fc8d662" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error in Executing GSM package with Error message (message id: 20ce18a0-c439-4c37-a79e-68eecf56d433)&quot; &#10;}]"/>
+                  <ee:transform doc:name="gsm inbound status query params" doc:id="09196b83-abd4-40b7-b4f0-d2a365a17a1b">
+                    <ee:message>
+						</ee:message>
+                    <ee:variables>
+                      <ee:set-variable variableName="gsmInboundStatusQueryParam"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"intId" : vars.intId,	
+	"batchId": vars.gsmQueryParams.batchId
+}]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                  <flow-ref doc:name="get gsm generic inbound status" doc:id="f5089666-9adc-42ff-af22-03567735ab1d" name="request-sapi-gsm-genericinboundstatus" target="gsmInboundResponse"/>
+                  <ee:transform doc:name="gsm inbound status query params" doc:id="4f07fa4f-3f48-4082-917e-8ba7a0e9cc3e">
+                    <ee:message/>
+                    <ee:variables>
+                      <ee:set-variable variableName="gsmInboundStatusQueryParam"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"intId" : vars.intId,	
+	"batchId": vars.gsmQueryParams.batchId,
+	transactionName: 'installment'
+}]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                  <flow-ref doc:name="get gsm generic inbound status" doc:id="4196ab07-0a46-4a4c-955a-c7c0f4deacb5" name="request-sapi-gsm-genericinboundstatus" target="inboundData"/>
+                  <choice doc:name="Choice" doc:id="18ab6278-d3fa-47d6-b281-40a47a3ef569">
+                    <when expression="#[vars.inboundData[0].errorCode == 'CEM14']">
+                      <raise-error doc:name="gsm inbound failure" doc:id="cbcc439b-30c4-469f-abca-177c71230d69" type="ANY" description="GSM retry inbound failure"/>
+                    </when>
+                    <otherwise>
+                      <logger level="INFO" doc:name="no gsm inbound" doc:id="1197385a-b1f3-41ef-b119-7b1278ffae49" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No gsm failed records regarding the retry data&quot; &#10;}]"/>
+                    </otherwise>
+                  </choice>
+                </on-error-continue>
+              </error-handler>
+            </try>
+          </until-successful>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="6dcfcc63-9d02-4975-8bb4-3757c02cd1cc">
+              <logger level="INFO" doc:name="data message" doc:id="dfbf9286-ef86-4bbb-8ff6-b3318bdff61e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error handling regarding the gsm request&quot; &#10;}]"/>
+              <choice doc:name="Choice" doc:id="ae8acac0-0e4d-4006-a613-a42056a41b7a">
+                <when expression="#[error.description == 'GSM retry inbound failure']">
+                  <logger level="INFO" doc:name="logger gsm" doc:id="ef120b73-cdf9-4f20-be1f-f00a62cde8a0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Default error handling for the gsm request&quot; &#10;}]"/>
+                </when>
+                <otherwise>
+                  <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1074&quot;,&#10; integrationAction: &quot;Award Installment creation sync from CEM to GSM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred while inserting the award installment data to GSM &quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10; messageUniqueId: &quot;5fb24910-1768-422c-ae09-4e52ad5305aa&quot;&#10;}]" doc:name="email content details" doc:id="885b2dd3-b82b-49d6-974d-c97221d89214" variableName="emailContentDetails"/>
+                  <raise-error doc:name="gsm failure" doc:id="4c173bf5-3a12-4e3a-a3d7-572f46880bc3" type="GSM_CUSTOM:FAILURE"/>
+                </otherwise>
+              </choice>
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="cem upsert body" doc:id="00eb7481-9ef3-43dd-9714-0eab41222d78">
+          <ee:message>
+			</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/awardInstalment/cem_upsert_statusBody.dwl" variableName="sfUpsertBody"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="cem upsert query param" doc:id="db2c5928-a69c-4c18-a801-1c0f26444805">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="sfUpsertQueryParams"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ * 20250915 - ramya shenoy - updated the query params to handle pooled award CR
+ * 20251027 - Paraschiv Marius - update the mapping regarding used case for status
+ */
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).transactionName'),
+	"status_flag": if(isEmpty(vars.gsmInboundResponse.errorMessage) and vars.gsmInboundResponse != []) "P" else "F",
+	"eventType": vars.eventType
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="04430436-be44-4c80-a4d7-574f9213ae4a">
+          <flow-ref doc:name="update to cem" doc:id="6b22606b-f4fb-4cc8-b00c-975211d9857b" name="upsert-to-salesforce" target="cemUpsertResponse"/>
+          <logger level="DEBUG" doc:name="info message cem" doc:id="a64a7da5-4126-4d66-82b7-bd7aaecf16d0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': vars.cemUpsertResponse&#10;}]"/>
+          <choice doc:name="status update failure in success response?" doc:id="b7d99f58-c5e9-4da6-bddb-d3e90c527710">
+            <when expression="#[vars.cemUpsertResponse.successful == false]">
+              <raise-error doc:name="cem upsert failure" doc:id="75c0c25b-0f12-4fda-8d9a-ecb473170ee0" type="CEM_CUSTOM:FAILURE"/>
+            </when>
+            <otherwise>
+              <choice doc:name="Choice" doc:id="61e3c606-ce10-444f-9f3d-0a2b87cbea90">
+                <when expression="#[(vars.gsmInboundResponse == []) or (sizeOf(vars.gsmInboundResponse filter ($.statusFlag != 'P')) &gt; 0)]">
+                  <set-variable value="#[true]" doc:name="set data message" doc:id="b6b1264d-a056-4353-821f-10094d0ecb1c" variableName="dataGsmMessages"/>
+                  <raise-error doc:name="cem upsert failure" doc:id="3dfb2059-a649-4834-b4b6-ccf6b4eed8ca" type="CEM_CUSTOM:FAILURE"/>
+                </when>
+                <otherwise>
+                  <logger level="INFO" doc:name="successful status update" doc:id="e063619d-72aa-4133-8966-4ba90c793872" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Successful status update to CEM&quot; &#10;}]"/>
+                </otherwise>
+              </choice>
+            </otherwise>
+          </choice>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="37302f9a-f1d0-4c07-b209-2dbb8d57f38a">
+              <ee:transform doc:name="data that failed to upsert" doc:id="0d0242fc-397c-44cd-99d6-9725487bbbc5">
+                <ee:message>
+						</ee:message>
+                <ee:variables>
+                  <ee:set-variable resource="dwl/mapping/awardInstalment/cem_awardInstalment_upsertStatus_failedData.dwl" variableName="failedData"/>
+                </ee:variables>
+              </ee:transform>
+              <choice doc:name="Choice" doc:id="d338af54-d33e-4ecb-abfe-25c4eca62b1e">
+                <when expression="#[(vars.gsmInboundResponse == []) or (sizeOf(vars.gsmInboundResponse filter ($.statusFlag == 'P')) &gt; 0)]">
+                  <logger level="INFO" doc:name="data attachment" doc:id="af8d4d9e-fa55-40fa-bc31-ef0ec4ba02d7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No attachment with cem failed records&quot; &#10;}]"/>
+                </when>
+                <otherwise>
+                  <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;(&#10;  (vars.failedData.awardData  map ((item) -&gt; {&#10;    (External_ID__c: item.External_ID__c) if(&quot;CEM_GSMIntegrationStatus__c&quot; == &quot;Successful&quot;),&#10;    Id: item.Id,&#10;    CEM_GSMIntegrationStatus__c: item.CEM_GSMIntegrationStatus__c,&#10;    (&quot;CEM_GSMIntegrationMessage__c&quot; : item.&quot;CEM_GSMIntegrationMessage__c&quot;) if(item.CEM_GSMIntegrationStatus__c == &quot;Error&quot;)&#10;  })&#10;))]" doc:name="email attachment" doc:id="e283cb3e-9c65-4295-9b62-44bed39db810" variableName="emailAttachment"/>
+                  <set-variable value="#[&quot;INT&quot; ++ vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="ab0aa281-99ed-4974-98d6-c93f25551222" variableName="attachmentName"/>
+                </otherwise>
+              </choice>
+              <set-variable value="#[%dw 2.0&#10;/*&#10;* 20251027 - Marius Paraschiv + Update the data mapping for regarding message details&#10;*/&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1074&quot;,&#10; integrationAction: &quot;Award Installment creation sync from CEM to GSM&quot;,&#10; messageInfo: if ( ((error.errorType.namespace default &quot;&quot;) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;CEM_CUSTOM:FAILURE&quot; ) ((vars.cemUpsertResponse.items..message joinBy &quot;,&quot;) default '')&#10;     else (((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;)),&#10; messageDetails: if (vars.dataGsmMessages == true) &quot;Error message regarding failed gsm records&quot; else &quot;Failure occurred while updating the award installment status to CEM&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10; messageUniqueId: &quot;ffff3746-2f0e-4a1d-8b94-437d3869f77e&quot;&#10;}]" doc:name="email content details" doc:id="64722eed-f2d7-4745-abde-a5995ed70625" variableName="emailContentDetails"/>
+              <raise-error doc:name="cem upsert failure" doc:id="45f35b7a-fd93-4d93-8353-941a35f2d2fc" type="CEM_CUSTOM:FAILURE"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="c392c143-4f73-4377-ad1c-d58016f4ca74">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [Award Instalment] [ERROR]&quot;]" doc:name="email subject" doc:id="008d159a-6d1d-4ca7-bacc-6c52257338e4" variableName="emailSubject"/>
+        <set-variable value="${email.cem.awardInstallment.fromaddress}" doc:name="from address" doc:id="9ffc64d1-7bf0-41bc-8d23-bee91fe4e7ef" variableName="fromAddress"/>
+        <choice doc:name="choice to decide the to address" doc:id="e748410c-e4e2-47ed-b4aa-0d2794adea58">
+          <when expression="#[(((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;GSM_CUSTOM:FAILURE&quot;)]">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.CEM.awardInstallmentCemToAddress ++ &quot;;&quot; ++ vars.globalconfigvariable.Notifications.CEM.awardInstallmentMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="24de710c-b8fb-44dd-8f29-c8207cbfb653" variableName="toAddress"/>
+          </when>
+          <when expression="#[((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;CEM_CUSTOM:FAILURE&quot;]">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.CEM.awardInstallmentCemToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="f9bd5184-3fc2-4d8e-9fe6-84069e622012" variableName="toAddress"/>
+          </when>
+          <otherwise>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1074&quot;,&#10; integrationAction: &quot;Award Installment creation sync from CEM to GSM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Error occurred during the process&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Event uuid: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-salesforceplatformevents-core-hq/implementation/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml&quot;,&#10; messageUniqueId: &quot;975af36f-38f3-4fa6-aa41-14e770177acd&quot;&#10;}]" doc:name="email content details" doc:id="6ae2daa9-34bb-425b-b2c5-dea0f0c6ca1d" variableName="emailContentDetails"/>
+            <set-variable value="#[vars.globalconfigvariable.Notifications.CEM.awardInstallmentMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="ec9910e3-2e01-41b7-a19c-97bccb4152e6" variableName="toAddress"/>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="email body" doc:id="a3522b7b-acdc-4b4a-ad77-89f7cf5f7e43">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="send email" doc:id="0dcf4351-5dec-4478-9290-bcf92e830960" name="sendEmail" target="emailResponse"/>
+        <set-variable value="#[200]" doc:name="http status" doc:id="8473ba6b-9dc0-468f-8114-9e91bbe03329" variableName="httpStaus"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-processor-financial-approver-to-projects" doc:id="5db4a69b-e5ce-4b4a-a45d-ca273f2c0845">
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_Workplan_Financial_Approver_Event__e" doc:name="Subscribe channel listener SPM_Workplan_Financial_Approver_Event__e" doc:id="24027f16-cfed-44fb-9dbc-08c2fe208edb" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <logger level="INFO" doc:name="start processor financial" doc:id="7ab1d38e-112a-4017-9bf9-58d9aec5dbc7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;start processor financial approval&quot;&#10;}]"/>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="593531d3-2167-4c3d-820b-b97058f626ab">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="6c1bfa8a-32cd-4c82-a607-826c4fe7619b" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="8f9c6be7-c476-4fbd-bb24-329ea0b02fb7">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'201' == 'Off']">
+        <logger level="INFO" doc:name="end processor financial" doc:id="aa8d83f3-b1e3-40ec-9be8-2439514ef394" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for financial approval&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table 201" doc:id="ded2bfab-9998-430c-810a-d8a3a98b485d">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) update {case value at .targetId -> 'gsm'} 
+
+]]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+*/
+output application/java
+---
+{
+	"integrationId": "201",
+	"fromAddress": "${email.spm.financialapproval.fromaddress}",
+	"toAddress": (vars.globalconfigvariable.Notifications.SPM.financialApprovalMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.financialApprovalSpmToAddress) default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "71d2c6fa-89c9-43a8-937b-2905374c548c"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "201",
+	"action": "SPM Project (Workplan) Financial approval job",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Workplan Financial Approver Event (SPM_Workplan_Financial_Approver_Event__e) (/event/SPM_Workplan_Financial_Approver_Event__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="queueName"><![CDATA['azureServiceBusQueues.24aa.financial']]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="d2087bf4-8974-4de1-8d95-359f6a5e1b02" name="azurestorageFlow"/>
+        <flow-ref doc:name="Flow send message event " doc:id="b1389808-a7a2-4e17-a8dc-8283b59affe4" name="send-message-to-queue"/>
+        <logger level="DEBUG" doc:name="end processor financial" doc:id="af4b413a-439e-45a6-b0f3-bfc334d9fc48" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;end processor financial&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="3be91f1b-e794-43c8-b58a-d0fd54c4c699">
+        <flow-ref doc:name="Flow send email" doc:id="7e8e9d36-f0c5-4f79-b9c9-9b1b51f6cdc3" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-processor-workplan-workforce-to-projects" doc:id="9df02b40-4f1a-4e95-923c-5148795dce52">
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_Plans__e" doc:name="Subscribe channel listener SPM_Plans__e" doc:id="5c3bb74b-899d-4942-9ec2-3be27413352f" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <logger level="INFO" doc:name="start processor workplan workforce" doc:id="b7cd7472-e28c-4d14-952b-7877041c7740" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;start processor workplan workforce plan&quot;&#10;}]"/>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="4adfe2bc-765b-4bdf-80d6-4810afdd9600">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="b2e871c8-537a-42f6-8cf2-e944be86d813" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="4e77d9b1-6f64-4ff1-85da-042e69cfd22d">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'24' == 'Off']">
+        <logger level="INFO" doc:name="end processor workplan workforce" doc:id="82462352-e382-4eae-8098-f93d3158e644" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for workplan workforce&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table 24" doc:id="8321e6a8-fc91-44e9-aa2c-1a5854b77889">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) update {case value at .targetId -> 'gsm'} 
+
+]]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+*/
+output application/java
+---
+{
+	"integrationId": "24",
+	"fromAddress": "${email.spm.workplanworkforce.fromaddress}",
+	"toAddress": (vars.globalconfigvariable.Notifications.SPM.workplanworkforceMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress) default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"MessageUniqueId": "109f6669-2e26-4b0b-8051-43ff5bb2378b"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "24",
+	"action": "SPM WorkPlan-Workforce Project job",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+	"message": "Event: SPM Plans (SPM_Plans__e) (/event/SPM_Plans__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="queueName"><![CDATA['azureServiceBusQueues.24aa.workplan']]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="3762157f-f501-4705-ab3a-b3a07e233df6" name="azurestorageFlow"/>
+        <flow-ref doc:name="Flow send message event " doc:id="53cc10cc-b7af-43d6-acd0-7959ef6d17c1" name="send-message-to-queue"/>
+        <logger level="DEBUG" doc:name="end processor workplan workforce plan" doc:id="da733266-a532-40ed-9e09-7b6718b1fd35" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;end processor workplan workforce plan&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="8778cd7c-6ec9-43f4-a408-e27827bd50cd">
+        <flow-ref doc:name="Flow send email" doc:id="4a0d6125-5760-4960-a1a4-9c415781918f" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-processor-pe" doc:id="65db9d36-5ae4-4356-aefd-b4dcfd746aa4">
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_PE__e" doc:name="Subscribe channel listener SPM_PE__e" doc:id="ecf11439-c0a5-4db3-a0ba-ad8dd9f47310" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <logger level="INFO" doc:name="start processor pe" doc:id="7835e3be-27d2-48d1-a190-cdd4d6db7c04" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;start processor pe&quot;&#10;}]"/>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="1159b16a-8c48-4b09-a2a1-33b638619732">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+    readUrl("classpath://config/globalconfig.json","application/json")
+else
+    read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="38c3b320-482c-4e4d-9cc7-fcf835f520b8" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="e4d6d3c1-2c30-4ca6-b832-3e5b1f1e4fb3">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'25pe' == 'Off']">
+        <logger level="INFO" doc:name="end processor pe plan" doc:id="e7d54cd5-8ade-4192-b5af-3271e27f6a7e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for pe plan&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table 25pe" doc:id="1ffd230f-c9df-4f44-a3c6-8e4758a3808b">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) update {case value at .targetId -> 'gsm'} 
+
+]]></ee:set-variable>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "25pe",
+    "action": "SPM PE job",
+    "status": "Platform Event from SPM",
+    "logpayload": true,
+    "file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "message": "Event: SPM PE (SPM_PE__e) (/event/SPM_PE__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="queueName"><![CDATA['azureServiceBusQueues.25aa.planning']]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+*/
+output application/java
+---
+{
+    "integrationId": "25pe",
+    "fromAddress": "${email.spm.planning.fromaddress}",
+    "toAddress": (vars.globalconfigvariable.Notifications.SPM.planningMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.planningSpmToAddress) default "" as String splitBy(';'),
+    "filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "MessageUniqueId": "a4ded5e8-c902-4e45-98b3-9e425c9fa54b"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="0943745c-7300-439b-bf37-8a4696923184" name="azurestorageFlow"/>
+        <flow-ref doc:name="Flow send message event " doc:id="f7920c91-4cc5-4655-a3c1-1b2ee842c80c" name="send-message-to-queue"/>
+        <logger level="DEBUG" doc:name="end processor pe plan" doc:id="0607d505-4661-4703-bc8a-2c47ab296711" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;end processor pe plan&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="6a881dac-e428-4f2a-9a97-49a3edc4c8de">
+        <flow-ref doc:name="Flow send email" doc:id="9a982243-19e5-4b7b-9fbb-21bb48d44efb" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-processor-approved-plan-approval-sync" doc:id="cb269ec1-0112-4d1e-a1df-6e0e0129e2d6">
+    <salesforce:subscribe-channel-listener streamingChannel="/event/SPM_Approved_Plan_Approval_Sync__e" doc:name="Subscribe channel listener Approved_Plan_Approval_Sync__e" doc:id="5acbd293-317f-4b2c-91dd-b5d106795986" config-ref="Salesforce_Config_Spm">
+      <non-repeatable-stream/>
+    </salesforce:subscribe-channel-listener>
+    <logger level="INFO" doc:name="start processor approval plan" doc:id="8e5e8737-b40c-46e3-8bbd-0b8b0c647579" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;start processor approval plan&quot;&#10;}]"/>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="c4bcaab6-421c-4e13-9f8e-8bd1afc569c8">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+    readUrl("classpath://config/globalconfig.json","application/json")
+else
+    read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="default application id with 'salesforce platform events'" doc:id="3e8e4c3a-5940-41e0-b4e8-2fba3e078dd4" variableName="defaultapplicationid"/>
+    <choice doc:name="Choice" doc:id="3bc4759b-cf6b-48fe-a6a4-66939087e903">
+      <when expression="#[vars.globalconfigvariable.PlatformEvents.'25ap' == 'Off']">
+        <logger level="INFO" doc:name="end processor approval plan" doc:id="673a61c6-1ca4-415c-924d-df3f77a491f6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore platform event for approval plan&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Build info to be loged in Azure Table 25ap" doc:id="b2c077cd-45a9-4874-b5d6-9b6c4ce59a7c">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) update {case value at .targetId -> 'gsm'} 
+
+]]></ee:set-variable>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "25ap",
+    "action": "Sync SPM Approved Plan Approval job",
+    "status": "Platform Event from SPM",
+    "logpayload": true,
+    "file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "message": "Event: SPM Approved Plan Approval Sync (Approved_Plan_Approval_Sync__e) (/event/Approved_Plan_Approval_Sync__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="queueName"><![CDATA['azureServiceBusQueues.25aa.positions']]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+*/
+output application/java
+---
+{
+    "integrationId": "25ap",
+    "fromAddress": "${email.spm.positions.fromaddress}",
+    "toAddress": (vars.globalconfigvariable.Notifications.SPM.positionsMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.positionsSpmToAddress) default "" as String splitBy(';'),
+    "filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "MessageUniqueId": "f41aad9a-f2fc-4566-999f-1a166188a6bb"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="e1153507-415b-48ad-ac2a-b4f7387bf427" name="azurestorageFlow"/>
+        <flow-ref doc:name="Flow send message event " doc:id="a1417f0a-eac6-42c1-b180-9880617887c7" name="send-message-to-queue"/>
+        <logger level="DEBUG" doc:name="end processor approval plan" doc:id="4b274e44-d1d1-40bc-a872-5226c5030796" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;end processor approval plan&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="b3a311ed-6115-4c49-a52c-e9e04d95c0d8">
+        <flow-ref doc:name="Flow send email" doc:id="a2b8604d-d1bc-45b3-bf13-f355e5039ea9" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="backgroundCheckSub_Flow" doc:id="782e59f5-4b66-4041-8870-2076ef709f34" >
+		<choice doc:name="Choice" doc:id="9bb9b421-bcf5-43d7-a9aa-f558a7e42d17" >
+			<when expression="#[false]">
+				<set-payload value='#[%dw 2.0&#10;output application/json&#10;  ns env http://schemas.xmlsoap.org/soap/envelope/&#10;  ---&#10;  {&#10;    env#Envelope: {&#10;      env#Header: do {&#10;        ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd&#10;        ---&#10;        {&#10;          wsse#Security @(env#mustUnderstand: "1"): {&#10;            wsse#UsernameToken: {&#10;              wsse#Username: null,&#10;              wsse#Password: null&#10;            }&#10;          }&#10;        }&#10;      },&#10;      env#Body: do {&#10;        ns bsvc urn:com.workday/bsvc&#10;        ---&#10;        {&#10;          bsvc#Put_Background_Check_Request @(bsvc#version: "v41.0"): {&#10;            bsvc#Background_Check_Data: {&#10;              bsvc#Event_Reference: {&#10;                bsvc#ID @(bsvc#"type": "Background_Check_ID"): "BACKGROUND_CHECK_EVENT-6-866"&#10;              },&#10;              bsvc#Background_Check_Status_Data: {&#10;                bsvc#Status_Date: "2024-11-01",&#10;                bsvc#Status_Reference @(bsvc#Descriptor: "Test"): {&#10;                  bsvc#ID @(bsvc#"type": "Background_Check_Status_ID"): "Pending"&#10;                },&#10;                bsvc#Status_Comment: ""&#10;              },&#10;              bsvc#Package_Reference_Data: {&#10;                bsvc#Package_Reference: {&#10;                  bsvc#ID @(bsvc#"type": "Background_Check_Package_ID"): "BACKGROUND_CHECK_PACKAGE-6-3"&#10;                },&#10;                bsvc#Status_Reference: {&#10;                  bsvc#ID @(bsvc#"type": "Background_Check_Status_ID"): "Pending"&#10;                },&#10;                bsvc#Results_URL: null,&#10;                bsvc#Package_Comment: ""&#10;              }&#10;            }&#10;          }&#10;        }&#10;      }&#10;    }&#10;  }]' doc:name="Sample Payload" doc:id="e7fd8ec4-ddce-4d85-8c71-e27272934ed3" />
+			</when>
+		</choice>
+		<logger level="INFO" doc:name="Start subflow backgroundCheck" doc:id="e109cfe4-c921-492d-8189-b453a060af83" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start subflow backgroundCheck from sapi-workday&quot; &#10;}]" />
+		<ee:transform doc:name="Append username and password for Workday Call" doc:id="649bb082-a626-4f01-b635-955e5b0a9e97" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns bsvc urn:com.workday/bsvc
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+---
+payload update {
+    case user at .Envelope.Header.Security.UsernameToken.Username -> "${workday.backgroundCheck.username}"
+    case pass at .Envelope.Header.Security.UsernameToken.Password -> "${secure::workday.backgroundCheck.password}"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="f9066fbf-5407-44ec-a75b-fe638f8f9df1" >
+			<when expression="#[false and Mule::p('mule.env') == &quot;local&quot;]">
+				<logger level="INFO" doc:name="debug do not call web service for testing purpose" doc:id="ea269c24-3fff-4e03-b50e-8e598e9df780" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+				<set-payload value='#[%dw 2.0&#10;output application/xml&#10;ns env http://schemas.xmlsoap.org/soap/envelope/&#10;ns wd urn:com.workday/bsvc&#10;&#10;---&#10;{&#10;  "env:Envelope": {&#10;    "env:Body": {&#10;      "wd:Put_Background_Check_Response": {&#10;        "@wd:version": "v41.0",&#10;        "wd:Event_Reference": {&#10;          "wd:ID": [&#10;            {&#10;              "@wd:type": "WID",&#10;              "#text": "0435392ec31f10335bb181b649a80000"&#10;            },&#10;            {&#10;              "@wd:type": "Background_Check_ID",&#10;              "#text": "BACKGROUND_CHECK_EVENT-6-196"&#10;            }&#10;          ]&#10;        }&#10;      }&#10;    }&#10;  }&#10;}]' doc:name="force a payload for testing" doc:id="09021fb1-2ec7-4953-bfd9-5ba46d032005" />
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="Request Background Check Workday" doc:id="1704c7c9-7092-4839-904d-a29b8a555c0e" config-ref="HTTP_Request_Workday_WebService" path="${workday.backgroundCheck.path}">
+			<reconnect count="3" />
+		</http:request>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End subflow backgroundCheck top" doc:id="189fde7c-b661-41c9-a51d-6d0fd353414c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End subflow backgroundCheck from sapi-workday&quot; &#10;}]" />
+	</sub-flow>
+</mule>

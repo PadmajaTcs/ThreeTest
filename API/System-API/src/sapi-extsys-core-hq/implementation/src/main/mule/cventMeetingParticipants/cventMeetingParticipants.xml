@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	<flow name="get-meetingparticipants-cvent" doc:id="c5bf24f3-7455-447e-b75c-bf1c21667ac7" >
+	<logger level="INFO" doc:name="start fetching contacts from cvent" doc:id="1443d535-ecba-406c-9bfd-07096289fafd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start fetching contacts from CVENT&quot;&#10;}]"/>
+		<set-variable value='#[output application/json&#10;---&#10;vars.eventQueryParams.intId]' doc:name="int id" doc:id="05397860-0d8c-4555-85ee-bf5e750fbc98" variableName="intId"/>
+		<set-variable value="#[output application/json&#10;---&#10;(vars.eventQueryParams.lastRunDate as DateTime) as String {format: &quot;yyyy-MM-dd'T'HH:mm:00'Z'&quot;}]" doc:name="last run date" doc:id="546f294c-c701-4db6-a912-c10d66912514" variableName="lastRunDate"/>
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;action&quot;: Mule::p('objecstoretypes.cvent.targetSystem'),&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.cvent.type')&#10;}]" doc:name="query params to invoke object store" doc:id="8d3d7b90-1427-438b-a647-c8953a9d9159" variableName="queryParams"/>
+		<flow-ref doc:name="fetch access token " doc:id="20f202fb-3550-4d2c-8967-4a03f52f496d" name="get-token-from-object-store" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]" />
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	filter: (&quot;(customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.wdIntegrationStatus&quot;) ++ &quot; eq 'Supplier Approved' or customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.wdIntegrationStatus&quot;) ++ &quot; eq 'Supplier Deactivated')&quot; ++ ( if(vars.intId == &quot;1051&quot;) (&quot; and (customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'EXTERNAL CONSULTANT' or customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++  &quot; eq 'FELLOWSHIP' or customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'INDIVIDUAL SERVICE CONTRACTOR' or customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'JPO' or customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'SSA' or customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'STANDBY PARTNER' or customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'STANDBY PARTNER' or customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'WHO INTERN' or customField.&quot;  ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'WHO VOLUNTEER')&quot;) else if(vars.intId == &quot;1050&quot;) (&quot; and (customField.&quot; ++ p(&quot;cvent.properties.customFieldIds.supplierType&quot;) ++ &quot; eq 'NON STAFF MEETING PARTICIPANT')&quot;) else &quot;&quot;)) ++ &quot; and lastModified ge '&quot; ++ (vars.lastRunDate) ++ &quot;'&quot;&#10;}]" doc:name="query params for contacts invocation" doc:id="92c0d2d0-4752-480a-ba04-ecc39ed4d784" variableName="queryParams"/>
+		<flow-ref doc:name="fetch contacts from cvent" doc:id="1e943e6e-c3aa-4cec-9bcc-06fe0e9037bb" name="retrieve-contacts" />
+		<ee:transform doc:name="response payload" doc:id="1004ea1d-b752-4ba4-ab6a-09d5a7753c72" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/cventcontactresponse/cvent_contact_response.dwl" />
+			
+</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end fetching contacts from cvent" doc:id="c160dfbd-f476-4bfc-8d15-395fe9ee37c6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End fetching contacts from CVENT&quot;&#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="86913c35-0633-4530-be5d-e5588c1d3825">
+				<set-variable value="#[output application/json&#10;---&#10;(&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;]&quot;) ++ p('email.cventMeetingParticipants.subject.' ++ vars.intId)]" doc:name="email subject" doc:id="07ced75d-ad8f-4e1b-a77a-8ed3b38fdb3f" variableName="emailSubject" />
+				<set-variable value="#[output application/json&#10;---&#10;p('email.cventMeetingParticipants.fromAddress.' ++ vars.intId)]" doc:name="from address" doc:id="21d62c3e-06d9-4b1a-ac97-c58309e791fb" variableName="fromAddress" />
+				<set-variable value="#[output application/json&#10;---&#10;((if(vars.intId == &quot;1050&quot;) (vars.globalconfigvariable.Notifications.CVENT.nsmpTravelerProfilesCventToAddress default &quot;&quot;) else if(vars.eventQueryParams.intId == &quot;1051&quot;) (vars.globalconfigvariable.Notifications.CVENT.nonStaffTravelerProfilesCventToAddress default &quot;&quot;) else &quot;&quot;)  as String splitBy(';'))]" doc:name="to address" doc:id="c8def3ae-3726-41cd-aa45-aed3079d570e" variableName="toAddress" />
+				<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: vars.intId,&#10;	integrationAction: if(vars.intId == "1050") "NSMP contacts fetch from CVENT" else if(vars.intId == "1051") "Non Staff contacts fetch from CVENT" else "Fetch Contacts from CVENT",&#10;	messageInfo: error.description default "",&#10;	messageDetails: "Error occurred while fetching the records from Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/cventMeetingParticipants/cventMeetingParticipants.xml",&#10;	&#10;}]' doc:name="email content details" doc:id="c4723192-04eb-41d3-9624-896d4859616e" variableName="emailContentdetails" />
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Failure",&#10;	"message": (error.description default "Error occured while fetching contacts from CVENT")&#10;}]' doc:name="response payload" doc:id="bb4624d7-84fd-40a7-922e-a507559daee3" />
+				<ee:transform doc:name="email body" doc:id="39a76a86-06fb-4f2e-9ebf-292a11c9b260">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="c1d64b2c-87da-476e-8e63-4703ca18e818" name="sendEmail" target="emailResponse" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+</mule>

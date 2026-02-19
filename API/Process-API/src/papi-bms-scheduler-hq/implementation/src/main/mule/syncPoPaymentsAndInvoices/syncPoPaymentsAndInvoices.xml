@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="sync-po-payments-and-invoices-scheduler-flow" doc:id="45b44443-73ad-4c2f-ae9a-fbde2e05dd6e" maxConcurrency="1">
+    <scheduler doc:name="sync po payments and invoices" doc:id="9f295436-cc4f-45af-bb5d-e6ec0b9e6a29">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2workday.syncPoPaymentsAndInvoices}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="b1d58509-6ee6-46da-b7d4-a0fe0ec6daf3">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+/*
+* 20250624 - shubham singh - global config variable creation
+*/
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${integrationId.1037}" doc:name="integration id" doc:id="30602021-1ef0-4473-99fb-fcf29a213c8f" variableName="intId"/>
+    <choice doc:name="scheduler status check" doc:id="dd010eab-5d7d-42ee-9058-d6b644b0c274">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.syncPoPaymentsAndInvoices  as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled po payments and invoices" doc:id="5501e0e5-ca3b-47d0-b3ec-6aecc3f6e0d9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled po payments and invoices&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1037" doc:id="acf7f995-1415-465a-90a1-7225b4165572">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1037",
+	"action": "Sync po payments and invoices from GSM to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncPoPaymentsAndInvoices/syncPoPaymentsAndInvoices.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="dba55bdd-63a3-4601-8d1c-5076be50e5b1" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="224c1e36-e863-4e24-b960-db62505a6c10" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync po payments and invoices bms papi call subflow flow reference" doc:id="58d0c6e3-ab47-4d03-9234-cecc94875ec7" name="sync-po-payments-and-invoices-bms-papi-call-subflow"/>
+        <logger level="INFO" doc:name="end scheduler create po payments and invoices" doc:id="10d41f5a-83a2-487a-9360-9b9d26b53ea5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled create po payments and invoices&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler create po payments and invoices" doc:id="4b99f1ff-7cef-4e3a-8b12-1f6d4a0152b4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled create po payments and invoices because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="sync-po-payments-and-invoices-bms-papi-call-subflow" doc:id="0da586b1-54b4-4129-8f3b-e4f4fce53f51">
+    <logger level="INFO" doc:name="start sync po payments and invoices subflow" doc:id="5a2cf8e6-098b-49ff-a952-3a4f111530e1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call post po payments and invoices of PAPI https://&quot; ++ p('papi.bmsCore.config.host') ++ &quot;:&quot; ++ p('papi.bmsCore.config.port') ++ p('papi.bmsCore.config.basePath') ++ p('papi.bmsCore.resources.syncPoPaymentsAndInvoices.path')&#10;}]"/>
+    <http:request method="POST" doc:name="request to papi bms core" doc:id="21ef36fd-1887-47ad-8765-cb03c526a05d" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.syncPoPaymentsAndInvoices.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId,
+	(if(!isEmpty(vars.poNumber)) "poNumber" : vars.poNumber else {})
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end sync po payments and invoices subflow" doc:id="7eedaa87-a72f-4843-89c0-73172409d920" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Sync Po Payments and Invoices subflow&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

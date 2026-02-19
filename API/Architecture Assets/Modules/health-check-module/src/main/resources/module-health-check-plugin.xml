@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module name="Health Check Plugin" prefix="health-check-plugin"
+	category="SELECT"
+	doc:description="This module relies entirely in runtime provided components (no other Plugin dependencies)"
+	xmlns="http://www.mulesoft.org/schema/mule/module" 
+	xmlns:mule="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:core="http://www.mulesoft.org/schema/mule/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+		   http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd 
+		   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+		   http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd 
+           http://www.mulesoft.org/schema/mule/module http://www.mulesoft.org/schema/mule/module/current/mule-module.xsd
+           http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd             
+           http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+
+	<property name="apiName" type="any" use="OPTIONAL"
+		displayName="API Name" defaultValue="#[Mule::p('api.name')]" />
+
+	<property name="apiVersion" type="any" use="OPTIONAL"
+		displayName="API Version" defaultValue="#[Mule::p('api.version')]" />
+
+	<operation name="health-endpoint"
+		doc:description="Sets payload to the standard health field (query param mode=verbose gives more detail)"
+		displayName="Set payload Health fields">
+		
+		<parameters>
+			<parameter name="verboseMode" type="any"
+					displayName="Query Parameter with Verbosity Mode"
+					defaultValue="#[attributes.queryParams.mode]" role="BEHAVIOUR"
+				order="1" />
+		</parameters>
+		<body>
+			<mule:choice doc:name="Mode choice" doc:id="42fe3c28-1007-4940-b12a-57a19dcf245a">
+				<mule:when expression='#[vars.verboseMode == "verbose"]'>
+					<ee:transform doc:name="set verbose response payload" doc:id="ee5ab701-baf1-4619-9fbb-6035b923d28f">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status: "200",
+	appName: vars.apiName default app.name,
+	appVersion: vars.apiVersion,
+	appStatus: "RUNNING",
+	timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSS z"},
+	appProperties: {
+		deployedAppName: app.name,
+		muleVersion: mule.version,
+		encoding: app.encoding,
+		standalone: app.standalone,
+		workDir: app.workDir,
+		listeningHost: attributes.headers.host default ''
+	},
+	reservedProperties: {
+		javaVendor: Mule::p("java.vendor"),
+		javaName: Mule::p("java.runtime.name"),
+		javaVersion: Mule::p("java.version"),
+		orgId: Mule::p("csorganization.id"),
+		envId: Mule::p("environment.id"),
+		envType: Mule::p("environment.type"),
+		workerId: Mule::p("worker.id"),
+		domain: Mule::p("domain"),
+		fullDomain: Mule::p("fullDomain"),
+		region: Mule::p("application.aws.region"),
+		httpPort: Mule::p("http.port"),
+		httpsPort: Mule::p("https.port"),
+		httpPrivatePort: Mule::p("http.private.port"),
+		httpsPrivatePort: Mule::p("https.private.port"),
+		muleHome: Mule::p("mule.home")
+	},
+	serverProperties: {
+		time: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSSZ"},
+		host: server.host,
+		ipAddr: server.ip,
+		javaVendor: server.javaVendor,
+		javaVersion: server.javaVersion,
+		osArch: server.osArch,
+		osName: server.osName,
+		osVersion: server.osVersion,
+		fileSeparator: server.fileSeparator,
+		tmpDir: server.tmpDir,
+		userDir: server.userDir,
+		userHome: server.userHome,
+		userName: server.userName,
+	}
+}]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+				</mule:when>
+				<mule:otherwise>
+					<ee:transform doc:name="set basic response payload" doc:id="fd174626-5f2f-49a1-87dd-4931edead2fb">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status: "200",
+	appName: vars.apiName default app.name,
+	appVersion: vars.apiVersion,
+	appStatus: "RUNNING",
+	timestamp: now() as String {format: "yyyy-MM-dd'T'HH:mm:ss.SSS z"}
+}]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+				</mule:otherwise>
+			</mule:choice>
+		</body>
+		<output type="OutputType" />
+	</operation>
+
+</module>

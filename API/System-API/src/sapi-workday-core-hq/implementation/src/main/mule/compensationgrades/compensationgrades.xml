@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="compensationgradesFlow" doc:id="9ff3943f-cd66-4734-b76a-815bebb5f5f2" >
+		<logger level="INFO" doc:name="Start Compensation Grades" doc:id="1639b8a4-c822-4070-bbbd-f93261d3c55e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Compensation Grades&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Request Workday Compensation Grades" doc:id="7235a6ca-5467-45f5-bf74-9a69188312b5" config-ref="Compensation_Grades_HTTP_Request_configuration" path="${workday.compensationgrades.path}">
+			<reconnect count="3" />
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"format" : "simplexml"
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="Mapping" doc:id="516b6960-bbeb-457b-884c-55e7be312980" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload.Report_Data.*Report_Entry map(value, index) ->
+{
+	"gradeId": value.ReferenceID,
+	"gradeName": value.CompGrade,
+	"dateFrom": value.CurrentEffDate,
+	"creationDate": value.CreatedOn,
+	"lastUpdateDate": value.LastFunctionallyUpdated,
+	"inactiveFlag": value.Inactive
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="additional info to the payload output" doc:id="97134884-fa4b-48ca-9f1d-6a065871b8e4">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var data =Mule::p('workday.compensationgrades.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+---
+{
+	"records": sizeOf(payload.gradeId),
+	"tenant": (result default[])[0],
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": payload
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Compensation Grades" doc:id="51d3aa85-a737-469b-a113-b3ec05026f21" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Compensation Grades&quot; &#10;}]" />
+	</flow>
+</mule>

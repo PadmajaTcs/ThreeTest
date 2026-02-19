@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="gsm-generic-bulk-status" doc:id="1a2eafc6-8ab1-4c9b-bda1-96a5e382438f" >
+		<logger level="INFO" doc:name="info logger" doc:id="d76972c9-497c-4053-87d7-836064aa9064" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start gsm generic bulk status sapi&quot; &#10;}]"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.eventQueryParams.intId]" doc:name="integration id" doc:id="3bf7acd7-7aac-49e1-a99f-78818ef4c41d" variableName="intId"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.eventQueryParams.transactionName default null]" doc:name="transaction name" doc:id="d8564268-b426-472e-8f1b-fdd1cf6df956" variableName="transactionName"/>
+		<set-variable value='#[if(vars.transactionName != null) vars.intId ++ ".bulkstatus." ++ vars.transactionName ++ ".pattern"&#10;else vars.intId ++ ".bulkstatus.pattern"]' doc:name="pattern variable" doc:id="2950cd00-f2ac-4667-a777-043ae9cdee5f" variableName="pattern"/>
+		<choice doc:name="staging ?" doc:id="4ce420ac-0be3-4f13-b934-e25db41f6f60" >
+			<when expression='#[p(vars.pattern) == "dwlQuery"]'>
+				<flow-ref doc:name="flow reference to dwl query sub flow" doc:id="3dc76d91-ef2d-45af-b04e-f15828a93655" name="gsm-generic-bulk-status-query-in-dwl-sub-flow" />
+			</when>
+			<when expression='#[p(vars.pattern) == "query"]'>
+				<flow-ref doc:name="flow reference to query sub flow" doc:id="afcc8291-f955-4564-991d-abace68596a1" name="gsm-generic-bulk-status-query-sub-flow"/>
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="info logger" doc:id="6900d035-9852-4bbe-b5ee-c37b0cb3b2b0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;pattern not found&quot; &#10;}]"/>
+				<set-payload value="#[[]]" doc:name="set empty payload" doc:id="a8b54df5-4731-4321-afed-c3725ace81fb" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="to camelize" doc:id="1f52fef5-3550-49bf-97a2-610b9ad89934" >
+			<ee:message >
+				<ee:set-payload resource="dwl/commons/generic_camelize.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="info logger" doc:id="b67637e3-68db-4c92-b48b-90448506c6a7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End gsm generic bulk status sapi&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true"
+				logException="true" doc:name="On Error Propagate"
+				doc:id="8ff577da-ce7c-410a-94f4-e21c3e5e032f">
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM Generic Bulk Status] [Int#&quot; ++ (vars.intId default &quot;&quot;) ++ &quot;: Generic Inbound Status] [Error]&quot;]" doc:name="email subject" doc:id="aeecadf9-a4a0-4606-bb0b-3427c7e03038" variableName="emailSubject" />
+				<set-variable
+					value="#[vars.globalconfigvariable.Notifications.gsmGeneric.ToAddress default &quot;&quot; as String splitBy(';')]"
+					doc:name="email to address"
+					doc:id="2c6a7105-dfb4-4db6-9d01-385a25f54e0c"
+					variableName="toAddress" />
+				<set-variable value='#["noreply-int"++ vars.intId ++ "@bms.who.int"]'
+					doc:name="email from address"
+					doc:id="e213fb76-e18a-420b-adf9-44d78f94a252"
+					variableName="fromAddress" />
+				<set-variable doc:name="attachment name"
+					doc:id="edfc2df1-abab-4ea0-a977-471cd2b52412"
+					variableName="attachmentName" value='#[""]'/>
+				<ee:transform doc:name="prepare email body" doc:id="1fa59b9b-9a84-48c1-8860-b85d2c9169f7">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationCategory: "Error",
+	integrationID: (vars.intId default ""),
+	integrationAction: "GSM Generic Bulk Status",
+	messageInfo: "Error",
+	messageDetails: error.description,
+	transactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+Output error message from Stored Procedure:  <strong>" ++ (vars.errorMessageFromSP as String default "") ++ "</strong><br>
+<br>
+",
+	fileName: "/sapi-gsm-core-hq/implementation/src/main/mule/gsmGenericBulkStatus/gsmGenericBulkStatus.xml",
+	messageUniqueId: "04fba370-8bb5-499e-b134-648a6d43f0c0"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="create email body" doc:id="34560134-2829-49f1-be20-02b18669132b">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/mapping/outbound/email_content.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<!-- [STUDIO:"send email"]<flow-ref doc:name="send email"
+					doc:id="b1370cd2-7fff-4e66-8090-4185169823e7" name="sendEmail" /> [STUDIO] -->
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="gsm-generic-bulk-status-query-in-dwl-sub-flow" doc:id="b1035eb7-e224-4ae0-9e00-c59143732ce9">
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/bulkstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_retrieve_bulk_input.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/bulkstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_retrieve_bulk_input.dwl", "text/plain")]' doc:name="inputparams path" doc:id="ebe6dfba-d17e-447a-ba8a-83e0970c4254" variableName="inputParamsPath" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate inputparams" doc:id="df26ec57-37a1-468f-ab2a-6f3d3e7e9e73" expression="#[vars.inputParamsPath]" target="inputParams" />
+		<set-variable doc:name="set query" doc:id="8df9c92b-6133-4fee-bdd2-43a1fe526622" variableName="query" value="#[vars.inputParams.query]"/>
+		<db:select doc:name="retrieve query" doc:id="0abbc347-55d7-49eb-8ce4-4f5a1b0ce5e7" config-ref="Database_Config_oracle">
+			<db:sql ><![CDATA[#[vars.query]]]></db:sql>
+			<db:input-parameters><![CDATA[#[vars.inputParams.inputParameters]]]></db:input-parameters>
+		</db:select>
+	</sub-flow>
+	<sub-flow name="gsm-generic-bulk-status-query-sub-flow" doc:id="588ad39f-7f7f-41f7-bff7-4678d88e73ed" >
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/bulkstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_select_query.sql", "text/plain")&#10;else readUrl("classpath://queries/bulkstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_select_query.sql", "text/plain")]' doc:name="staging query" doc:id="63d1311c-f887-442c-bf88-fa8aba992bfd" variableName="stagingQuery" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/bulkstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_input.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/bulkstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_input.dwl", "text/plain")]' doc:name="staging inputparams path" doc:id="5870714c-5961-4cdc-9160-03c49bd0d537" variableName="stagingInputParamsPath" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate staging inputparams" doc:id="032d95de-60ea-4a17-91f2-f63a49a914b0" expression="#[vars.stagingInputParamsPath]" target="stagingInputParams" />
+		<db:select doc:name="staging select" doc:id="f0c564c5-3200-4f31-9d31-0fc1c8c2b1ce" config-ref="Database_Config_oracle" >
+			<db:sql ><![CDATA[#[vars.stagingQuery]]]></db:sql>
+			<db:input-parameters ><![CDATA[#[vars.stagingInputParams]]]></db:input-parameters>
+		</db:select>
+	</sub-flow>
+</mule>

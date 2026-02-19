@@ -1,0 +1,1 @@
+Select * from  apps.XXWHO_CANCELED_PO_INFO_TB where status = :status_flag and run_id = :p_run_id order by line_ref

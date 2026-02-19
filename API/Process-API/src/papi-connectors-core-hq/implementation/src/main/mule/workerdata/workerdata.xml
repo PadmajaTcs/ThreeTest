@@ -1,0 +1,448 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:scripting="http://www.mulesoft.org/schema/mule/scripting"
+	xmlns:vm="http://www.mulesoft.org/schema/mule/vm" 
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/scripting http://www.mulesoft.org/schema/mule/scripting/current/mule-scripting.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<!--<vm:config name="File_Mapping_MQ" doc:name="VM Config" doc:id="2d6d8afb-c6ea-4682-86f0-6d6155315cd5" sendCorrelationId="ALWAYS">
+		<vm:connection >
+			<reconnection >
+				<reconnect-forever frequency="5000" />
+			</reconnection>
+		</vm:connection>
+		<vm:queues >
+			<vm:queue queueName="fileMappingQueue"/>
+		</vm:queues>
+	</vm:config>  -->
+<!-- [STUDIO:"workerdataProcessingXMLFlow"]	<flow name="workerdataProcessingXMLFlow" doc:id="238b70a2-71ca-4baf-b3fd-a5ee1d78f94d" maxConcurrency="1">
+				<vm:listener doc:name="Listener" doc:id="6e430170-daaf-43cc-b789-006cb5c40797" config-ref="File_Mapping_MQ" numberOfConsumers="1" queueName="fileMappingQueue">
+			<redelivery-policy />
+			<reconnect-forever />
+		</vm:listener>
+		<set-variable value="#[payload]" doc:name="Set filename" doc:id="d43d0c54-ec7a-4d96-ab51-3b582b4e5347" variableName="filename"/>
+		<logger level="INFO" doc:name="Logger" doc:id="c6358039-42b9-48c6-a298-98500ccf4bf8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT-126c start mapping Process&quot; ++ (vars.filename default &quot;&quot; ) &#10;}]" />
+		<logger level="INFO" doc:name="Logger" doc:id="429e1807-fe84-4308-974f-198fa18a9a3c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT-126c start mapping Process&quot; ++ (vars.filename default &quot;&quot; ) &#10;}]" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="8f6d7b1d-3320-43dd-b81b-e715fe69da90">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="94841dca-29ad-4f6d-9b6b-910ee0e16558">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240506 - jerome carton - added INT2000
+ */
+&#45;&#45;-
+{
+	"intid": "INT126",
+	"action": "WD Workerdata Address",
+	"status": "File detected on WD sFTP",
+	"logpayload": false,
+	"file": "/papi-connectors-core-hq/implementation/src/main/mule/workerdata/workerdata.xml",
+	"message": "Start Event on file detected on sftp://${workday.workerdata.sftp.hostname}:${workday.workerdata.sftp.port}/${workday.workerdata.int126.fullPath}, file is " ++ (vars.fileName default "")
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="d28d1797-d33f-419e-b17c-b39e0bf0650e" name="azurestorageFlow" />
+		<set-variable value='#[(vars.filename splitBy ".")[0] ++ "_Final.json"]' doc:name="Set final file name" doc:id="fb8d5f2b-5cfc-4bf3-be50-d78e13ceb594" variableName="finalFileName"/>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;var params = {&#10;		showworker:  if (vars.filename contains "workers-"	) true else false, &#10;		showworkerdetails:  if (vars.filename contains "workerdetails-"	) true else false, &#10;		showaddress:  if (vars.filename contains "addresses-"	) true else false,&#10;		showjobs:  if (vars.filename contains "jobs-"	) true else false, &#10;		showdependent: if (vars.filename contains "dep-"	) true else false,&#10;		showactivejobs: false&#10;	}&#10;&#45;&#45;-&#10;params]' doc:name="Set mapping paramters" doc:id="23379d38-559c-41fc-9503-8c68de54a0e0" variableName="mappingParamters"/>
+		<logger level="INFO" doc:name="Logger" doc:id="6deb91bf-ab5f-4608-8c54-c5488fca87d4" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT-126c just before the read file&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Logger" doc:id="06c4f8fd-7caa-44cc-b8d7-6fb3b0a00bcb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT-126c just before the read file&quot; &#10;}]" />
+		<sftp:read doc:name="Read file using stream" doc:id="3c0843f2-cb58-466d-9862-d5936e998908" config-ref="Workday_SFTP_Workerdata_config" path="#[vars.filename]" outputMimeType='application/xml; streaming=true; collectionpath=Worker_Sync.Workers; supportdtd=true'/>
+		<logger level="INFO" doc:name="Logger" doc:id="18821aa3-55a0-4aae-a714-98439bd9e5a4" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT-126c after read the xml file&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Logger" doc:id="1670aef9-4799-4682-b4aa-1f979bbabd4f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT-126c after read the xml file&quot; &#10;}]" />
+		<sftp:write doc:name="Write" doc:id="424cbb09-7eb4-46dc-ab21-e1a3a8c1d9be" config-ref="Workday_SFTP_Workerdata_config" path='#[vars.finalFileName]'>
+			<reconnect count="5"/>
+			<sftp:content ><![CDATA[#[%dw 2.0
+output application/json  deferred=true,indent=false
+/*
+ * 20240504 - jerome carton - draft version - pending discussion with Workday
+ * 20240509 - jerome carton - version 1.0
+ * 20240510 - jerome carton - non case sensitive
+ * 20240513 - jerome carton - remove creation and last update and fix issue with contractDetails
+ * 20240515 - jerome carton - changed mapping for supPersonId
+ * 20240527 - jerome carton - udpates following new output file from Workday
+ * 20240612 - jerome carton - udpates following latest mapping and output file from Workday
+ * 20240617 - jerome carton - version 1.3 - new source attributes
+ * 20240702 - jerome carton - version 1.4 - functionalTitle, organization_uni and organization_id and majorOfficeId for workerDetails in section position
+ * 29072024 - leonardo fernandes - version 1.4 - to be used on generic solution
+ *						+ replaced major_office by majorOffice and majorOfficeId in Jobs
+ *						+ renamed cost_center_code by costCenterCode
+ *						+ renamed organization_id by organizationId
+ *						+ rename organization_uni by organizationUni
+ *						+ renamed duty_station by dutyStationCode
+ *						+ renamed primary_duty_station_name, primary_duty_station_country_code and primary_duty_station_country_name by removing primary
+ *						+ renamed location_id to locationId and location_name to locationName
+ *						+ renaned duty_stat_start to dutyStationStart
+ *  						+ renamed supervisory_org_code by supervisoryOrgCode and supervisory_org_name to supervisoryOrgName
+ *						+ added supervisoryOrgCode and supervisoryOrgName for workerdetails in position section
+ *						+ renamed department_code to departmentCode and department_name to departmentName
+ *						+ renamed emergency_event to emergencyEvent and emergency_grade to emergencyGrade
+ *						+ renamed sup_person_ID to managerPersonID and sup_assign_ID to managerAssignID and manager_email to managerEmail and managerLastName and manager_first_name to managerFirstName
+ *						+ renamed managerLastName to managerFullName for workerdetails
+ *                      + jobProfileCompGrade in workerdetails, position section
+ * 20240706 - jerome carton - version 1.5 - added dependents
+ * 20240716 - jerome carton - version 1.6 - updates of fields for dependents: dz (contact_date_of_marriage), dy (contract_date_of_legal_adopt_custody), dx (dep_death_date)
+ * 20240818 - Leonarod Fernandes expatStatus mapping fixed 
+ */
+ns ws urn:com.workday/workersync
+ns wd urn:com.workday/bsvc
+import * from dw::core::Arrays
+
+var showworker =  if (vars.filename contains "workers-"	) true else false
+var showworkerdetails =   if (vars.filename contains "workerdetails-"	) true else false
+var showaddress=   if (vars.filename contains "addresses-"	) true else false
+var showjobs = if (vars.filename contains "jobs-"	) true else false
+var showdependent = if (vars.filename contains "dep-"	) true else false
+var showactivejobs = false
+
+var defaultvalue = "not found"
+var defaulttabvalue = ["not found"]
+var unknownmapping = "n/a"
+
+&#45;&#45;-
+payload.Worker_Sync.Workers.*Worker map {
+	"employeeNumber": $.a, //$.Summary.Employee_ID default defaultvalue,
+    "personId": $.i, //$.Personal.Universal_ID default defaultvalue,
+	"fullName": $.b, //$.Summary.Name default defaultvalue,
+	"userPersonType": $.s, //$.Additional_Information.user_person_type default defaultvalue,
+	"creationDate": $.t, //$.Additional_Information.creation_date default defaultvalue,
+	"currentlyActive": $.u, //$.Status.Active default defaultvalue,
+	("worker":
+	{		
+        "contact":{
+			"lastName": $.d, //$.Personal.Name_Data.Last_Name default defaultvalue,
+			"firstName": $.c, //$.Personal.Name_Data.First_Name default defaultvalue,
+			"middleName": $.e, //$.Personal.Name_Data.Middle_Name default defaultvalue,
+			"title": $.f, //$.Personal.Name_Data.Title default defaultvalue,
+			"sex": $.g, //$.Personal.Gender default defaultvalue,
+			"email": $.h}, //$.Personal.Email_Data.Email_Address default defaultvalue},
+        "manager": {
+            "managerFullName": $.*Position[0].p, //($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].Supervisor.Supervisor_Name default defaultvalue,
+			"managerEmail": $.*Position[0].q}, //($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].Additional_Information.manager_email default defaultvalue},
+
+        "position":{
+			"dutyStation": $.*Position[0].l, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Type == "Duty_Station"))[0]).Organization_Name default defaultvalue,
+			"orgPath": unknownmapping,
+			"appointmentType": $.*Contract[0].j, //$.Contract.Contract_Type default defaultvalue,
+            "majorOffice": $.*Position[0].m, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Type == "Region"))[0]).Organization_Name default defaultvalue,
+			"primaryDutyStationCountryCode": $.*Position[0].n, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Subtype == "DS_Country"))[0]).Organization default defaultvalue,
+			"costCenterCode": $.*Position[0].o, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Type == "Cost_Center"))[0]).Code default defaultvalue,
+			"departmentCode": $.*Position[0].r } //($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].Additional_Information.department_code default defaultvalue}
+	}) if (showworker),
+	("workerDetails":
+	{		
+        "contact":{
+			"lastName": $.d, //$.Personal.Name_Data.Last_Name default defaultvalue,
+			"firstName": $.c, //$.Personal.Name_Data.First_Name default defaultvalue,
+			"middleName": $.e, //$.Personal.Name_Data.Middle_Name default defaultvalue,
+			"title": $.f, //$.Personal.Name_Data.Title default defaultvalue,
+			"sex": $.g, //$.Personal.Gender default defaultvalue,
+			"email": $.h, //$.Personal.Email_Data.Email_Address default defaultvalue},
+            "dateOfBirth": $.v, //$.Personal.Birth_Date default defaultvalue,
+            "nationalityCode": $.aj, //$.Additional_Information.nationality_code default defaultvalue,
+            "nationalityName": $.ak, //$.Additional_Information.nationality_name default defaultvalue,
+            "otherNatioCode": unknownmapping,
+            "otherNationalityName": $.al, //$.Additional_Information.other_nation_code default defaultvalue,
+            "maritalStatus":
+            //($.Personal.Marital_Status default defaultvalue) match
+            ($.w default defaultvalue) match
+            {
+            case "D" -> "divorced"
+            case "S" -> "single"
+            case "M" -> "married"
+            case "DP" -> "domestic partner"
+            case "W" -> "widowed"
+            else -> ""
+            },
+            "cityOfBirth": $.x, //$.Personal.City_of_Birth default defaultvalue,
+            "countryOfBirthCode": $.y, //$.Personal.Country_of_Birth default defaultvalue,
+            "countryOfBirthName": $.dt, //unknownmapping,
+            },
+
+            "worker":
+            {
+			"applicantNumber": $.ah, //$.Additional_Information.applicant_number default defaultvalue,
+			"termNotRetired": $."as", //$.Status.Terminated default defaultvalue,
+			"workerRetired": $.ar, //$.Status.Retired default defaultvalue,
+			"procurementAccess": $.ai, //$.Additional_Information.procurement_access default defaultvalue,
+				"hireDate": $.at, //$.Status.Hire_Date default defaultvalue,
+				"eodWhoDate": $.at, //$.Status.Hire_Date default defaultvalue,
+				"eodUnDate": $.au, //$.Status.Continuous_Service_Date default defaultvalue,
+				"retirementDate": $.av, //$.Status.Retirement_Eligibility_Date default defaultvalue,
+				"retirementAge": if (($.am default "0")=="0") "" else $.am, //if (($.Additional_Information.retirement_age default "0")=="0") "" else $.Additional_Information.retirement_age,
+			"sourceOfRecr": $.ap, //$.Additional_Information.source_of_recr.*Applicant_Source_ID[0] default defaultvalue,
+			"separationDate": $.aw, //$.Status.Termination_Date default defaultvalue,
+            "commLanguage": $.aq, //$.Additional_Information.comm_language.*User_Language_ID[0] default defaultvalue,
+			"staffNetworkId": $.an, //$.Additional_Information.staff_network_id default defaultvalue,
+		"workerSubtype":$.*Position[0].ad, //($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].Worker_Type default defaultvalue,
+			"appointmentType": $.*Contract[0].j //$.Contract.Contract_Type default defaultvalue,
+
+            },
+
+        "manager": {
+            "managerFullName": $.*Position[0].p, //($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].Supervisor.Supervisor_Name default defaultvalue,
+			"managerEmail": $.*Position[0].q}, //($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].Additional_Information.manager_email default defaultvalue},
+
+        "position":{
+                	"functionalTitle": $.*Position[0].ac,//item.Position_Title default defaultvalue,
+			"dutyStation": $.*Position[0].l, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Type == "Duty_Station"))[0]).Organization_Name default defaultvalue,
+			"orgId": $.*Position[0].af, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Type == "Company"))[0]).Organization default defaultvalue,
+			"orgPath": unknownmapping,
+			"appointmentType": $.*Contract[0].j, //$.Contract.Contract_Type default defaultvalue,
+			"workPhoneNum": $.z,//(($.Personal.*Phone_Data filter ((value, index) -> value.Phone_Type == "WORK" and value.Phone_Device_Type == "Landline"))[0]).Phone_Number default defaultvalue,
+			"workMobileNum": $.aa,//(($.Personal.*Phone_Data filter ((value, index) -> value.Phone_Type == "WORK" and value.Phone_Device_Type == "Mobile"))[0]).Formatted_Phone_Number default defaultvalue,
+			"majorOfficeId": $.*Position[0].du,
+			"majorOffice":  $.*Position[0].m, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Type == "Region"))[0]).Organization_Name default defaultvalue,
+			"primaryDutyStationCountryCode":  $.*Position[0].n, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Subtype == "DS_Country"))[0]).Organization default defaultvalue,
+			"costCenterCode":  $.*Position[0].o, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Type == "Cost_Center"))[0]).Code default defaultvalue,
+			"departmentCode":  $.*Position[0].r, //($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].Additional_Information.department_code default defaultvalue,
+			"companyCode":  $.*Position[0].ag, //((($.*Position filter ((value,index) -> value.Primary_Position == "true"))[0].*Organization_Data filter ((value, index) -> value.Organization_Type == "Company"))[0]).Code default defaultvalue,
+"organizationUni": $.*Position[0].bz,
+"organizationId": $.*Position[0].cb,
+                "supervisoryOrgCode": $.*Position[0].ca,
+                "supervisoryOrgName": $.*Position[0].by,
+                "jobProfileCompGrade": $.*Position[0].br
+            }
+        }) if (showworkerdetails),
+
+    (
+    "workerAddresses":
+    {
+        "homeAddresses": $.*Address_Data filter ($.bb == "HOME") map ((item) -> {
+            "addrusageType": item.bb, //item.Address_Type default defaultvalue,
+            "addrPrimary": item.bc, //item.Is_Primary default defaultvalue,
+            "addrLine1": item.bh, //(item.*Address_Line_Data filter ($.@Type=="ADDRESS_LINE_1"))[0] default defaultvalue,
+            "addrLine2": item.bj, //(item.*Address_Line_Data filter ($.@Type=="ADDRESS_LINE_2"))[0] default defaultvalue,
+            "addrLine3": item.bk, //(item.*Address_Line_Data filter ($.@Type=="ADDRESS_LINE_3"))[0] default defaultvalue,
+            "addrCity": item.bd, //item.Municipality default defaultvalue,
+            "addrRegion": item.be, //item.Region default defaultvalue,
+            "addrPostalCode": item.bf, //item.Postal_Code default defaultvalue,
+            "addrCountrCode": item.bg, //item.Country default defaultvalue,
+            "addressCountryName": item.bi, //$.Additional_Information.address_country_name default defaultvalue,
+            //"phones": ($.Personal.*Phone_Data filter ($.Phone_Type == "WORK") map ((item) -> {
+            "phones": ($.*Phone_Data filter ($.az == "HOME") map ((item) -> {
+                "phoneType": item.bl, //item.Phone_Device_Type default defaultvalue,
+                "phoneNumber": item.ba, //item.Formatted_Phone_Number default defaultvalue
+            })) default []
+        }),
+        "workAddresses":  $.*Address_Data filter ($.bb == "WORK") map ((item) -> {
+            "addrusageType": item.bb, //item.Address_Type default defaultvalue,
+            "addrPrimary": item.bc, //item.Is_Primary default defaultvalue,
+            "addrLine1": item.bh, //(item.*Address_Line_Data filter ($.@Type=="ADDRESS_LINE_1"))[0] default defaultvalue,
+            "addrLine2": item.bj, //(item.*Address_Line_Data filter ($.@Type=="ADDRESS_LINE_2"))[0] default defaultvalue,
+            "addrLine3": item.bk, //(item.*Address_Line_Data filter ($.@Type=="ADDRESS_LINE_3"))[0] default defaultvalue,
+            "addrCity": item.bd, //item.Municipality default defaultvalue,
+            "addrRegion": item.be, //item.Region default defaultvalue,
+            "addrPostalCode": item.bf, //item.Postal_Code default defaultvalue,
+            "addrCountrCode": item.bg, //item.Country default defaultvalue,
+            "addressCountryName": item.bi, //$.Additional_Information.address_country_name default defaultvalue,
+            //"phones": ($.Personal.*Phone_Data filter ($.Phone_Type == "WORK") map ((item) -> {
+            "phones": ($.*Phone_Data filter ($.az == "WORK") map ((item) -> {
+                "phoneType": item.bl, //item.Phone_Device_Type default defaultvalue,
+                "phoneNumber": item.ba, //item.Formatted_Phone_Number default defaultvalue
+            })) default []
+        })
+    }) if (showaddress),
+
+ ("dependents": 
+ {
+            "fromDate": $.dn,
+            "toDate": $."do",
+            "maritalStatus": $.dp,
+ "dependents":
+ $.workdayDependents.*workdayDependent map ((item) ->
+        {
+            "dependentId": item.di,
+            "lastName": item.dc,
+            "firstName": item.dd,
+            "middleName": item.dk,
+            "title": item.de,
+            "sex": item.df,
+            "dateOfBirth": item.dg,
+            "nationalityCode": item.dl,
+            "otherNatioCode": item.dm,
+            "relationship": item.dh,
+            "relationId": item.ds,
+            "creationDate": item.dq,
+            "lastUpdated": item.dr,
+            "dateOfMarriage": item.dz,
+            "dateOfDivorce": item.dt,
+            "deathDate": item.dx,
+            "dateOfLegalAdoptCustody": item.dy
+        })}) if (showdependent),
+
+    ("jobs":
+        {
+			"workerSummary":
+            {
+                "termNotRetired": $."as", //$.Status.Terminated default defaultvalue,
+			    "workerRetired": $.ar, //$.Status.Retired default defaultvalue,
+			    //"expatStatus": if ($.de=="1") "yes" else if ($.de=="0") "no" else defaultvalue, //if ($.Additional_Information.expat_status=="1") "yes" else if ($.Additional_Information.expat_status=="0") "no" else defaultvalue,
+			    "expatStatus": $.de default defaultvalue,
+			    "probationStart": $.dq,//$.Status.Probation_Start_Date default defaultvalue,
+			    "baseDate": $.dj,//$.Additional_Information.base_date default defaultvalue,
+			    "wigiDueDt": $.dk,//$.Additional_Information.wigi_due_dt default defaultvalue,
+			    "unjspfStartDtWho": $.dr,//$.Status.Benefits_Service_Date default defaultvalue,
+			    "matrixManagerId": $.dl,//$.Status.Additional_Information.matrix_manager_id default defaultvalue,
+			    "matrixManagerLastName": $.dm,//$.Status.Additional_Information.matrix_manager_last_name default defaultvalue,
+			    "matrixManagerFirstName": $.dn,//$.Status.Additional_Information.matrix_manager_first_name default defaultvalue,
+            },
+            //"contracts":$.*Contract filter ($.Contract_Status == "Active" or showactivejobs == false) map ((item) -> {
+            "contracts":$.*Contract filter ($.cu == "Active" or showactivejobs == false) map ((item) -> {
+                "contractStatus": item.cu,//item.Contract_Status default defaultvalue,
+                "assignmentId": item.cv,//item.assignment_id default defaultvalue,
+                "appointmentType": item.j,// item.Contract_Type default defaultvalue,
+                "contrStartDate": item.dc,//item.Start_Date default defaultvalue,
+                "contrEndDate": item.dd,//item.End_Date default defaultvalue,
+                "contrDurDays": item.cw,//item.contr_dur_days default defaultvalue,
+                "contrDurYear": item.cy,//item.contr_dur_year default defaultvalue,
+                "contrDurMon": item.cx,//item.contr_dur_mon default defaultvalue,
+                "contrExtension": item.cz,//item.contr_extension default defaultvalue,
+                "secondmentFlag": item.da//item.secondment_flag default defaultvalue
+            }),
+            //"positions": $.*Position filter ($.Primary_Position == 'true'or showactivejobs == false)  map ((item) -> {
+            "positions": $.*Position filter ($.k == 'true'or showactivejobs == false)  map ((item) -> {
+                "primaryPosition": item.k,//item.Primary_Position default defaultvalue,
+                "assignmentNum": item.bn,//item.assignment_num default defaultvalue,
+                "jobId": item.bq,//item.Job_Profile default defaultvalue,
+                "positionID": item.bm,//item.Position_ID default defaultvalue,
+                "gradeId": item.bo,//item.grade_id default defaultvalue,
+                "jobProfileName": item.bp,//item.job_profile_name default defaultvalue,
+                "jobProfileCompGrade": item.br,//item.job_profile_comp_grade default defaultvalue,
+                "functionalTitle": item.ac,//item.Position_Title default defaultvalue,
+                "payrollName": item.bt,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Pay_Group"))[0].Organization_Name default defaultvalue,
+                "payrollID": item.bs,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Pay_Group"))[0].Organization default defaultvalue,
+                "actualStep": item.cc,//item.actual_step.Compensation_Step_ID default defaultvalue,
+                "stepStartDate": item.cd,//item.step_start_date default defaultvalue,
+                "assignFteValue": item.ce,//item.assign_fte_value default defaultvalue,
+                "assignType": item.cf,//item.assign_type default defaultvalue,
+                "asssignCategory": item.cr,//item.Pay_Rate_Type default defaultvalue,
+                "workerSubtype": item.cs,//item.Worker_Type default defaultvalue,
+                "positionStartDate": item.ct,//item.Position_Fill_Effective_Date_or_Conversion_Position_Start_Date default defaultvalue,
+                "inGradeDate": item.cd,//item.step_start_date default defaultvalue,
+                "dutyStationStart": unknownmapping,
+                "dutyStationCode": item.bu,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Duty_Station"))[0].Organization default defaultvalue,
+                "dutyStationName": item.l,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Duty_Station"))[0].Organization_Name default defaultvalue,
+                "dutyStationCountryCode": item.bw,//(item.*Organization_Data filter ((value, index) -> value.Organization_Subtype == "DS_Country"))[0].Code default defaultvalue,
+                "dutyStationCountryName": item.bv,//(item.*Organization_Data filter ((value, index) -> value.Organization_Subtype == "DS_Country"))[0].Organization_Name default defaultvalue,
+                "locationId": item.cg,//item.location_id default defaultvalue,
+                "locationName": item.ch,//item.location_name default defaultvalue,
+                "majorOfficeId": item.du,
+                "majorOffice": item.bx,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Region"))[0].Organization default defaultvalue,
+                "organizationUni": item.bz,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Supervisory"))[0].Organization default defaultvalue,
+                "supervisoryOrgCode": item.ca,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Supervisory"))[0].Code default defaultvalue,
+                "supervisoryOrgName": item.by,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Supervisory"))[0].Organization_Name default defaultvalue,
+                "organizationId": item.cb,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Cost_Center"))[0].Organization default defaultvalue,
+                "costCenterCode": item.o,//(item.*Organization_Data filter ((value, index) -> value.Organization_Type == "Cost_Center"))[0].Code default defaultvalue,
+                "departmentCode": item.ci,//item.department_code default defaultvalue,
+                "departmentName": item.department_name default defaultvalue,
+                "emergencyEvent": item.cj,//item.emergency_event default defaultvalue,
+                "emergencyGrade": item.cl,//item.emergency_grade default defaultvalue,
+                "managerPersonID": item.cm,//item.sup_person_ID default defaultvalue,
+                "managerAssignID": item.cn,//item.sup_assign_ID default defaultvalue,
+                "managerEmail": item.co,//item.manager_email default defaultvalue,
+                "managerLastName": item.cp,// item.manager_last_name default defaultvalue,
+                "managerFirstName": item.cq,//item.manager_first_name default defaultvalue,
+			    "probPeriodLength": item.df,//$.Additional_Information.Prob_Period_Length default defaultvalue,
+			    "probPeriodUnit": item."do",//$.Additional_Information.prob_period_unit.Date_And_Time_Unit_ID default defaultvalue,
+			    "probPeriodEnd": item.dp,//$.Status.Probation_End_Date default defaultvalue,
+			    "probationStatus": item.dg,//$.Additional_Information.probation_status default defaultvalue,
+			    "noticePeriodLength": item.dh,//$.Additional_Information.notice_period_length default defaultvalue,
+			    "noticePeriodUnit": item.di,//$.Additional_Information.notice_period_unit default defaultvalue
+                            })
+		} ) if (showjobs or showactivejobs)
+        }]]]></sftp:content>
+		</sftp:write>
+		<logger level="INFO" doc:name="Logger" doc:id="ea7e64a4-f4f1-4bdf-95c8-53a270271a7a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT-126c after write Json file&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Logger" doc:id="50c79367-036d-47ab-bf35-7bf9b9db2104" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INT-126c after write Json file&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="8d304ced-b3d1-493d-a1f5-1b38ee62a4fd" >
+<logger level="INFO" doc:name="Logger" doc:id="96c21522-31ad-482c-8e9e-9fea7ebe598b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error INT-126c in mapping Process &quot; ++ (error.description default &quot;&quot;) &#10;}]" />
+				<logger level="INFO" doc:name="Logger" doc:id="3a6f6b27-db4d-4dba-afc1-abb2bc9174d5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error INT-126c in mapping Process &quot; ++ (error.description default &quot;&quot;) &#10;}]" />
+				<choice doc:name="Choice" doc:id="13de000e-1560-4dc8-9159-e29d7c7e2f79" >
+					<when expression="#[vars.filename == null]">
+						<logger level="ERROR" doc:name="Logger" doc:id="73f47ae2-9c85-40e5-93a2-d84c13f5a852" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;File name is empity INT 126c Full or Change file&quot; &#10;}]" />
+						<logger level="INFO" doc:name="Logger" doc:id="e94d192a-98ca-4236-9623-7924a032be3e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;File name is empity INT 126c Full or Change file&quot; &#10;}]" />
+					</when>
+					<otherwise >
+						<logger level="ERROR" doc:name="Logger" doc:id="3348a842-b0e0-470c-9057-c46b8c4acc23" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error File Mapping &quot; ++ (vars.filename default &quot;&quot;) &#10;}]" />
+<logger level="INFO" doc:name="Logger" doc:id="feda6333-a2d2-49fd-9e4c-e7472d8d582b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error File Mapping &quot; ++ (vars.filename default &quot;&quot;) &#10;}]" />
+												<vm:publish queueName="fileMappingQueue" doc:name="Publish" doc:id="ddfa7f5d-7912-4259-b8a4-5ed2996656ea" config-ref="File_Mapping_MQ" sendCorrelationId="AUTO">
+					<reconnect-forever frequency="5000" />
+					<vm:content><![CDATA[#[vars.filename]]]></vm:content>
+				</vm:publish>
+					</otherwise>
+				</choice>
+								<flow-ref doc:name="Flow Reference" doc:id="884e0a39-b12e-4f8d-9b95-d9093b8edda0" name="notificationWorkerdataSub_Flow" />
+			
+</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"notificationWorkerdataSub_Flow"]	<sub-flow name="notificationWorkerdataSub_Flow" doc:id="043c6b77-5c06-42c4-a4e4-49ed6f5d9f7a" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.filecontent default &quot;unknown&quot; ++ &quot;] File Processing [Error]&quot;]" doc:name="emailSubject" doc:id="41662088-0eee-4304-9ea5-321c0a9b00d9" variableName="emailSubject" />
+		<set-variable value="#[(vars.globalconfigvariable.Notifications.workerData.ToAddress default &quot;&quot;) as String splitBy(';')]" doc:name="emailToAddress" doc:id="74afde68-62b3-48e6-905d-4569f44a8f49" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="58f6b065-b8e6-4fc5-9f6d-4e6f1d73cb1d" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID:  "INT-126",
+	IntegrationAction: "n/a",
+	Messageinfo: "Error on " ++ vars.filecontent default " " ++ " processing",
+	MessageDetails: "<br>",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/workerdata/workerdata.xml",
+	MessageUniqueId: "630f8907-e161-4245-b650-b0afd6b8a7b6"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="772200b7-8458-4edc-ab08-0392bbd5c62f" name="schedulerSendEmail_Flow" />
+	</sub-flow> [STUDIO] -->
+<!-- [STUDIO:"workerdataFullFileListenerFlow"]	<flow name="workerdataFullFileListenerFlow" doc:id="6ec4f3be-1681-4f77-b9d0-6738cf0157b0" maxConcurrency="1">
+<!&#45;&#45; [STUDIO:"Full file INT-126c listener"]		<sftp:listener doc:name="Full file INT-126c listener" doc:id="db864879-17c8-437c-9fa7-b110d569c577" config-ref="Workday_SFTP_Workerdata_config" directory="${workday.workerdata.int126.fullPath}" recursive="false" watermarkEnabled="true" timeBetweenSizeCheck="5" timeBetweenSizeCheckUnit="SECONDS" outputMimeType="application/xml; streaming=true; collectionpath=Worker_Sync.Workers" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="25" timeUnit="SECONDS" />
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern="*-light${sftp.listener.onoff}xml" />
+		</sftp:listener>
+<logger level="INFO" doc:name="Logger" doc:id="42b6fcef-1b45-4fc3-9397-a983e11cfa4c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;workerdataFullFileListenerFlow trigger&quot;  ++ (attributes.path  default &quot;&quot;) &#10;}]" />
+<logger level="INFO" doc:name="Logger" doc:id="bd129909-3b33-4ca5-adad-d4eb287f07c7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;workerdataFullFileListenerFlow trigger&quot;  ++ (attributes.path  default &quot;&quot;) &#10;}]" />
+				<vm:publish doc:name="Publish" doc:id="b220dcfb-e59d-492b-82e2-299f12f448fc" config-ref="File_Mapping_MQ" sendCorrelationId="AUTO" queueName="fileMappingQueue">
+			<reconnect-forever frequency="5000" />
+			<vm:content ><![CDATA[#[attributes.path]]]></vm:content>
+		</vm:publish>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"workerdataChangeFileListenerFlow"]	<flow name="workerdataChangeFileListenerFlow" doc:id="68752feb-8764-43d5-a361-24dfcd5037ea" maxConcurrency="1">
+<!&#45;&#45; [STUDIO:"Change file INT-126c listener"]		<sftp:listener doc:name="Change file INT-126c listener" doc:id="469e9bb6-a470-4e9a-af36-a0197010dbec" config-ref="Workday_SFTP_Workerdata_config" directory="${workday.workerdata.int126.changePath}" recursive="false" watermarkEnabled="true" timeBetweenSizeCheck="5" timeBetweenSizeCheckUnit="SECONDS" outputMimeType="application/xml; streaming=false" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="25" timeUnit="SECONDS" />
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern="*-light${sftp.listener.onoff}xml" />
+		</sftp:listener>
+				<logger level="INFO" doc:name="Logger" doc:id="4927368d-04ca-4d0f-bc57-7d2b3e95a458" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;workerdataChangeFileListenerFlow trigger&quot;  ++ (attributes.path default &quot;&quot; ) &#10;}]" />
+<logger level="INFO" doc:name="Logger" doc:id="a7dbdd9d-1c37-4ffc-9850-38c2d7b97067" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;workerdataChangeFileListenerFlow trigger&quot;  ++ (attributes.path default &quot;&quot; ) &#10;}]" />
+				<vm:publish queueName="fileMappingQueue" doc:name="Publish" doc:id="da2cfe63-2f5c-4f61-9436-4030fc8f4712" config-ref="File_Mapping_MQ" sendCorrelationId="AUTO">
+			<reconnect-forever frequency="5000" />
+			<vm:content ><![CDATA[#[attributes.path]]]></vm:content>
+		</vm:publish>
+	</flow> [STUDIO] -->
+</mule>

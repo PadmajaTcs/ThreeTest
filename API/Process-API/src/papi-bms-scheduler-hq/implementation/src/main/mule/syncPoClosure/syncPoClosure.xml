@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="sync-po-closure-scheduler-flow" doc:id="bc75dc0b-e61f-4e0d-8496-2bc789b4070e" maxConcurrency="1">
+    <scheduler doc:name="sync po closure" doc:id="4f495a44-5a2d-41c7-af49-c3f57a6341cb">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2workday.syncPoClosure}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="c76ff55b-209c-4acb-b524-cb0da6dc610c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+/*
+* 20250708 - shubham singh - global config variable creation
+*/
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${integrationId.1038}" doc:name="integration id" doc:id="7b428909-abd5-41e7-a9c0-1d5b0da31968" variableName="intId"/>
+    <choice doc:name="scheduler status check" doc:id="9e2e5bc4-17ca-4c18-9a0a-6440159fce17">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.syncPoClosure  as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled sync po closure" doc:id="e090102c-0f7c-41c1-9026-86e97e4565b9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled sync po closure&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1038" doc:id="f9307805-5e52-4d34-929a-23044f2d049d">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1038",
+	"action": "Sync PO Closure from GSM to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncPoClosure/syncPoClosure.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="d3139b81-0d87-42e8-b768-ee41cc0c945e" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="fbb35534-fa63-4818-92b0-6b1158533463" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync po closure bms papi call subflow flow reference" doc:id="8dbeb45e-56de-416a-8a41-cf5fb269dc86" name="sync-po-closure-bms-papi-call-subflow"/>
+        <logger level="INFO" doc:name="end scheduler create po closure" doc:id="c3cb98c1-d969-456e-8246-0809d6a91ecc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled create po closure&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler create po closure" doc:id="6ca860d0-6b4b-4b5b-9ba5-dff2b3d878f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled create po closure because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="sync-po-closure-bms-papi-call-subflow" doc:id="c42ab848-6548-4f58-b21e-ed0a96cca5f3">
+    <logger level="INFO" doc:name="start sync po closure subflow" doc:id="63e2a437-f91b-4bc4-afe1-bcdc9f17b9ea" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call post sync po closure of PAPI https://&quot; ++ p('papi.bmsCore.config.host') ++ &quot;:&quot; ++ p('papi.bmsCore.config.port') ++ p('papi.bmsCore.config.basePath') ++ p('papi.bmsCore.resources.syncPoClosure.path')&#10;}]"/>
+    <http:request method="POST" doc:name="request to papi bms core" doc:id="5a5f1842-6b5f-4b34-8148-b0c8e7051211" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.syncPoClosure.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId,
+	(if(!isEmpty(vars.poNumber)) "poNumber" : vars.poNumber else {})
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end sync po closure subflow" doc:id="4ee84ee9-f8a7-4d51-bfa2-f979f22d1965" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End PO Closure subflow&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

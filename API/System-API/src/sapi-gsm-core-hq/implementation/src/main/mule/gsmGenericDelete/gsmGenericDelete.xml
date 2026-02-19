@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+    xmlns="http://www.mulesoft.org/schema/mule/core"
+    xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+    <flow name="gsm-generic-delete" doc:id="c54451b0-a17b-4d6e-a5a5-ec20052d840a" >
+        <logger level="INFO" doc:name="info logger" doc:id="a3d03662-4dc5-4677-96a5-28ba11edee29" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start gsm generic delete sapi&quot; &#10;}]" />
+        <ee:transform doc:name="query params" doc:id="284d1245-4c4e-4ad9-8d4b-38fb107ca15a" >
+            <ee:message />
+            <ee:variables >
+                <ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.intId]]></ee:set-variable>
+                <ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.batchId]]></ee:set-variable>
+                <ee:set-variable variableName="transactionName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default null]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <set-variable value='#[if(vars.transactionName != null) vars.intId ++ ".delete." ++ vars.transactionName ++ ".pattern"&#10;else vars.intId ++ ".delete.pattern"]' doc:name="set pattern variable" doc:id="c2fec12f-e97a-4fec-81bf-c6959ce60d93" variableName="pattern" />
+		<choice doc:name="choice" doc:id="224bb468-23a2-4a8c-b993-63365ad57961" >
+			<when expression='#[p(vars.pattern) == "query"]'>
+				<flow-ref doc:name="flow to query sub flow" doc:id="7c49372b-9750-4f77-a4de-932a789ed83a" name="storedprocquery-subflow" />
+			</when>
+			<when expression='#[p(vars.pattern) == "storedProcedure"]'>
+				<flow-ref doc:name="flow to stored proc sub flow" doc:id="a8852301-1767-4769-ac2b-2772a0e05477" name="storedprocedure-subflow" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="info logger" doc:id="23efa778-67a3-4c04-80e9-c1dbc4db29c0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Pattern not found.&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="camelized the output" doc:id="99c9ab65-61e6-420e-b1bb-62e283f18a06" >
+			<ee:message >
+				<ee:set-payload resource="dwl/commons/generic_camelize.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end logger" doc:id="65ea7e0a-1706-4704-96ad-6fd2ffdb20f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End gsm generic delete sapi&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="dfd16294-840f-4519-ada0-c0fc3258541d" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM Generic Delete] [Int#&quot; ++ (vars.intId default &quot;&quot;) ++ &quot;: Generic Delete] [Error]&quot;]" doc:name="email subject" doc:id="d2f18ee7-719d-4354-8581-ede3373587ae" variableName="emailSubject" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.gsmGeneric.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="acb5376b-82da-4d8d-94e7-66d9624521d6" variableName="toAddress" />
+				<set-variable value='#["noreply-int"++ vars.intId ++ "@bms.who.int"]' doc:name="email from address" doc:id="7fb045e0-f042-43d8-b42c-a054c035d9ec" variableName="fromAddress" />
+				<set-variable value='#[""]' doc:name="attachment name" doc:id="06fb0b52-e572-4af1-acb8-2dd3eb939bd9" variableName="attachmentName" />
+				<ee:transform doc:name="prepare email body" doc:id="7763d9d6-ae6e-40b9-902e-34962b0ea7f1" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationCategory: "Error",
+	integrationID: (vars.intId default ""),
+	integrationAction: "GSM Generic Delete",
+	messageInfo: "Error",
+	messageDetails: error.description,
+	transactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+Output error message from Stored Procedure:  <strong>" ++ (vars.errorMessageFromSP as String default "") ++ "</strong><br>
+<br>
+",
+	fileName: "/sapi-gsm-core-hq/implementation/src/main/mule/gsmGenericDelete/gsmGenericDelete.xml",
+	messageUniqueId: "60b41a2d-611f-4444-80ff-c799ba53710b"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="create email body" doc:id="34d04df9-66bc-46a3-ace7-73d67728e386" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/mapping/outbound/email_content.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<!-- [STUDIO:"send email"]<flow-ref doc:name="send email" doc:id="a18653b9-34fc-43fa-a43c-8c78c0643a4b" name="sendEmail" /> [STUDIO] -->
+			</on-error-propagate>
+		</error-handler>
+    
+</flow>
+	<sub-flow name="storedprocquery-subflow" doc:id="713df3df-d7dc-4497-8d01-c71fd02b51c8" >
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_delete_query.sql", "text/plain")&#10;else readUrl("classpath://queries/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_delete_query.sql", "text/plain")]' doc:name="staging query" doc:id="19620c1b-1f42-4115-b955-5b209478cf90" variableName="stagingQuery" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_delete_input.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_delete_input.dwl", "text/plain")]' doc:name="staging inputparams path" doc:id="0de0ed0f-86da-4156-862f-f7f5a0d70d4e" variableName="stagingInputParamsPath" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate staging inputparams" doc:id="19265ab8-e942-4f97-8dfe-e8c85eba94ce" expression="#[vars.stagingInputParamsPath]" target="stagingInputParams" />
+		<db:bulk-delete doc:name="staging bulk delete" doc:id="d532535c-29d9-412d-bd7e-19f9f7ea3a10" config-ref="Database_Config_oracle">
+			<db:bulk-input-parameters><![CDATA[#[vars.stagingInputParams]]]></db:bulk-input-parameters>
+			<db:sql><![CDATA[#[vars.stagingQuery]]]></db:sql>
+		</db:bulk-delete>
+	</sub-flow>
+	<sub-flow name="storedprocedure-subflow" doc:id="577c7d04-b00b-4569-81a9-b5878f905168">
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_clean_query.sql", "text/plain") &#10;else readUrl("classpath://queries/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_clean_query.sql", "text/plain")]' doc:name="storedproc delete query" doc:id="6a1bfaf5-b6ea-42c3-a7fb-04bf9d28a7ed" variableName="storedProcQuery" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_clean_input.dwl", "text/plain") &#10;else readUrl("classpath://dwl/mapping/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_clean_input.dwl", "text/plain")]' doc:name="stored proc input params path" doc:id="ea904e2c-0934-489c-ae29-aa92a7df24a3" variableName="storedProcInputParamsPath" />
+		<ee:transform doc:name="stored proc output path" doc:id="74c88076-fe3a-490d-8198-6540803d5c97">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="storedProcOutputParamsPath"><![CDATA[%dw 2.0
+output application/json
+---
+if(vars.transactionName != null) readUrl("classpath://dwl/mapping/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_clean_output.dwl", "text/plain") 
+else readUrl("classpath://dwl/mapping/genericdelete/" ++ vars.intId ++ "/" ++ vars.intId ++ "_clean_output.dwl", "text/plain")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:dynamic-evaluate doc:name="dynamic evaluate sp input params" doc:id="c2fbfcd6-1dd2-4015-9e6d-4f6ae6abe818" expression="#[vars.storedProcInputParamsPath]" target="storedProcInputParams" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate sp output params" doc:id="75811110-7703-49dd-b7c2-21605184d45a" expression="#[vars.storedProcOutputParamsPath]" target="storedProcOutputParams" />
+		<db:stored-procedure doc:name="execute stored procedure" doc:id="7f683427-0617-41c8-85b9-948a5b5e361b" config-ref="Database_Config_oracle" outputParameters="#[vars.storedProcOutputParams]">
+			<db:sql><![CDATA[#[vars.storedProcQuery]]]></db:sql>
+			<db:input-parameters><![CDATA[#[vars.storedProcInputParams]]]></db:input-parameters>
+		</db:stored-procedure>
+		<choice doc:name="stored proc success ?" doc:id="410e1587-a937-481f-b950-9223dab5a5ac">
+			<when expression='#[!(["running", "success", "completed", "program submitted", "s"] contains lower(payload.p_status_message))]'>
+				<logger level="INFO" doc:name="error from gsm package" doc:id="1ea38bf0-32b5-4a94-b25c-29eaaaa0bf8e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error in Executing GSM package for INT-&quot; ++ (upper(vars.intId)) default &quot;&quot; &#10;}]" />
+				<set-variable value='#[""]' doc:name="set error message sp" doc:id="ace7a1eb-4450-4048-bccb-f691a8acecc9" variableName="errorMessageFromSP" />
+				<raise-error doc:name="stored proc custom error" doc:id="3e2de11a-8a71-447a-9fb7-516e3d9e1674" type="ANY" description="Error in Executing GSM package, look at the logs (p_status was set to Fail by the stored procedure)" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="success from gsm package" doc:id="bdfd2056-2678-4450-9857-84ce1de8ddde" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Success in Executing GSM package for INT-&quot; ++ (upper(vars.intId)) default &quot;&quot; &#10;}]" />
+				<ee:transform doc:name="stored procedure response" doc:id="d9f24e26-f1a9-42b7-ad01-0128a3de1ebd">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow>
+</mule>

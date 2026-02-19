@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd  ">
+  <!-- [STUDIO:"icsc-SAP-dangerpayareas-schedulerFlow"]<flow name="icsc-SAP-dangerpayareas-schedulerFlow" doc:id="240dddc0-9a3c-4a5b-861a-ea8c7d12a3ec" maxConcurrency="1">
+		<scheduler doc:name="Scheduler" doc:id="6115a898-e0d1-4030-b43f-4e9c90777a2d" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.icsc2sap.dangerpayareas}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="0d51753e-7023-485a-8971-0c01fa782c66" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="8cf9e29a-8da4-4063-9bcc-26f26acf11d0" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.SAP.dangerpayareas as String == "On"&#93;' >
+				<logger level="INFO" doc:name="Start Scheduled Sync of icsc to sap" doc:id="61f56cf0-e829-4fee-952c-76918f9bceed" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of icsc to sap[INT 351&#93;&quot; &#10;}&#93;" />
+				<ee:transform doc:name="Build info to be loged in Azure Table INT351" doc:id="de002d78-344a-4dfe-bdd7-7f127a62339f">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT351",
+	"action": "List of dander pay: ICSC to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/icsc2sap/icsc2sap-scheduler.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="694d4bcb-34bf-4668-b4b3-06813b849fcc" variableName="defaultapplicationid" />
+				<flow-ref doc:name="Add record in Azure Table" doc:id="a85e48b7-a753-4029-a296-b6af758899c6" name="azurestorageFlow" />
+				<flow-ref doc:name="syncDangerPayAreas-flow" doc:id="14dda54e-24f4-4481-b570-9b685e5f3488" name="syncDangerPayAreas-flow" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of icsc to sap" doc:id="9fdfc314-c873-4047-b46a-d51fa5cfa5f4" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of icsc to sap[INT 351&#93;&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+	</flow> [STUDIO] -->
+  <sub-flow name="icsc2sap-errorFlow" doc:id="4547298b-1d22-4320-94c6-db6c74037ac6">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Icsc2Sap] [Int# 351] [Error]&quot;]" doc:name="Email subject" doc:id="b2f56257-5c58-41cc-8f6b-d63620f63d29" variableName="emailSubject"/>
+    <set-variable value="${email.syncdangerpayareas.fromaddress}" doc:name="Email from address" doc:id="a916c9a7-f219-4158-9896-b82dd8b829b0" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.syncDangerPayAreasNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="Email to address" doc:id="a9a54a88-c91c-4c89-9f2a-ef58a48c78bf" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="163cb18c-ce7c-41fa-b1cb-141c22e76f8d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/dangerpayareas/FailureEmail.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="ca20f422-fb64-485a-9877-73ac7b7046e3">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="3f049211-362b-43ad-9041-3c10044ec23a" name="sendEmail"/>
+  </sub-flow>
+</mule>

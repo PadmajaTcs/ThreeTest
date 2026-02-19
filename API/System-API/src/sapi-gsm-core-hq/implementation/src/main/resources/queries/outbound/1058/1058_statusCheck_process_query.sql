@@ -1,0 +1,2 @@
+{call apps.XXWHO_MULESOFT_GENERAL_PKG.XXWHO_GET_REQ_STATUS_PROC (:P_BATCH_ID, :P_STAGING_TBL_NAME, :P_STATUS, :P_ERR_MESG)}
+                                                                                                                                          

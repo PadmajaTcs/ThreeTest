@@ -1,0 +1,1 @@
+SELECT  * FROM apps.XXWHO_SUBMITTED_REG_INFO_TBL where run_id = :p_run_id

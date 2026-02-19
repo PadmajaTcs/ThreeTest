@@ -1,0 +1,471 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:bsvc="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.37">
+        <cc:workday-in id="StartHere" routes-to="Call_Main">
+            <cc:integration-system name="INT333 Update Employee Allowances and Salaries">
+        <cloud:param name="Debug Mode">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:boolean>false</cloud:boolean>
+          </cloud:default>
+          <cloud:launch-option>do-not-show</cloud:launch-option>
+        </cloud:param>
+        <cloud:param name="Reason">
+          <cloud:type>
+            <cloud:class-report-field description="Compensation Change Reason" type="WID" singular="true">a1b8c4b96cc241c58c0784a726ea7aad</cloud:class-report-field>
+          </cloud:type>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT333-Attributes">
+          <cloud:attribute name="Calculated Plan">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Go Live Date">
+            <cloud:type>
+              <cloud:simple-type>date</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT333-Report-Service">
+          <cloud:report-alias description="CR INT333 All Employee Compensation Events" name="INT333-All-EE-Compensation">
+            <cloud:report-reference description="CR INT333 All Employee Compensation Events" type="WID">005436728936100021e6095bb02a0000</cloud:report-reference>
+          </cloud:report-alias>
+          <cloud:report-alias description="CR INT333 Duty Station Mapping" name="INT333-Duty-Station-Mapping">
+            <cloud:report-reference description="CR INT333 Duty Station Mapping" type="WID">005436728936100021e5f6baa4260000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:workday-out-rest id="Get_All_Compensations" routes-response-to="Process_xml" extra-path="@{props['p.raas.url']#props['params']}"/>
+        <cc:local-out id="HandleError_CustomLogic" store-message="none" endpoint="vm://INT034a_Delegation_Worker_Boomerang_Integration/HandleError">
+            <cc:set name="inLogMessage" value="'An unhandled error occurred within the custom integration flow.'"/>
+            <cc:set name="inLogMessageDetail" value="(context.getErrorMessage() != empty) ? context.getErrorMessage() : context.exception.message"/>
+            <cc:set name="inLogReferenceId"/>
+            <cc:set name="inLogLevel" value="'error'"/>
+            <cc:set name="inExtraLocalIn" value="context.errorComponentId"/>
+            <cc:set name="inExtraSupportData" value="(context.getErrorMessage() != empty) ? context.getErrorMessage() : ((context.exception != null) ? context.exception.message : '')"/>
+            <cc:set name="inFinallyEndpoint"/>
+            <cc:set name="inIsAbortAfterLog" value="false"/>
+            <cc:set name="inIsResetError" value="false"/>
+            <cc:set name="inIncludeDebugOutput" value="false"/>
+            <cc:set name="inLogTargetForError" value="'primary'"/>
+            <cc:set name="inIsChildThreadContext" value="false"/>
+        </cc:local-out>
+        <cc:async-mediation id="InitializeAttributesAndLaunchParameters" routes-to="Get_Duty_Station" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="LaunchParameters">
+                    <cc:expression>props['p.file.reason']         = lp.getReferenceData('Reason','General_Event_Subcategory_ID')</cc:expression>
+                </cc:eval>
+                <cc:eval id="IntegrationAttributes">
+                    <cc:expression>props['p.calculated.plan']     = intsys.getAttribute('Calculated Plan')</cc:expression>
+                    <cc:expression>props['p.golive.date']         = intsys.getAttribute('Go Live Date').toString().substring(0, 10)</cc:expression>
+                    <cc:expression>props['p.raas.url']            = intsys.reportService.getExtrapath('INT333-All-EE-Compensation')</cc:expression>
+                    <cc:expression>props['p.raas.salary.excluded.url']    = intsys.reportService.getExtrapath('INT333-EE-Compensation-Salary-Excluded')</cc:expression>
+                    <cc:expression>props['p.raas.allowance.excluded.url'] = intsys.reportService.getExtrapath('INT333-EE-Compensation-Allowance-Excluded')</cc:expression>
+                    <cc:expression>props['p.raas.duty.station.url']       = intsys.reportService.getExtrapath('INT333-Duty-Station-Mapping')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="CatchError" routes-to="HandleError_CustomLogic"/>
+        </cc:async-mediation>
+        <cc:local-in id="Main" store-message="none" routes-to="InitializeAttributesAndLaunchParameters" access="public" use-global-error-handlers="true"/>
+        <cc:local-out id="Call_Main" store-message="none" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Main"/>
+        <cc:splitter id="Splitter" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="Call_Process_Insert_BP"/>
+            <cc:xml-stream-splitter xpath="/root/row"/>
+        </cc:splitter>
+        <cc:local-in id="Process_Insert_BP" routes-to="ExtractData"/>
+        <cc:local-out id="NoteError" store-message="none" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Global Error Handler'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+            <cc:set name="is.document.variable.name" value="'v.store.result'"/>
+            <cc:set name="is.document.file.name" value="'INT333_AuditLog.html'"/>
+        </cc:local-out>
+        <cc:async-mediation id="StoreLogFinal" routes-to="NoteError">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="v.store.result" input="variable" input-variable="v.cloud.log" expiresIn="P@{props['p.retention']}D" title="INT333_AuditLog.html"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:send-error id="global-error-handler" rethrow-error="false" routes-to="StoreLogFinal"/>
+        <cc:async-mediation id="ExtractData" routes-to="Route" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['count'] = props['count'] + 1</cc:expression>
+                    <cc:expression>props['p.effdt']     = parts[0].xpath('row/Effective_Date');&#xD;
+props['p.new.effdt'] = parts[0].xpath('row/New_Effective_Date');</cc:expression>
+                    <cc:expression>props['p.eeid']        = parts[0].xpath('row/Worker_ID');&#xD;
+props['p.ee.wid']      = parts[0].xpath('row/Worker_WID');&#xD;
+props['p.ee.name']     = parts[0].xpath('row/Worker_Name').contains(',') ? '&quot;' +parts[0].xpath('row/Worker_Name')+ '&quot;' : parts[0].xpath('row/Worker_Name');&#xD;
+props['p.ee.status']   = parts[0].xpath('row/Terminated');&#xD;
+props['p.ee.pay.rate'] = parts[0].xpath('row/PayRate');&#xD;
+props['p.ee.grade']    = parts[0].xpath('row/Grade');&#xD;
+props['p.ee.step']     = parts[0].xpath('row/Step');&#xD;
+props['p.ee.region']               = parts[0].xpath('row/Region').contains(',') ? '&quot;' +parts[0].xpath('row/Region')+ '&quot;' : parts[0].xpath('row/Region');&#xD;
+props['p.ee.duty.station']         = parts[0].xpath('row/Duty_Station').contains(',') ? '&quot;' +parts[0].xpath('row/Duty_Station')+ '&quot;' : parts[0].xpath('row/Duty_Station');&#xD;
+props['p.ee.duty.station.id']      = parts[0].xpath('row/Duty_Station_ID');&#xD;
+props['p.ee.duty.station.country'] = parts[0].xpath('row/Duty_Station_Country').contains(',') ? '&quot;' +parts[0].xpath('row/Duty_Station_Country')+ '&quot;' : parts[0].xpath('row/Duty_Station_Country');&#xD;
+props['p.ee.contract.type']        = parts[0].xpath('row/Contract_Type');&#xD;
+props['p.ee.contract.start.date']  = parts[0].xpath('row/Contract_Start_Date');&#xD;
+props['p.ee.contract.end.date']    = parts[0].xpath('row/Contract_End_Date');</cc:expression>
+                    <cc:expression>props['p.ee.pos.id'] = parts[0].xpath('row/Position')</cc:expression>
+                    <cc:expression>props['p.comp.plan.name'] = parts[0].xpath('row/Comp_Plan_Name');</cc:expression>
+                    <cc:expression>props['p.in.progress'] = parts[0].xpath('row/In_Progress');&#xD;
+props['p.in.progress.effective.date'] = parts[0].xpath('row/In_Progress_Eff_Date');</cc:expression>
+                    <cc:expression>props['p.log.keyprop'] = props['p.log.keyprop'] = props['p.eeid'] + ',' +  props['p.ee.name'] + ',' + props['p.ee.status'] + ',' + props['p.ee.pay.rate'] + ',' + props['p.ee.grade'] + ',' + props['p.ee.step'] + ',' + props['p.ee.region']  + ',' + props['p.ee.duty.station'] + ',' + props['p.ee.duty.station.country'];&#xD;
+props['p.log.keyprop'] = props['p.log.keyprop'] + ',' + props['p.ee.contract.type'] + ',' + props['p.ee.contract.start.date'] + ',' + props['p.ee.contract.end.date'] + ',' + props['p.effdt'] + ',' + props['p.file.effective.date'] + ',' + props['p.comp.plan.name'] + ',' + props['p.file.amount'] + ',' + props['p.file.percent'];</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="Insert_Comp" execute-when="props['p.skip.web.service'] == false" routes-response-to="Info-Log" application="Compensation" version="v40.1"/>
+        <cc:async-mediation id="AsyncMediation3" routes-to="Attach-Log-With-No-Error">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="log.file" input="message" createDocumentReference="true" expiresIn="P180D" title="@{props['log.file.name']}"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="agg-log" routes-to="AsyncMediation3" collate-when="props['p.collate.true']" force-batch-on-last-message="false" force-batch-when="props['p.batch.true']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:message-content-collater>
+        <cc:header-text>Staff_Number,Staff_Name,Staff_Status,Pay_Rate,Grade,Step,Region,Duty_Station,Duty_Station_Country,Contract_type,Contract_Start_Date,Contract_End_Date,Worker_Effective_Date,Effective_Date_From_ICSC,Comp_Plan,Amount_From_ICSC,Percent_From_ICSC,Status@{'\r\n'}</cc:header-text>
+        <cc:separator>@{'\r\n'}</cc:separator>
+      </cc:message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="Local-Error-log" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error occured building log file. ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation20" routes-to="agg-log">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.error.exists'] = props['log.severity'] == 'ERROR' ? true : false</cc:expression>
+                    <cc:expression>props['p.error.count'] = props['log.severity'] == 'ERROR' ? props['p.error.count'] + 1 : props['p.error.count']</cc:expression>
+                </cc:eval>
+                <cc:write id="Write" output-mimetype="text/plain">
+                    <cc:message>
+                        <cc:text>@{props['log.keyprop']},@{props['log.message']}</cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Local-Error-log"/>
+        </cc:async-mediation>
+        <cc:local-in id="Local-Log" routes-to="AsyncMediation20">
+            <cc:parameter default="true" name="p.collate.true" required="true" type="boolean"/>
+            <cc:parameter default="false" name="p.batch.true" required="true" type="boolean"/>
+            <cc:parameter default="0" name="log.rownum" required="true" type="integer"/>
+            <cc:parameter default="'N/A'" name="log.keyprop" required="true" type="string"/>
+            <cc:parameter default="context.errorMessage" name="log.message" required="true" type="string"/>
+            <cc:parameter default="'INFO'" name="log.severity" required="true" type="string"/>
+        </cc:local-in>
+        <cc:local-out id="Info-Log" store-message="none" execute-when="props['p.skip.web.service'] == false" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Local-Log">
+            <cc:set name="p.collate.true" value="true"/>
+            <cc:set name="p.batch.true" value="false"/>
+            <cc:set name="log.rownum" value="props['p.row.num']"/>
+            <cc:set name="log.keyprop" value="props['p.log.keyprop']"/>
+            <cc:set name="log.message" value="'Success'"/>
+            <cc:set name="log.severity" value="'INFO'"/>
+        </cc:local-out>
+        <cc:local-out id="Attach-Log-With-No-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Import Process Completed successfully. Import Log file attached with integration event.'"/>
+            <cc:set name="is.document.variable.name" value="'log.file'"/>
+            <cc:set name="is.document.deliverable" value="'true'"/>
+            <cc:set name="is.message.storage.enabled" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="call-Agg-Log" store-message="none" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Local-Log">
+            <cc:set name="p.collate.true" value="false"/>
+            <cc:set name="p.batch.true" value="true"/>
+            <cc:set name="log.rownum" value="0"/>
+            <cc:set name="log.keyprop" value="'N/A'"/>
+            <cc:set name="log.message" value="'-'"/>
+            <cc:set name="log.severity" value="'INFO'"/>
+        </cc:local-out>
+        <cc:local-out id="Local-Error-Log-API" store-message="none" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Local-Log">
+            <cc:set name="p.collate.true" value="true"/>
+            <cc:set name="p.batch.true" value="false"/>
+            <cc:set name="log.rownum" value="props['p.row.num']"/>
+            <cc:set name="log.keyprop" value="props['p.log.keyprop']"/>
+            <cc:set name="log.message" value="'&quot;Error - ' + context.errorMessage + '&quot;'"/>
+            <cc:set name="log.severity" value="'ERROR'"/>
+        </cc:local-out>
+        <cc:local-in id="Process_Comp_Plan" routes-to="Raas_Sync"/>
+        <cc:local-in id="Get-File" routes-to="FileRetrievalError"/>
+        <cc:async-mediation id="FileRetrievalError" routes-to="GetEventDocuments" handle-downstream-errors="true">
+            <cc:steps>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="FileRetrivalError"/>
+        </cc:async-mediation>
+        <cc:local-out id="FileRetrivalError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'WARNING'"/>
+            <cc:set name="is.message.summary" value="'No File Retrieved. '+context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="GetEventDocuments" routes-response-to="ProcessFile" endpoint="vm://wcc/GetEventDocuments">
+            <cc:set name="ie.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/>
+        </cc:local-out>
+        <cc:route id="ProcessFile">
+            <cc:doc-iterator labels="INT333" variable-name="wd.retrieve.variable"/>
+            <cc:sub-route name="RetrieveFile" routes-to="ReadFile"/>
+        </cc:route>
+        <cc:async-mediation id="ReadFile" routes-to="Transform_Input_File" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['file.name'] = vars['wd.retrieve.variable'].fileName.substring(0, vars['wd.retrieve.variable'].fileName.lastIndexOf('.'))</cc:expression>
+                    <cc:expression>props['log.file.name'] = props['file.name'] + '_log.csv'</cc:expression>
+                    <cc:expression>props['csv.file'] = vars['wd.retrieve.variable'].fileName.contains('.csv')</cc:expression>
+                </cc:eval>
+                <cc:copy execute-when="props['csv.file'] == false" id="CopyXML" input="variable" input-variable="wd.retrieve.variable"/>
+                <cc:copy execute-when="props['csv.file']" id="CopyCSV" output-mimetype="text/csv" input="variable" input-variable="wd.retrieve.variable"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="Process-File" routes-to="Splitter_by_Row"/>
+        <cc:splitter id="Splitter_by_Row" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="File_Eval"/>
+            <cc:xml-stream-splitter xpath="/root/row"/>
+        </cc:splitter>
+        <cc:async-mediation id="File_Eval" routes-to="Call_Process_Comp_Plan" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['count'] = 0</cc:expression>
+                    <cc:expression>props['p.is.calculated.plan']  = parts[0].xpath('row/Plan_Type') == props['p.calculated.plan']</cc:expression>
+                    <cc:expression>props['p.file.effective.date'] = props['p.golive.date'] > parts[0].xpath('row/Effective_Date') ? props['p.golive.date'] : parts[0].xpath('row/Effective_Date')</cc:expression>
+                    <cc:expression>props['p.file.step']           = parts[0].xpath(&quot;row/Compensation_Step&quot;)</cc:expression>
+                    <cc:expression>props['p.file.comp.plan']      = parts[0].xpath(&quot;row/Compensation_Plan&quot;)</cc:expression>
+                    <cc:expression>props['p.file.currency']       = parts[0].xpath(&quot;row/Currency&quot;)</cc:expression>
+                    <cc:expression>props['p.file.amount']         = parts[0].xpath('row/Amount')</cc:expression>
+                    <cc:expression>props['p.file.percent']         = parts[0].xpath('row/Percent')</cc:expression>
+                    <cc:expression>props['p.file.country']        = parts[0].xpath('row/Country')</cc:expression>
+                    <cc:expression>props['p.file.duty.station']   = parts[0].xpath('row/DutyStation')</cc:expression>
+                    <cc:expression>props['p.file.employee.id']    = parts[0].xpath('row/EmployeeID')</cc:expression>
+                    <cc:expression>props['params'] = '?Compensation_Plan!Compensation_Plan_ID=' + props['p.file.comp.plan'] + '&amp;Comp_Step_Ref_ID=' + props['p.file.step'];&#xD;
+props['params'] = props['params'] + '&amp;Duty_Station!Organization_Reference_ID=' + props['p.file.duty.station'];&#xD;
+props['params'] = props['params'] + '&amp;Duty_Station_Country!Organization_Reference_ID=' + java.net.URLEncoder.encode(props['p.file.country'], &quot;UTF-8&quot;);&#xD;
+props['params'] = props['params'] + '&amp;Worker!Employee_ID=' + props['p.file.employee.id'];</cc:expression>
+                </cc:eval>
+                <cc:eval id="Pre_Process">
+                    <cc:expression>props['p.process'] = true;&#xD;
+props['p.input.file.issue'] = '';&#xD;
+&#xD;
+if (props['p.INT044'] || props['p.manual.salary']) {&#xD;
+  if (props['p.file.comp.plan'] == '' || props['p.file.step'] == '') {&#xD;
+    props['p.process'] = false;&#xD;
+    props['p.input.file.issue'] = 'This row could not be processed due to incorrect compensation plan or compensation step. Comp Plan:' + props['p.file.comp.plan'] + '. Compensation Step:' + props['p.file.step'] + '.'&#xD;
+  }&#xD;
+} else if (props['p.INT158'] || props['p.manual.allowance']) {&#xD;
+  if (props['p.file.comp.plan'] == '' || props['p.file.country'] == '') {&#xD;
+    props['p.process'] = false;&#xD;
+    props['p.input.file.issue'] = 'This row could not be processed due to incorrect compensation plan or country. Comp Plan:' + props['p.file.comp.plan'] + '. Country:' + props['p.file.country'] + '.'&#xD;
+  }&#xD;
+}</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Call_Process_Comp_Plan" store-message="none" execute-when="props['p.process'] == true" routes-response-to="Incorrect_Input_Msg" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Process_Comp_Plan"/>
+        <cc:local-out id="Call-Process-File" store-message="none" routes-response-to="call-Agg-Log" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Process-File">
+            <cc:set name="p.collate.true" value="false"/>
+            <cc:set name="p.batch.true" value="true"/>
+            <cc:set name="log.rownum" value="0"/>
+            <cc:set name="log.keyprop" value="'N/A'"/>
+            <cc:set name="log.message" value="'-'"/>
+            <cc:set name="log.severity" value="'INFO'"/>
+        </cc:local-out>
+        <cc:local-in id="Debug-File" routes-to="Get_XML0"/>
+        <cc:async-mediation id="Get_XML0" routes-to="Transform_Input_File" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write" output-mimetype="text/plain">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?>&#xD;
+&lt;root xmlns:wd=&quot;urn:com.workday/bsvc&quot;>&#xD;
+   &lt;row>&#xD;
+      &lt;Effective_Date>2022-10-01&lt;/Effective_Date>&#xD;
+      &lt;Allowance_Plan_Data>&#xD;
+         &lt;Allowance_Plan_Reference>First_Language_Allowance&lt;/Allowance_Plan_Reference>&#xD;
+         &lt;Plan_Type>Calculated Plan&lt;/Plan_Type>&#xD;
+         &lt;Amounts>&#xD;
+            &lt;Default>1710350&lt;/Default>&#xD;
+         &lt;/Amounts>&#xD;
+         &lt;Percent/>&#xD;
+         &lt;Currency_Reference/>&#xD;
+         &lt;Country>BDI&lt;/Country>&#xD;
+         &lt;DebugDutyStation>COMP_BDI_0610_First_Language_Burundi&lt;/DebugDutyStation>&#xD;
+         &lt;Duty_Stations/>&#xD;
+      &lt;/Allowance_Plan_Data>&#xD;
+   &lt;/row>   &#xD;
+&lt;/root>&#xD;
+</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:eval id="Eval">
+                    <cc:expression>props['file.name']     = 'INT158.xml'</cc:expression>
+                    <cc:expression>props['log.file.name'] = 'INT158.xml'</cc:expression>
+                    <cc:expression>props['csv.file']      = props['file.name'].contains('.csv')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="Call-Debug" execute-when="lp.getSimpleData('Debug Mode') == true" routes-response-to="Call-File" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Debug-File"/>
+        <cc:local-out id="Call-File" execute-when="lp.getSimpleData('Debug Mode') == false" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Get-File"/>
+        <cc:async-mediation id="Process_xml" routes-to="Splitter" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="Transform" url="INT333_Transform_Report.xsl"/>
+                <cc:xslt-plus id="Grouping" url="INT333_Transform_Grouping.xsl"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="XSLT.error"/>
+        </cc:async-mediation>
+        <cc:local-out id="XSLT.error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error occurred when transforming report data. ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="Raas_Sync" routes-to="INT044_Msg">
+            <cc:steps>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Raas_Error"/>
+        </cc:async-mediation>
+        <cc:local-out id="Raas_Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Raas Error. ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="Call_Process_Insert_BP" store-message="none" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Process_Insert_BP"/>
+        <cc:route id="Route">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['p.in.progress'] == ''" route="Call_WWS"/>
+                <cc:choose-route expression="props['p.in.progress'] != ''" route="BP_In_Progress"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="Call_WWS" routes-to="SkipWebService"/>
+            <cc:sub-route name="BP_In_Progress" routes-to="In-ProgressError-Log"/>
+        </cc:route>
+        <cc:async-mediation id="Soap-XML" routes-to="Insert_Comp" execute-steps-when="props['p.skip.web.service'] == false" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+              xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+	&lt;env:Body>&#xD;
+		&lt;wd:Request_Compensation_Change_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot;&#xD;
+		                                        wd:version=&quot;v41.0&quot;>&#xD;
+			&lt;wd:Business_Process_Parameters>&#xD;
+				&lt;wd:Auto_Complete>true&lt;/wd:Auto_Complete>&#xD;
+				&lt;wd:Run_Now>true&lt;/wd:Run_Now>&#xD;
+				&lt;wd:Discard_On_Exit_Validation_Error>true&lt;/wd:Discard_On_Exit_Validation_Error>&#xD;
+			&lt;/wd:Business_Process_Parameters>&#xD;
+			&lt;wd:Request_Compensation_Change_Data>&#xD;
+				&lt;wd:Employee_Reference>&#xD;
+					&lt;wd:ID wd:type=&quot;Employee_ID&quot;>@{props['p.eeid']}&lt;/wd:ID>&#xD;
+				&lt;/wd:Employee_Reference>&#xD;
+				&lt;wd:Position_Reference>&#xD;
+					&lt;wd:ID wd:type=&quot;Position_ID&quot;>@{props['p.ee.pos.id']}&lt;/wd:ID>&#xD;
+				&lt;/wd:Position_Reference>&#xD;
+				&lt;wd:Compensation_Change_Date>@{props['p.new.effdt']}&lt;/wd:Compensation_Change_Date>&#xD;
+				&lt;wd:Compensation_Change_Data>&#xD;
+					&lt;wd:Reason_Reference>&#xD;
+						&lt;wd:ID wd:type=&quot;General_Event_Subcategory_ID&quot;>@{props['p.file.reason']}&lt;/wd:ID>&#xD;
+					&lt;/wd:Reason_Reference>&#xD;
+					@if{(props['p.is.calculated.plan'] == false)}&#xD;
+						&lt;wd:Pay_Plan_Data wd:Replace=&quot;true&quot;>&#xD;
+							&lt;wd:Pay_Plan_Sub_Data>&#xD;
+								&lt;wd:Pay_Plan_Reference>&#xD;
+									&lt;wd:ID wd:type=&quot;Compensation_Plan_ID&quot;>@{props['p.ws.comp.plan.id']}&lt;/wd:ID>&#xD;
+								&lt;/wd:Pay_Plan_Reference>&#xD;
+								&lt;wd:Amount>@{props['p.file.amount']}&lt;/wd:Amount>&#xD;
+								&lt;wd:Currency_Reference>&#xD;
+									&lt;wd:ID wd:type=&quot;Currency_ID&quot;>@{props['p.file.currency']}&lt;/wd:ID>&#xD;
+								&lt;/wd:Currency_Reference>&#xD;
+							&lt;/wd:Pay_Plan_Sub_Data>&#xD;
+						&lt;/wd:Pay_Plan_Data>&#xD;
+					@end{}&#xD;
+				&lt;/wd:Compensation_Change_Data>&#xD;
+			&lt;/wd:Request_Compensation_Change_Data>&#xD;
+		&lt;/wd:Request_Compensation_Change_Request>&#xD;
+	&lt;/env:Body>&#xD;
+&lt;/env:Envelope>&#xD;
+</cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Local-Error-Log-API"/>
+        </cc:async-mediation>
+        <cc:local-out id="In-ProgressError-Log" store-message="none" endpoint="vm://INT333_Update_EE_Allowances_and_Salaries/Local-Log">
+            <cc:set name="p.collate.true" value="true"/>
+            <cc:set name="p.batch.true" value="false"/>
+            <cc:set name="log.rownum" value="props['p.row.num']"/>
+            <cc:set name="log.keyprop" value="props['p.log.keyprop']"/>
+            <cc:set name="log.message" value="'&quot;Error - ' + props['p.in.progress'] + '&quot;'"/>
+            <cc:set name="log.severity" value="'INFO'"/>
+        </cc:local-out>
+        <cc:async-mediation id="SkipWebService" routes-to="Soap-XML" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.last.duty.station']          = parts[0].xpath('row/Last_Duty_Station');&#xD;
+props['p.last.comp.step']             = parts[0].xpath('row/Last_Comp_Step');&#xD;
+props['p.last.comp.event.eff.date']   = parts[0].xpath('row/Last_Comp_Event_Eff_Date');&#xD;
+props['p.ws.comp.plan.id'] = props['p.file.comp.plan'].contains('!') ? props['p.file.comp.plan'].substring(0,props['p.file.comp.plan'].indexOf('!')) : props['p.file.comp.plan']</cc:expression>
+                    <cc:expression>props['p.skip.web.service'] = false;&#xD;
+if (props['p.INT158'] || props['p.manual.allowance']) {&#xD;
+  props['p.skip.web.service'] = (props['p.ee.duty.station'] != props['p.last.duty.station']) &amp;&amp; (props['p.last.comp.event.eff.date'] > props['p.effdt'] &amp;&amp; props['p.last.comp.event.eff.date'] &lt;= props['p.new.effdt']);&#xD;
+} else {&#xD;
+  props['p.skip.web.service'] = (props['p.ee.step'] != props['p.last.comp.step']) &amp;&amp; (props['p.last.comp.event.eff.date'] > props['p.effdt'] &amp;&amp; props['p.last.comp.event.eff.date'] &lt;= props['p.new.effdt']);&#xD;
+}</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="Transform_Input_File" routes-to="Process" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.INT044'] = props['file.name'].contains('INT044')</cc:expression>
+                    <cc:expression>props['p.INT158'] = props['file.name'].contains('INT158') || props['file.name'].contains('INT334')</cc:expression>
+                    <cc:expression>props['p.manual.salary'] = props['file.name'].contains('Manual_Salary')</cc:expression>
+                    <cc:expression>props['p.manual.allowance'] = props['file.name'].contains('Manual_Allowance')</cc:expression>
+                </cc:eval>
+                <cc:csv-to-xml execute-when="props['csv.file']" id="CsvToXml" separator="|" useFirstLineAsHeader="true"/>
+                <cc:xslt-plus execute-when="props['p.INT044']" id="INT044" input="message" url="INT333_INT044_Pre_Process.xsl"/>
+                <cc:xslt-plus execute-when="props['p.INT158']" id="INT158" input="message" url="INT333_INT158_Pre_Process.xsl"/>
+                <cc:xslt-plus execute-when="props['p.manual.salary']" id="Manual_Salary" input="message" url="INT333_Manual_Salary_Pre_Process.xsl"/>
+                <cc:xslt-plus execute-when="props['p.manual.allowance']" id="Manual_Allowance" input="message" url="INT333_Manual_Allowance_Pre_Process.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="Get_Duty_Station" routes-response-to="CopyRaas" extra-path="@{props['p.raas.duty.station.url']}"/>
+        <cc:async-mediation id="CopyRaas" routes-to="Call-Debug">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="p.raas.duty.station"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Process">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['p.INT044'] || props['p.INT158'] || props['p.manual.salary'] || props['p.manual.allowance']" route="ProcessFile"/>
+                <cc:choose-route expression="(props['p.INT044'] || props['p.INT158'] || props['p.manual.salary'] || props['p.manual.allowance']) == false" route="NoFile"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="ProcessFile" routes-to="Call-Process-File"/>
+            <cc:sub-route name="NoFile" routes-to="NoFile-Log"/>
+        </cc:route>
+        <cc:local-out id="NoFile-Log" store-message="none" routes-response-to="call-Agg-Log" endpoint="vm://INT333_WHO1/Local-Log">
+            <cc:set name="p.collate.true" value="true"/>
+            <cc:set name="p.batch.true" value="false"/>
+            <cc:set name="log.rownum" value="props['p.row.num']"/>
+            <cc:set name="log.keyprop" value="props['p.log.keyprop']"/>
+            <cc:set name="log.message" value="'No file found.'"/>
+            <cc:set name="log.severity" value="'INFO'"/>
+        </cc:local-out>
+        <cc:local-out id="INT159_Msg" execute-when="(props['p.INT158'] || props['p.manual.allowance'])" routes-response-to="Get_All_Compensations" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Comp Plan:' + props['p.file.comp.plan'] + '. Country:' + props['p.file.country'] + '. Duty Station:' + props['p.file.duty.station'] +'.'"/></cc:local-out>
+        <cc:local-out id="INT044_Msg" execute-when="(props['p.INT044'] || props['p.manual.salary'])" routes-response-to="INT159_Msg" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Comp Plan:' + props['p.file.comp.plan'] + '. Compensation Step:' + props['p.file.step'] + '.'"/>
+        </cc:local-out>
+        <cc:local-out id="Incorrect_Input_Msg" execute-when="props['p.process'] == false" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'WARNING'"/>
+            <cc:set name="is.message.summary" value="props['p.input.file.issue']"/>
+        </cc:local-out>
+	</cc:assembly>
+
+</beans>

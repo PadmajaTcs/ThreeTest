@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="projects-tasks-awards-to-cvent-scheduler-flow" doc:id="438a7d83-8a3c-4081-b73a-8486abf0b696" maxConcurrency="1">
+    <scheduler doc:name="daily once" doc:id="2b87fab5-92c6-4b78-a981-a7cb2a8c3137">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.azure2cvent.projectsTasksAwards}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="ed06aee0-4386-4059-af3a-3fcb798f3e9f">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="start sync?" doc:id="368331b7-43aa-48f9-adf2-21bce80fb0f8">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.projectsTasksAwards as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start projects tasks awards sync to cvent" doc:id="01cf078b-a771-4f99-8b3c-dcc0d8f570b4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Projects, Tasks and Awards to CVENT started&quot;&#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int496aa" doc:id="90c22622-034b-4434-a473-89e0cb879e22">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT496AA",
+	"action": "Sync Projects, Tasks and Awards from Azure to CVENT",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/projectTasksAwards2Cvent/projectTasksAwards2Cvent.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="17f75228-ea57-4ee6-a742-3c66a4cb5ef5" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="842c06e1-4531-4a24-84d2-9c6fe61b34cd" name="azurestorageFlow"/>
+        <flow-ref doc:name="implementation flow" doc:id="c1e04fe1-9380-4c49-881f-e205d2beecaa" name="projects-tasks-awards-implementation"/>
+        <logger level="INFO" doc:name="end projects tasks awards sync to cvent" doc:id="d659873d-85ab-4d6f-ab6c-1fe2fe8a1321" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Projects, Tasks and Awards to CVENT ended&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="do not start scheduled projects tasks awards" doc:id="2f803db0-01fd-44b4-9163-805a31776b74" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not start scheduled Projects, Tasks and Awards to Cvent&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="projects-tasks-awards-implementation" doc:id="2c23c78a-1f45-4a3b-9349-072ca12fef06">
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="aef2b03c-ecbe-442a-bc5d-9dc7d1cc1bf0" variableName="batchId"/>
+    <set-variable value="${integrationId.496aa}" doc:name="int id" doc:id="a18252bd-6002-469a-bae0-b2eafa555be2" variableName="intId"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId,&#10;  transactionName: &quot;projects&quot;&#10; }]" doc:name="query params for sapi extsys invocation" doc:id="76db13e9-fda4-4855-8051-4af91f3c7e80" variableName="queryParams"/>
+    <flow-ref doc:name="fetch project ids from azure table" doc:id="adde4a90-289d-4e1b-a744-ea3ac48cea38" name="invoke-sapi-extsys-azuretablegenericquery"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; projectId: payload.projectnumber&#10;}]" doc:name="azureData" doc:id="5ca50f10-249a-421f-b396-89476fbb6bfa" variableName="azureData"/>
+    <choice doc:name="records found?" doc:id="555ea3af-e135-4279-acb1-85fcce69cfa1">
+      <when expression="#[sizeOf(vars.azureData) &gt; 0]">
+        <logger level="INFO" doc:name="before calling papi connectors core" doc:id="d6fae0b8-e8bc-4c5f-883b-0f74e74f6765" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling papi-connectors-core&quot;&#10;}]"/>
+        <try doc:name="Try" doc:id="d4b98f59-4997-452d-84fe-a5bcd9a2dcb3">
+          <http:request method="POST" doc:name="post papi connectors core for sftp" doc:id="ae21f490-cdf3-4805-bae9-98ec13d5aac6" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.projectids2cvent.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+            <reconnect count="3"/>
+            <http:body><![CDATA[#[vars.azureData]]]></http:body>
+            <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+            <http:query-params><![CDATA[#[output application/json
+---
+{
+	batchId: vars.batchId
+}]]]></http:query-params>
+          </http:request>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="on error continue" doc:id="878db7b0-5c52-45c6-a10a-678938314342">
+              <choice doc:name="email sent already?" doc:id="9415733e-5ecd-431c-a141-c7485877a534">
+                <when expression="#[(payload.status default &quot;&quot;) != &quot;Failure&quot;]">
+                  <set-variable value="#[&quot;CVT_INT496_&quot; ++ (now() as String {format: &quot;YYYYMMdd&quot;})  ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="a86ab552-1454-460c-acd5-d2fae70b4bf3" variableName="attachmentName"/>
+                  <set-variable value="#[%dw 2.0&#10;output application/csv quoteValues=true,escape=&quot;&quot;,header=true,separator=&quot;,&quot;&#10;---&#10;vars.azureData.projectId map {&#10; &quot;ProjectCode&quot;: $&#10;}]" doc:name="email attachment" doc:id="663fb4e5-1758-433b-afc0-2accc6e12bfe" variableName="emailAttachment"/>
+                  <flow-ref doc:name="prepare email notification" doc:id="3d0c51b8-f3bd-4209-af07-ca613bdc83d9" name="prepare-email-notification"/>
+                  <remove-variable doc:name="attachment name" doc:id="895899c0-85a5-4b9a-b79c-53b8cc267306" variableName="attachmentName"/>
+                  <remove-variable doc:name="email attachment" doc:id="3fb36f19-bb1f-4dff-a784-f47b9690ff28" variableName="emailAttachment"/>
+                </when>
+                <otherwise>
+                  <logger level="INFO" doc:name="no need to send error notification" doc:id="bda595a1-4a09-4d0d-a400-42b29ed6ea3d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No need to send error notification as it is already handled in papi-connectors-core API&quot;&#10;}]"/>
+                </otherwise>
+              </choice>
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <logger level="INFO" doc:name="after calling papi connectors core" doc:id="a71c555d-17f8-430e-b1cb-1bb2055fd420" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After calling papi-connectors-core&quot;&#10;}]"/>
+        <logger level="INFO" doc:name="before calling sapi extsys core" doc:id="120aca5a-c87e-4711-9d2e-ced445d4701d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling sapi-extsys-core&quot;&#10;}]"/>
+        <try doc:name="Try" doc:id="f212a77e-c437-4a9f-9432-e097e058fe3f">
+          <http:request method="POST" doc:name="invoke sync pta to cvent" doc:id="6de963ae-787e-498c-8d92-2e78557388e7" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.projectstasksawards2cvent.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+            <reconnect count="3"/>
+            <http:body><![CDATA[#[output application/json
+---
+[]]]]></http:body>
+            <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+            <http:query-params><![CDATA[#[output application/java
+---
+{
+	batchId: vars.batchId,
+	intId: vars.intId
+}]]]></http:query-params>
+          </http:request>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="on error continue" doc:id="09c6eb14-ef99-469a-aa2a-e13eb8daa848">
+              <choice doc:name="email sent already?" doc:id="fe75113e-adc4-4ce5-8179-d281e7cd4bb4">
+                <when expression="#[(payload.status default &quot;&quot;) != &quot;Failure&quot;]">
+                  <flow-ref doc:name="prepare email notification" doc:id="b2e526fa-f2aa-4a77-be3b-b9d8aec22fc2" name="prepare-email-notification"/>
+                </when>
+                <otherwise>
+                  <logger level="INFO" doc:name="no need to send error notification" doc:id="f3e65d48-1dac-45d7-a53c-c60dbd126220" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No need to send error notification as it is already handled in sapi-extsys-core API&quot;&#10;}]"/>
+                </otherwise>
+              </choice>
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <logger level="INFO" doc:name="after calling sapi extsys core" doc:id="b2abe52d-83b4-40f7-bb8c-b52bbefe18c0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After calling sapi-extsys-core&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no records found" doc:id="b85d96d2-b0ba-4f9f-b613-475927d3609d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records found to process&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="on error propogate" doc:id="95f60c51-715a-4ddc-9a41-61aa26d82994">
+        <flow-ref doc:name="prepare email notification" doc:id="765bea68-d5c0-4c23-846b-ec33d1317612" name="prepare-email-notification"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="prepare-email-notification" doc:id="d1123d72-c9d1-4b0c-9052-6f7b1f9aadd0">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [496-AA+] [Project Organization and PTA to CVENT] [Error]&quot;]" doc:name="email subject" doc:id="65e4287d-b80d-42fe-8f53-c86f0d4c4c3a" variableName="emailSubject"/>
+    <set-variable value="${email.projectsTasksAwards2Cvent.fromAddress}" doc:name="from address" doc:id="2690fae9-4cf2-40e4-8d8b-c4fba72bbfe7" variableName="fromAddress"/>
+    <set-variable value="#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.projectsTasksAwardsMuleToAddress splitBy &quot;;&quot;)&#10;++&#10;(vars.globalconfigvariable.Notifications.CVENT.projectsTasksAwardsCventToAddress splitBy &quot;;&quot;)&#10;) distinctBy $]" doc:name="to address" doc:id="90ea839f-7d3d-4f75-ad2b-b83a0790c24f" variableName="toAddress"/>
+    <set-variable value="#[{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;496AA+&quot;,&#10; integrationAction: &quot;Project, Tasks and Awards to Cvent&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred while updating the records to Cvent.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: &quot; &#10; ++ vars.batchId,&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/projectTasksAwards2Cvent/projectsTasksAwards2Cvent.xml&quot;,&#10; messageUniqueId: &quot;4b8f0506-ce07-4356-9f19-080653da4857&quot;&#10;}]" doc:name="email content details" doc:id="1e3e4e61-a3cc-4f27-a166-fe0ba40f656d" variableName="emailContentDetails"/>
+    <ee:transform doc:name="email body" doc:id="6e1d049b-667b-4f65-8bb6-2d722ed18106">
+      <ee:message>
+					</ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="eaf44931-9660-42e5-94d4-eefe1d5c4391" name="sendEmail" target="emailResponse"/>
+  </sub-flow>
+</mule>

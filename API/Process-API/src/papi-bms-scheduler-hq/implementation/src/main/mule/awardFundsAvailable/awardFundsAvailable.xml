@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="sync-awardFundsAvailable-from-gsmTocem-scheduler-flow" doc:id="45460fbc-9cc4-47d7-997e-5661d61845b5" maxConcurrency="1">
+    <scheduler doc:name="award funds available scheduler" doc:id="a4d0c0c9-2f64-46f0-ae84-67268c11c32a">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2cem.awardFundsAvailable}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="2deb1207-306e-4789-8c39-0c2d7037d060">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on?" doc:id="cb2662df-3743-40ea-9c26-966215519b2d">
+      <when expression='#[vars.globalconfigvariable.Schedulers.CEM.awardFundsAvailable as String == "On"]'>
+        <logger level="INFO" doc:name="start of gsm2cem sync flow" doc:id="42e85255-605a-4e5d-9563-6d3ca9d9b47a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of gsm to cem scheduler sync flow&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table int1073" doc:id="7be0f80a-54f6-4477-ac34-ba38b3dccff5">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json  
+---
+{
+	"intid": "INT1073",
+	"action": "Send award funds available update from GSM to CEM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-v3-hq/src/main/mule/awardFundsAvailable/awardFundsAvailable.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="6711f1fc-76b0-4e38-b886-9ef3daa7c5de" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="87ec976d-37d3-4cd9-962b-7b8e37291eae" name="azurestorageFlow"/>
+        <flow-ref doc:name="award funds available update from gsm to cem" doc:id="ce6737f2-5fa5-47fa-b59c-5e5d81aac2ed" name="award-fundsAvailable-flow"/>
+        <logger level="INFO" doc:name="end of gsm2cem sync flow" doc:id="fcbab6fd-8202-44a3-aae5-125452e8a235" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end of gsm to cem scheduler sync flow&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler" doc:id="cf4300c9-7437-4fd4-86a0-a71e8de4e786" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;award funds available updates from gsm to cem scheduler abort&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="award-fundsAvailable-flow" doc:id="9ae15bc8-a3e2-44a9-85c8-8015921977c3">
+    <logger level="INFO" doc:name="start award funds available flow logger" doc:id="5a60126e-9ca1-451a-867b-d5dd0cf17eb6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start award funds available flow&quot; &#10;}]"/>
+		<ee:transform doc:name="batch id/integration id" doc:id="378e2a2e-e6e4-4fa8-a116-1cb4a2643846" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+"${integrationId.1073}"]]></ee:set-variable>
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+uuid()]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="eventQueryParams" doc:id="38a9d975-90db-435c-9efc-653cf4b67566">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/json
+
+---
+{
+ "objecttype": Mule::p('objecstoretypes.awardFundsAvailable.getTime.type'),
+ "action": Mule::p('objecstoretypes.awardFundsAvailable.getTime.action'),
+ "intId": vars.intId,
+ "batchId": vars.batchId
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+    <flow-ref doc:name="flow reference to retrieve last rundate time from objstore" doc:id="f6d152f6-f80a-4091-9881-e3b595af7639" name="retrieve-last-rundateTime-from-os"/>
+    <ee:transform doc:name="store last run date time and current time" doc:id="9c4b086f-d259-490f-b1ca-b7e3b5aa6093">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="lastRunDate"><![CDATA[%dw 2.0
+output application/json
+---
+payload.objectproperties.lastdatetimerun[0]
+]]></ee:set-variable>
+        <ee:set-variable variableName="currentDateTime"><![CDATA[%dw 2.0
+output application/json
+---
+now()]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="queryParams" doc:id="89b13731-ee52-4fe8-a792-7e6a75830b98" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="queryParams" ><![CDATA[output application/json skipNullOn="everywhere" 
+---
+{
+ "intId" : vars.intId,
+ "batchId": vars.batchId,
+ "lastRunDate": vars.lastRunDate
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+    <try doc:name="Try" doc:id="7f881a74-071f-4204-8526-0a380a2533d8">
+      <flow-ref doc:name="get sapi gsm generic outbound" doc:id="ddc254a5-096d-4a9b-87eb-d5776cd958b2" name="request-sapi-gsm-genericoutbound" target="gsmResponse" targetValue="#[payload distinctBy $.awardId]"/>
+			<error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="651b47c7-f4b7-404c-b4b8-5a2f52575959">
+          <ee:transform doc:name="emailContentDetails" doc:id="55e5471d-3ade-4356-aa4e-c44bb95b5188" >
+						<ee:message >
+						</ee:message>
+						<ee:variables >
+							<ee:set-variable variableName="emailContentDetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+ notificationCategory: "ERROR",
+ integrationId: "1073",
+ integrationAction: "Award Funds Available Update from GSM to CEM",
+ messageInfo: ((error.description default "") ++ if ( error.errorMessage.payload.message != null ) ("<br>" ++ (error.errorMessage.payload.message default "")) else ""),
+ messageDetails: "Error occured during the retrieval of records from GSM",
+ transactionDetails: "<strong><u>Transaction details</u>: </strong><br>" ++ "<br>Batch Id: " ++ (vars.batchId default ""),
+ fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/awardFundsAvailable/awardFundsAvailable.xml",
+ messageUniqueId: "e1906d86-2bb4-4058-9ecf-0cf97b05a5a4"
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<raise-error doc:name="gsm failure on retrieval" doc:id="b70f76d9-9ed9-4f23-a722-1f6c4f50f4dc" type="GSM_CUSTOM:FAILURE"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+		<set-variable value="#[vars.gsmResponse.awardId]" doc:name="award id from gsm" doc:id="7cd5cb1f-5621-434c-80de-6f2dbc3f91a4" variableName="awardIdFromGsm"/>
+    <choice doc:name="delta data available?" doc:id="93475bc4-25b6-4b71-a35b-f98a09e5765b">
+      <when expression="#[sizeOf(vars.gsmResponse)&gt;0]">
+        <set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; "id": vars.gsmResponse.awardId&#10;}]' doc:name="sf query body" doc:id="10bb68e1-17f1-4434-8173-a437998e9474" variableName="sfQueryBody" />
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;systemName&quot;: p('$(vars.intId).systemName'),&#10; &quot;transactionName&quot;: p('$(vars.intId).transactionName')&#10;}]" doc:name="spm query parameters" doc:id="f6c2b9b4-7831-4b74-bc5b-ca3c92bce77b" variableName="sfQueryParams" />
+				<flow-ref doc:name="query recordtype id from spm" doc:id="44b970ca-beab-4f86-b0b6-b86869d93bdd" name="query-to-salesforce" target="spmRecordTypeQueryResponse"/>
+				<ee:transform doc:name="cem upsert query parameters" doc:id="38076dda-c9b2-4b77-be7b-2c83af7eeb71">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="sfUpsertQueryParams"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ */
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).transactionName')
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+				<ee:transform doc:name="cem upsert request body" doc:id="4e610afa-40c5-4df2-8ada-238277fd4ad1">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="sfUpsertBody" ><![CDATA[%dw 2.0
+output application/json
+var groupAwards= vars.spmRecordTypeQueryResponse groupBy $.externalIdC
+---
+vars.gsmResponse map {
+	awardId: $.awardId,
+    totalFundsavblAmtUsd: $.totalFundsavblAmtUsd,
+    actualExchangeRate: $.actualExchangeRate,
+    cemPscpercentC: groupAwards[$.awardId as String].cemPscpercentC reduce $
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+        <flow-ref doc:name="upsert funds available updates to cem" doc:id="eeb807a6-55d5-4f07-b37b-0f6c11e36b45" target="cemUpsertResponse" name="upsert-to-salesforce"/>
+        <ee:transform doc:name="passed records" doc:id="b7d42f32-2e53-48fc-ba3e-b93a79eb6b0e">
+              <ee:message>
+							</ee:message>
+              <ee:variables>
+						<ee:set-variable resource="dwl/mapping/awardFundsAvailable/cem_upsert_passedRecords.dwl" variableName="passedRecords" />
+              </ee:variables>
+            </ee:transform>
+				<ee:transform doc:name="failed records" doc:id="e6c44232-3527-44de-828f-d00f2335371b">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+						<ee:set-variable resource="dwl/mapping/awardFundsAvailable/cem_upsert_failedRecords.dwl" variableName="failedRecords" />
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="transform gsm generic outbound status" doc:id="ae355630-3264-451b-ab5f-53ad67e678be">
+          <ee:message>
+						<ee:set-payload resource="dwl/mapping/awardFundsAvailable/gsm_outboundStatus.dwl" />
+          </ee:message>
+        </ee:transform>
+        <set-variable value="#[output application/java&#10;---&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;batchId&quot;: vars.batchId&#10;}]" doc:name="status query params sapi gsm" doc:id="7a01136e-c0d7-4bf0-8fa2-c171ba2be2d4" variableName="statusQueryParams"/>
+				<try doc:name="Try" doc:id="863e7c2b-b71d-4436-8468-adde66cdca8d">
+          <flow-ref doc:name="post sapi gsm generic outbound status" doc:id="5c600910-c1a8-4d3d-87c8-e65414273d29" name="request-sapi-gsm-genericoutboundstatus"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d2ad082d-ef84-4baf-81d5-7c62b64acad2">
+              <choice doc:name="success or full failure or partial failure?" doc:id="5fdde106-6b87-480f-bfc5-4d64cda4ea2a">
+                <when expression="#[sizeOf(vars.failedRecords)== sizeOf(vars.awardIdFromGsm)]">
+                  <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.failedRecords map ((item,index)-&gt;{&#10;  &quot;AWARD_ID&quot;: item.uniqueId,&#10;  &quot;ERROR_RESPONSE&quot;: item.reason&#10;})]" doc:name="email attachment" doc:id="9a64bd3d-3254-455a-96ee-2eca704dc402" variableName="emailAttachment"/>
+                  <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="046f923c-7fdd-4b0b-bd32-f5bff860a534" variableName="attachmentName"/>
+                  <set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: "ERROR",&#10;  integrationId: "1073",&#10;  integrationAction: "Award Funds Available Updates from GSM to CEM",&#10;  messageInfo: "",&#10;  messageDetails: "Failure occurred while updating the status to GSM with all the records failed while upserting in CEM",&#10;  transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;  ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;  fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/awardFundsAvailable/awardFundsAvailable.xml",&#10;  messageUniqueId: "e4461d29-23da-4da6-ad70-6dc525c0efc3"&#10;}]' doc:name="email content details" doc:id="e33830c8-26c5-4ff0-b395-9a2033ed440f" variableName="emailContentDetails"/>
+                  <raise-error doc:name="full failure" doc:id="c7b497db-e79a-4c68-ad10-95fd58cce345" type="GSM_CUSTOM:FULL_FAILURE"/>
+                </when>
+                <when expression="#[(sizeOf(vars.failedRecords)!= sizeOf(vars.awardIdFromGsm)) and (sizeOf(vars.passedRecords)!= sizeOf(vars.awardIdFromGsm))]">
+                  <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.failedRecords map ((item,index)-&gt;{&#10;  &quot;AWARD_ID&quot;: item.uniqueId,&#10;  &quot;ERROR_RESPONSE&quot;: item.reason&#10;})]" doc:name="email attachment" doc:id="7ef97306-1327-4668-8144-ada678d12468" variableName="emailAttachment"/>
+                  <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="818e8f37-6666-49e2-ad93-a6eeeb27e55e" variableName="attachmentName"/>
+                  <set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: "ERROR",&#10;  integrationId: "1073",&#10;  integrationAction: "Award Funds Available Updates from GSM to CEM",&#10;  messageInfo: "",&#10;  messageDetails: "Failure occurred while updating the status to GSM with partial failure while upserting in CEM",&#10;  transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;  ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;  fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/awardFundsAvailable/awardFundsAvailable.xml",&#10;  messageUniqueId: "3cac6266-c257-448d-bb21-5aee4316dbce"&#10;}]' doc:name="email content details" doc:id="963fbc1e-ff4d-46ef-88ab-2ff93c90ec9b" variableName="emailContentDetails"/>
+                  <raise-error doc:name="partial failure" doc:id="fa29c0a4-fbc6-4e99-af36-ba6b320f37bb" type="GSM_CUSTOM:PARTIAL_FAILURE"/>
+                </when>
+                <otherwise>
+                  <set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: "ERROR",&#10; integrationId: "1073",&#10; integrationAction: "Award Funds Available Updates from GSM to CEM",&#10; messageInfo: ((error.description default "") ++ if ( error.errorMessage.payload.message != null ) ("&lt;br&gt;" ++ (error.errorMessage.payload.message default "")) else ""),&#10; messageDetails: "Failure occurred while updating the status to GSM",&#10; transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10; fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/awardFundsAvailable/awardFundsAvailable.xml",&#10; messageUniqueId: "225f20b4-757a-4b64-a615-add43d714c35"&#10;}]' doc:name="email content details" doc:id="f35c2ca7-25d1-4933-a042-a099e1dd839b" variableName="emailContentDetails"/>
+                  <raise-error doc:name="succesful upsert in cem" doc:id="b0b4d343-ec33-4340-a252-3030515cd3f5" type="GSM_CUSTOM:SUCCESS"/>
+                </otherwise>
+              </choice>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <flow-ref doc:name="post last run date time to object store" doc:id="42a6ecc3-4f52-474f-95a4-dd15c20d6a9c" name="post-awardFundsAvailable-lastrundate-objstore"/>
+				<choice doc:name="Choice" doc:id="c0a7de12-4fad-4b5d-bca5-38a72694cd9d">
+          <when expression="#[sizeOf(vars.failedRecords)== sizeOf(vars.awardIdFromGsm)]">
+            <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.failedRecords map ((item,index)-&gt;{&#10;  &quot;AWARD_ID&quot;: item.uniqueId,&#10;  &quot;ERROR_RESPONSE&quot;: item.reason&#10;})]" doc:name="email attachment" doc:id="3b770852-d0a7-4f77-a5cf-3801a832afcb" variableName="emailAttachment"/>
+            <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="aecd1390-68bc-4f88-99a1-097278c77ff6" variableName="attachmentName"/>
+            <set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: "ERROR",&#10;  integrationId: "1073",&#10;  integrationAction: "Award Funds Available Updates from GSM to CEM",&#10;  messageInfo: "",&#10;  messageDetails: "Full failure occurred during the process for the records attached in the attachment",&#10;  transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;  ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;  fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/awardFundsAvailable/awardFundsAvailable.xml",&#10;  messageUniqueId: "db6e94b9-e620-4947-ae88-1c9fb9b6fdbd"&#10;}]' doc:name="email content details" doc:id="931648f3-a2f5-4f47-93ee-17ce661f42cc" variableName="emailContentDetails"/>
+            <raise-error doc:name="full failure on upsert to cem" doc:id="818c45b0-bcad-4913-bc2e-35f29edf543c" type="CEM_CUSTOM:FULL_FAILURE"/>
+          </when>
+          <when expression="#[sizeOf(vars.failedRecords)&gt;0]">
+            <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.failedRecords map ((item,index)-&gt;{&#10;  &quot;AWARD_ID&quot;: item.uniqueId,&#10;  &quot;ERROR_RESPONSE&quot;: item.reason&#10;})]" doc:name="email attachment" doc:id="0faf5000-c3a4-45e0-8d22-6107691a2917" variableName="emailAttachment"/>
+            <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="ad1650d1-5c52-458b-8e55-c9fa4d9d0efb" variableName="attachmentName"/>
+            <set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: "ERROR",&#10;  integrationId: "1073",&#10;  integrationAction: "Award Funds Available Updates from GSM to CEM",&#10;  messageInfo: "",&#10;  messageDetails: "Partial failure occurred during the process for the records attached in the attachment",&#10;  transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;  ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;  fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/awardFundsAvailable/awardFundsAvailable.xml",&#10;  messageUniqueId: "ec513277-2604-4d94-a370-72a7bf32b6a0"&#10;}]' doc:name="email content details" doc:id="025fa66b-2027-4a03-af9e-9c8b1db9885a" variableName="emailContentDetails"/>
+            <raise-error doc:name="partial failure on upsert to cem" doc:id="5254a4b3-2153-409c-ba5e-99f374020eb4" type="CEM_CUSTOM:PARTIAL_FAILURE"/>
+          </when>
+        </choice>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no delta data available" doc:id="9c0f8362-3be1-4e36-a405-f8c72fc1e6e7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No award number updates available in GSM&quot; &#10;}]"/>
+        <flow-ref doc:name="post last run date time to object store" doc:id="6d075c63-7208-4dc9-ba6d-2d444953ec9b" name="post-awardNumbers-lastrundate-objstore"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end award funds available flow" doc:id="da0c4af4-c5b0-4fcb-ba06-486619e21dc6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end award funds available flow&quot; &#10;}]"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="f42da645-8fd8-4cb0-af23-456b78579d60">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [Award Funds Available Updates] [ERROR]&quot;]" doc:name="email subject" doc:id="00dc91bb-e157-4898-9584-982a9b775704" variableName="emailSubject"/>
+        <set-variable value="${email.awardFundsAvailable.fromaddress}" doc:name="from address" doc:id="3efc67bd-e0da-4ee3-9a83-3bf84048e24a" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.CEM.awardFundsAvailableGSMToCEM ++ &quot;;&quot; ++ vars.globalconfigvariable.Notifications.CEM.awardNumberUpdatesMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="1470a5a4-2b0d-42a2-937d-cb3b36832924" variableName="toAddress" />
+        <ee:transform doc:name="email body" doc:id="ced6f95d-602a-49e2-a60a-830bf089f207">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="send email" doc:id="7ab15500-f637-4e7d-b625-b904a8b75341" name="sendEmail" target="emailResponse"/>
+        <set-variable value="#[200]" doc:name="http status" doc:id="afde64b8-ed99-4cd5-b9ba-8f6f7cd08364" variableName="httpStaus"/>
+        <logger level="INFO" doc:name="end award numbers flow logger" doc:id="b2333bd0-5b8e-4d56-81e1-904996bf1e60" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end award numbers flow&quot; &#10;}]"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="post-awardFundsAvailable-lastrundate-objstore" doc:id="9557c2fd-a57f-4f64-ae7d-c00cc54a41ec">
+    <logger level="INFO" doc:name="start post objstore subflow" doc:id="d36e4948-6842-4933-a60d-b6823e4623b8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Post /objstore subflow call&quot; &#10;}]"/>
+    <ee:transform doc:name="payload for objstore update" doc:id="90731b84-1d3d-4c4d-9508-aa526cd73cb6" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[output application/json
+---
+{
+    "typeobject": p('objecstoretypes.awardFundsAvailable.postTime.typeobject'),
+    "uniquekey":  p('objecstoretypes.awardFundsAvailable.postTime.uniquekey'),
+    "objectproperties":
+    {
+        "integrationid":  p('objecstoretypes.awardFundsAvailable.postTime.integrationid'),
+        "lastdatetimerun": vars.currentDateTime
+    } 
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+    <flow-ref doc:name="flow reference to post last rundate time to objstore" doc:id="b6cf9bb4-95a9-4d69-a0d5-ea6960a7b7de" name="store-last-rundateTime-to-os"/>
+    <logger level="INFO" doc:name="end post objstore subflow" doc:id="ab7668fa-de02-4064-8594-439a793a3b8d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post /objstore subflow call&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

@@ -1,0 +1,520 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="syncCountriesCities-flow" doc:id="6a713c8e-0c1b-4591-9c6c-5da66f568f04" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="3ce51520-3e91-4cbe-9115-1143ad2e2b87">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.undss2sap.countriescities}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read global properties" doc:id="04d9c385-5d27-4d59-ba20-55f8e15d648f">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="58945ffe-b876-4e2b-b7d6-88fd70ee7473">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.countriescities as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start scheduled sync of undss to sap" doc:id="59396f43-bd92-4c2f-9d59-804fa38f6e58" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled sync of undss to sap&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT341" doc:id="c0c043c4-78c9-4f21-a34c-645c5111158e">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT341",
+	"action": "Sync countries and cities from UNDSS to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/undss2sap/countriescities.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="2c317844-99a0-4a4c-9261-64ee13b73555" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="b18c2a56-ee55-4771-80cc-276a135f070e" name="azurestorageFlow"/>
+        <flow-ref doc:name="Delta call to undss2sapConcurFlow" doc:id="7cf0a920-5267-4290-a4b7-10055f0d2556" name="undss2sapConcurFlow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Scheduled sync undss to sap" doc:id="79574e68-39aa-4cd0-8707-ae535e5d33a6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled sync of countriescities because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ff873c59-2f1f-4b14-8e27-18cf9315f44b">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Int#341 (Countries Cities)] [Error]&quot;]" doc:name="emailSubject" doc:id="36a557c7-83d6-47d2-b1eb-4cccd9d8e0bb" variableName="emailSubject"/>
+        <set-variable value="${email.countriescities.fromaddress}" doc:name="emailFromAddress" doc:id="17ae2baa-d4a7-4a00-bace-f3793437d195" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.WD.countriescitiesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="a8639459-fa99-486b-9957-c0b957cd9894" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="1b86792c-534a-466f-86fb-c222f308dc20">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/undss2sap/countriescities/prepareFailureEmail.dwl" variableName="emailContentdetails"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="c5c6bb3f-b398-40d4-858b-c3eea4b1e447">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="6c7b00b4-51a2-4a86-b358-6ba529909a0d" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="undss2sapConcurFlow" doc:id="96a4a2f0-07b3-4e2e-a56f-3839646534e1">
+    <logger level="INFO" doc:name="Start of undss2sap-flow" doc:id="f6fa3ca7-921a-4040-a613-f84e3b81b2e9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of undss2sap-flow&quot; &#10;}]"/>
+    <flow-ref doc:name="Retrieve Last Run" doc:id="e5ac7403-8089-4afc-a540-f765823061d2" name="retrieveLastRunFlow"/>
+    <flow-ref doc:name="Flow Reference to countries" doc:id="307161d3-59b9-4dbf-af37-3e6762b93a50" name="upsertFlowRef-countries"/>
+    <flow-ref doc:name="Flow Reference cities" doc:id="b9488bf5-663f-4bef-a980-2a3a6aecec70" name="upsertFlowRef-cities"/>
+    <ee:transform doc:name="Response Data Processing" doc:id="9bfa9a28-d836-475c-8d5a-3717eaff53c3">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+/*
+* INT 341 - Mapping file countries and cities
+* 20241028 - Marius Paraschiv + Update the name of variable
+* 20250723 - Marius Paraschiv + Update the output of mapping response
+* 20250724 - Marius Paraschiv + Add delete operation to the output of mapping response
+* 20250925 - Marius Paraschiv + Update the output for no records
+*/
+output application/csv
+---
+if(vars.acc == [] and vars.accumulator == [] and vars.dataCountry == [] and vars.dataCity == [])
+	[]
+else
+	(vars.acc default []) ++ (vars.accumulator default [] ++ (vars.dataCountry default [])) ++ (vars.dataCity default [])]]></ee:set-payload>
+      </ee:message>
+      <ee:variables/>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="d6268679-24ef-496d-be2e-c1b5c52da82f">
+      <when expression="#[sizeOf(payload) == 0]">
+        <logger level="INFO" doc:name="no attachment email" doc:id="0dd30534-b160-467b-82b0-a3aba88b8f01" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no attachment for email&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <set-variable value="#[payload]" doc:name="emailAttachment" doc:id="c9058138-868f-45a5-a62b-75c03ecb2ae9" variableName="emailAttachment"/>
+        <set-variable value="#[&quot;INT341-report.csv&quot;]" doc:name="attachmentName" doc:id="2f6d4368-e74d-4e8c-801c-dec63dab33e3" variableName="attachmentName"/>
+      </otherwise>
+    </choice>
+    <flow-ref doc:name="sendEmailFlow" doc:id="394633cd-7ab5-4bb7-84c1-6ba96342fac2" name="sync-countriescities-emailFlow"/>
+    <logger level="INFO" doc:name="Start of inserting" doc:id="a53b9b30-92a4-4aeb-b4f7-9604b7711091" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of inserting last runtime to object store&quot; &#10;}]"/>
+    <ee:transform doc:name="Storing data   object" doc:id="7d73bc32-b371-478c-ac3b-ba5f2205adaa">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="updateLastRuntime"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "typeobject": p('objecstoretypes.countriescities.postTime.typeobject'),
+    "uniquekey": p('objecstoretypes.countriescities.postTime.uniquekey'),
+    "objectproperties":
+    {
+        "inetgrationid": p('objecstoretypes.countriescities.postTime.integrationid'),
+        "lastdatetimerun": now()
+    }
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <http:request method="POST" doc:name="Request to object store to update" doc:id="ca2ce269-ab85-4c74-98b8-18d6c0e2dbbe" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[vars.updateLastRuntime]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End of insering" doc:id="9edc5f6f-3097-4118-8064-1212bf6679c5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of insering last runtime to object store&quot; &#10;}]"/>
+    <logger level="INFO" doc:name="End of undss2sap-flow" doc:id="94228239-f21f-46a7-92c6-37a0542c11c8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of undss2sap-flow&quot; &#10;}]"/>
+  </flow>
+  <flow name="retrieveLastRunFlow" doc:id="6cb46d58-1d1d-407a-864f-abb411657adc">
+    <logger level="INFO" doc:name="Start of retrieve last execution" doc:id="36a64a90-be5e-4189-bab0-367000b91ee4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of retrieve last execution time from object store&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Request to retrieve last run" doc:id="3ce4c618-b5b8-4e4a-9989-18c959a61b5a" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.countriescities.getTime.action'),
+	"objecttype": p('objecstoretypes.countriescities.getTime.type')
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End of retrieving last execution time" doc:id="4edbfc2e-aaf1-4af1-9b79-0079aa87effa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieving last execution time&quot; &#10;}]"/>
+    <ee:transform doc:name="Object Store Response" doc:id="342a6e54-ec34-4f01-bda3-1d572bd7dafa">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/lastUpdateRun.dwl" variableName="valueRun"/>
+      </ee:variables>
+    </ee:transform>
+  </flow>
+  <flow name="countriesFlow" doc:id="3298e98e-b542-43e4-b4ec-a9baea6ad74f">
+    <logger level="INFO" doc:name="Start of calling countries" doc:id="d2b60c3a-c0f7-4717-a331-189135774341" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of calling countries&quot; &#10;}]"/>
+    <set-variable value="#[now()]" doc:name="Set lastexecutiontime" doc:id="3872ee38-1ea5-4563-950d-b0646cbb7e7b" variableName="lastexecutiontime"/>
+    <flow-ref doc:name="Get token countries cities" doc:id="163dfa1c-726b-4535-91a8-e89836773fe2" name="tokenCountriesCities"/>
+    <http:request method="GET" doc:name="Request to retreive countries" doc:id="7a76b095-58ff-4778-9367-fac861693096" config-ref="HTTP_Request_configuration_SAPI_EXTSYS_Stream" path="${countriescities.pathCountries}">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[{
+    afterUpdateDate: vars.valueRun,
+    baseInfo: true,
+    totalRecordCount: true,
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End of calling countries" doc:id="c139e0b4-e23b-40b4-be2a-5f65b01794b3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of calling countries&quot; &#10;}]"/>
+  </flow>
+  <flow name="citiesFlow" doc:id="004674d5-f7f9-4fc2-bc0b-9e4f601f6514">
+    <logger level="INFO" doc:name="Start of calling cities" doc:id="922d2447-504c-492b-bf19-4765ca4744a2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of calling cities&quot; &#10;}]"/>
+    <set-variable value="#[now()]" doc:name="Set lastexecutiontime" doc:id="6e1d7c97-da7a-4f2b-82e8-1c62f0497ab1" variableName="lastexecutiontime"/>
+    <flow-ref doc:name="Get token countries cities" doc:id="9ff7d18a-0460-421f-9089-e63357af2c08" name="tokenCountriesCities"/>
+    <http:request method="GET" doc:name="Request to retreive cities" doc:id="bc733a36-b2f8-4c8e-8932-9be0b9799030" config-ref="HTTP_Request_configuration_SAPI_EXTSYS_Stream" path="${countriescities.pathCities}">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[/*
+* 20241126 - Marius Paraschiv + Update mapping without country, travelers and itineraries fields
+*/
+{
+    afterUpdateDate: vars.valueRun,
+    baseInfo: true,
+    totalRecordCount: true
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End of calling cities" doc:id="ae716c81-ca3a-48c0-82f4-0c3e205d52c0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of calling countries&quot; &#10;}]"/>
+  </flow>
+  <flow name="tokenCountriesCities" doc:id="7368f87d-bcbc-493c-9eac-c62a0a85d076">
+    <http:request method="GET" doc:name="GET PAPI-BMS-CORE -HQ /objstore" doc:id="1fb84cbd-8562-42b6-aeea-949047f97c5b" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.countriescities.token.targetsystem'),
+	"objecttype": p('objecstoretypes.countriescities.token.type')
+}]]]></http:query-params>
+    </http:request>
+    <choice doc:name="Choice" doc:id="3ba6728c-d6c5-407f-99fe-d5225e55aee7">
+      <when expression="#[(payload.uid default &quot;&quot;) == &quot;&quot;]">
+        <raise-error doc:name="Raise error token" doc:id="7f64c11e-3fe8-4c0c-849a-7c1c7a072cc1" type="ANY" description="The token sent back by the object store is empty"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="StoreToken" doc:id="3118c741-9bb1-47ef-a25f-e0f56f7a1ecd">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="authorization"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20230512 - Marius Paraschiv: Get token undss
+ */
+---
+payload[0].objectproperties.access_token]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="deleteFlowRef-countries" doc:id="6dae7e1d-76c8-404e-8004-70fe21cefc13">
+    <logger level="INFO" doc:name="Delete flow" doc:id="4ef27b7f-49f2-49a6-b287-643fc4789e6c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Delete flow &quot; &#10;}]"/>
+    <ee:transform doc:name="Storing data payload" doc:id="0ac992d7-7036-4bf7-b6ab-e42d7ed1e2ec">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="dataForDeleteCountries"><![CDATA[%dw 2.0
+output application/json
+---
+(payload.data filter ($.active == false)) default []]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="2b6f866e-b083-4493-b822-07f570262246">
+      <when expression="#[!(isEmpty(vars.dataForDeleteCountries))]">
+        <set-variable value="#[[]]" doc:name="Delete record" doc:id="bd9dc4da-b7dc-4388-9e7e-43c23d19754d" variableName="accDelete"/>
+        <ee:transform doc:name="setting data for delete" doc:id="abb3571e-ef0f-4d34-a1b2-c66b230d77b5">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+import p from Mule
+---
+vars.dataForDeleteCountries map (( entity, index) -> {
+	sourceId: entity.countryCode,
+	typeObject: p('countriescities.typeObject')	
+	}
+)
+
+]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <logger level="INFO" doc:name="Start of deleting record in sap" doc:id="f6c68d79-5584-4aca-b5e4-7ee3ce8abd44" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of deleting record in sap&quot; &#10;}]"/>
+        <foreach doc:name="For Each" doc:id="65981a8a-514a-4eeb-9634-0600df7fb0b6">
+          <http:request method="POST" doc:name="Delete record from sap" doc:id="f224e504-8895-4208-bcd3-c70919c50e73" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.countriescities.deleteRecord.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+            <reconnect count="3"/>
+            <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          </http:request>
+          <ee:transform doc:name="accumulated record for delete" doc:id="5c4f4f66-c6c3-4790-91d8-1315ac968bee">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable variableName="accDelete"><![CDATA[%dw 2.0
+output application/json
+---
+vars.accDelete ++ [payload]]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </foreach>
+        <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.accDelete]" doc:name="Set payload acc" doc:id="434f5a3b-19d9-4c7b-a6f5-fe0d477a33bd"/>
+        <logger level="INFO" doc:name="End of deleting record in sap" doc:id="5b9458e8-e25b-41c1-a70f-3f62e1454e48" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of deleting record in sap&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="No data available to delete" doc:id="0fc00444-1cc7-4b1f-a235-62381ef660a6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No data available to delete countries&quot; &#10;}]"/>
+        <set-payload value="#[[]]" doc:name="Set payload acc" doc:id="8b866b44-cd81-42f3-93d3-cc5ed69359d4"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="deleteFlowRef-cities" doc:id="ef1eeaf7-5105-42cd-93a9-22b32199a2c5">
+    <logger level="INFO" doc:name="Delete flow" doc:id="34db7972-8987-4ef9-8735-bddd308f7f9e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Delete flow &quot; &#10;}]"/>
+    <ee:transform doc:name="Storing data payload" doc:id="f10fcd70-3e17-41b3-90f1-e912ed5a1c21">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="dataForDeleteCities"><![CDATA[%dw 2.0
+output application/json
+---
+(payload.data filter ($.active == false)) default []]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="a4310d98-d530-49cf-8d53-15d061c32fb1">
+      <when expression="#[!(isEmpty(vars.dataForDeleteCities))]">
+        <set-variable value="#[[]]" doc:name="Delete record" doc:id="4a37dca6-8870-41eb-af88-4c8ec9e110cb" variableName="accumulatorDelete"/>
+        <ee:transform doc:name="Setting data for delete" doc:id="eba35d2d-e06c-40da-b0f2-ac4ca965d1f1">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+import p from Mule
+---
+vars.dataForDeleteCities map (( entity, index) -> {
+	sourceId: entity.cityId,
+	typeObject: p('countriescities.typeObject')	
+	}
+)
+
+]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <logger level="INFO" doc:name="Start of deleting record in sap" doc:id="48b07105-21a9-4df2-84a0-31ad99a22255" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of deleting record in sap&quot; &#10;}]"/>
+        <foreach doc:name="For Each" doc:id="89e8d686-c0a8-4d35-9957-0268d0001c3f">
+          <http:request method="POST" doc:name="Delete record from sap" doc:id="a6e39720-95c4-4199-a276-1a7d70fefd8b" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.countriescities.deleteRecord.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+            <reconnect count="3"/>
+            <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          </http:request>
+          <ee:transform doc:name="Acc record for delete" doc:id="d18ae787-d084-43b0-b00d-6b80ed874a6e">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable variableName="accumulatorDelete"><![CDATA[%dw 2.0
+output application/json
+---
+vars.accumulatorDelete ++ [payload]]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </foreach>
+        <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.accumulatorDelete]" doc:name="Set payload accumulator" doc:id="7f1cb284-0350-4c01-94c4-81a78c708f14"/>
+        <logger level="INFO" doc:name="End of deleting record in sap" doc:id="8f00a479-04ea-4633-af34-cd1079aaa684" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of deleting record in sap&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="No data available to delete" doc:id="07b44321-d44b-4134-b918-e047ab9628ed" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No data available to delete cities&quot; &#10;}]"/>
+        <set-payload value="#[[]]" doc:name="Set payload accumulator" doc:id="9a44739d-7efc-4a42-8849-24d66805e8a7"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="upsertFlowRef-countries" doc:id="27e1e81e-de41-4046-aa0e-367edc15f234">
+    <logger level="INFO" doc:name="Start of upserting record" doc:id="e9310aa6-9bc5-4841-b8e6-94e4d9dfbf15" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;4ca173bb-c618-488f-a921-64f1c39db52d - Start of upserting records countries&quot; &#10;}]"/>
+    <flow-ref doc:name="Flow Reference countries" doc:id="eed3a02c-aa90-4c22-a192-b936275871f0" name="countriesFlow"/>
+    <flow-ref doc:name="Flow delete countries" doc:id="5a343d89-2912-4b96-a62f-ca892927baee" name="deleteFlowRef-countries" target="dataCountry"/>
+    <choice doc:name="Choice" doc:id="26d06a87-b490-4933-88fa-b2cf24afba60">
+      <when expression="#[!isBlank(payload.records)]">
+        <logger level="INFO" doc:name="Message number of records" doc:id="41d43cdd-544c-4ee0-a292-638024044b84" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; 'correlationId': correlationId, &#10; 'payload': &quot;&quot;, &#10; 'message': &quot;4ca173bb-c618-488f-a921-64f1c39db52d - Ready to process countries: &quot; ++ sizeOf(payload.data) &#10;}]"/>
+        <ee:transform doc:name="Acc messages" doc:id="c1f2bf94-6897-459b-b799-a78e18b5c89e">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="acc"><![CDATA[[]]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Request Countries" doc:id="f9df2963-ed2b-451a-93ad-c908fbc8d3a9">
+          <ee:message>
+            <ee:set-payload resource="dwl/mapping/undss2sap/countriescities/countriesRequest.dwl"/>
+          </ee:message>
+        </ee:transform>
+        <set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="3cb481eb-1e4a-4b85-96b2-d65d34f20159" variableName="calculateduration_startTime"/>
+        <foreach doc:name="For Each" doc:id="a01b301c-16f0-402a-980a-02a049b8cf7b" collection="#[payload]">
+          <http:request method="POST" doc:name="Records to sap" doc:id="1352583e-e8f1-43cb-adea-b364166d295d" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.countriescities.postRecord.path}" target="targetId" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+            <reconnect count="3"/>
+            <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          </http:request>
+          <ee:transform doc:name="Accumulate response" doc:id="5cd9b1ee-0c4d-4a4d-99af-71a2ac264aa8">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable variableName="acc"><![CDATA[%dw 2.0
+/*
+* INT 341 - Mapping file countries and cities
+* 20250722 - Marius Paraschiv + Update the output of mapping response
+*/
+output application/csv
+---
+vars.acc ++ [vars.targetId]]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </foreach>
+        <set-variable value="#[now()]" doc:name="Calculate duration end time" doc:id="c571e9b2-0111-42f7-b08b-3dc10a37c6cc" variableName="calculateduration_endTime"/>
+        <logger level="INFO" doc:name="Message number of records" doc:id="996d50fb-ea81-4a76-9168-91f2df1d1368" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; 'correlationId': correlationId, &#10; 'payload': &quot;&quot;, &#10; 'message': &quot;4ca173bb-c618-488f-a921-64f1c39db52d - all countries completed&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Message number of records" doc:id="8dcbb73c-59fd-4f0e-b3fe-99c1e67ff84c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No records countries to upsert in Sap&quot; &#10;}]"/>
+        <set-payload value="#[&quot;No records countries to upsert in Sap&quot;]" doc:name="Set Payload - no records" doc:id="fe9c2da1-9066-4fcd-9cbb-ed091a20a1d0"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="upsertFlowRef-cities" doc:id="1e18d48d-1cb5-43a4-b137-ae9381156520">
+    <logger level="INFO" doc:name="Start of upserting record" doc:id="27dc09ee-cc23-4d23-a813-02e06218c57f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of upserting records cities&quot; &#10;}]"/>
+    <flow-ref doc:name="Flow Reference cities" doc:id="739640ec-259b-4a14-891b-163448d62b90" name="citiesFlow"/>
+    <flow-ref doc:name="Flow delete city" doc:id="9e5cb6dd-dfad-441f-b8d0-7a85719b7e10" name="deleteFlowRef-cities" target="dataCity"/>
+    <choice doc:name="Choice" doc:id="e8eb952b-f046-478f-8bb8-a4a2dd96b4c4">
+      <when expression="#[(1 to 2000) contains sizeOf(payload.data)]">
+        <logger level="INFO" doc:name="Message number of records" doc:id="53389b62-8653-49fa-ae43-40dd46a1425f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; 'correlationId': correlationId, &#10; 'payload': &quot;&quot;, &#10; 'message': &quot;4ca173bb-c618-488f-a921-64f1c39db52d - Ready to process cities: &quot; ++ sizeOf(payload.data) ++ &quot; for countries&quot;&#10;}]"/>
+        <ee:transform doc:name="Set var accumulator" doc:id="2edb2508-02ca-4efe-95b6-0cceaf6be38c">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="accumulator"><![CDATA[[]]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Request cities" doc:id="96ff3ad1-ab9d-4828-87e4-ab7e9c93b8b4">
+          <ee:message>
+				</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/undss2sap/countriescities/citiesRequest.dwl" variableName="cities"/>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[now()]" doc:name="Calculate duration start time" doc:id="e1dccce4-d2a7-4536-866f-06a46da723a4" variableName="calculateduration_startTime"/>
+        <foreach doc:name="For Each" doc:id="12244eeb-cbac-4847-ad1c-e9898aac2791" collection="#[vars.cities]">
+          <http:request method="POST" doc:name="Records to sap" doc:id="cd6ba8ab-f513-4e32-b190-9d56591f80e3" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.countriescities.postRecord.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+            <reconnect count="3"/>
+            <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          </http:request>
+          <ee:transform doc:name="Accumulate response" doc:id="5f0e8280-b902-402e-a226-fc1fb54d1ecb">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable variableName="accumulator"><![CDATA[%dw 2.0
+/*
+* INT 341 - Mapping file countries and cities
+* 20250722 - Marius Paraschiv + Update the output of mapping response
+*/
+output application/csv
+---
+vars.accumulator ++ [payload]
+]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </foreach>
+        <set-variable value="#[now()]" doc:name="Calculate duration end time" doc:id="2811f555-2760-4499-b8b9-4edb4cbe67cf" variableName="calculateduration_endTime"/>
+      </when>
+      <when expression="#[sizeOf(payload.data) == 0]">
+        <logger level="INFO" doc:name="Message number of records" doc:id="c39092e6-5dff-4ecc-a45b-92d13b3a384d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No records cities to upsert in Sap&quot; &#10;}]"/>
+        <set-payload value="#[&quot;No records cities to upsert in Sap&quot;]" doc:name="Set Payload - no records" doc:id="656c324b-a4d4-4f1d-9f09-36c85ace8c00"/>
+      </when>
+      <otherwise>
+        <raise-error doc:name="Raise error message" doc:id="58b46f64-f488-4552-954c-c1eee3a6b5f1" type="ANY" description="Use a manual upload in the Sap Concur system."/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="Logger Info cities" doc:id="b0a57f03-7ab4-44a0-8bac-64cc984a7892" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; 'correlationId': correlationId, &#10; 'payload': &quot;&quot;, &#10; 'message': &quot;4ca173bb-c618-488f-a921-64f1c39db52d - all cities completed for all Countries&quot;&#10;}]"/>
+  </flow>
+  <flow name="sync-countriescities-emailFlow" doc:id="ca51ee00-9e01-4a61-90af-c0a07a95e9d1">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Int#341 (Countries Cities)] [Success]&quot;]" doc:name="emailSubject" doc:id="d8c245ed-3445-410b-a8d1-e17f003136da" variableName="emailSubject"/>
+    <set-variable value="${email.countriescities.fromaddress}" doc:name="emailFromAddress" doc:id="d328af1b-2b4f-4a07-8875-768f70ffb51d" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.WD.countriescitiesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="b8e92036-6ade-404d-8bc6-90cb7fe5d28c" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="0842b354-9898-46d1-a781-fa437c54d78b">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/undss2sap/countriescities/prepareSuccessEmail.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="a8f2ed1c-c51a-4fc0-804e-3b34007ef9e6">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="b5bc7fe7-f037-424d-963b-021cb7b9ca78" name="sendEmail"/>
+  </flow>
+</mule>

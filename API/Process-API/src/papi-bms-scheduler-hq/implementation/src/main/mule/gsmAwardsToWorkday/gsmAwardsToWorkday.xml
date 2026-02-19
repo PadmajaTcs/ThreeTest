@@ -1,0 +1,384 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="gsm-awards-to-workday-scheduler-flow" doc:id="e0bf08f1-8a19-45b1-9822-a22755da5d3f" maxConcurrency="1" >
+		<scheduler doc:name="gsm awards to workday scheduler" doc:id="db0a173c-e5b2-4793-8b06-9345734dbc11" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2workday.gsmAwardsToWorkday}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="read global property and set a variable" doc:id="c1296276-6f54-48b2-83b6-a5225926938f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="scheduler is on?" doc:id="fab93407-8e5d-435d-8a29-bc4f0da97b73" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.gsmAwardsToWorkday as String == "On"]' >
+				<logger level="INFO" doc:name="start of gsm2workday sync flow" doc:id="75dfefd9-aa22-40f3-8844-f060a493f312" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of GSM to Workday Awards Sync Scheduler flow&quot; &#10;}]" />
+				<ee:transform doc:name="build info to be logged in azure table" doc:id="57122707-64f0-48e2-a5cb-506e7fb9fa37" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT103-2AA",
+	"action": "Synchronization of Awards between GSM and Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/implementation/src/main/mule/gsmAwardsToWorkday/gsmAwardsToWorkday.xml",
+	"message": ""
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="add record in azure table" doc:id="fb6a1d30-5a62-4d61-9991-0fc7a0e53243" name="azurestorageFlow" />
+				<flow-ref doc:name="sync awards from gsm to workday" doc:id="afa43cff-1b2f-438a-b39e-b346cafe565b" name="sync-gsm-awards-to-workday-flow" />
+				<logger level="INFO" doc:name="end of gsm2workday sync flow" doc:id="34f8f8b4-1c2a-4f2b-9b83-440ac4961187" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of GSM to Workday Awards Sync Scheduler flow&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="abort scheduler" doc:id="c14e53f0-1c44-4757-9d26-f8d7d3fea772" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM to Workday Awards Sync Scheduler aborted&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+	</flow>
+	<flow name="sync-gsm-awards-to-workday-flow" doc:id="83427cb1-639c-42dc-aa38-a34c9e9293de" >
+		<logger level="INFO" doc:name="start sync awards flow" doc:id="a35bdd97-42f2-4834-a4bc-c09744fedece" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of GSM to Workday Awards Sync Flow&quot; &#10;}]" />
+		<set-variable value="#[p('integrationId.103-2aa')]" doc:name="integration id" doc:id="e3587d19-8cfa-436e-a5cd-eb816b4b4fe0" variableName="intId" />
+		<set-variable value="#[uuid()]" doc:name="batch id" doc:id="b084b205-ef16-42e8-804e-3e19853aa868" variableName="batchId" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.gsmAwardsToWorkday.getTime.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.gsmAwardsToWorkday.getTime.action'),&#10;	&quot;intId&quot;: vars.intId,&#10;	&quot;batchId&quot;: vars.batchId&#10;}]" doc:name="event query params" doc:id="3c626cc0-f946-45f3-90e9-800ebd42e154" variableName="eventQueryParams" />
+		<flow-ref doc:name="flow reference to retrieve last rundate time from objstore" doc:id="79962ba6-3265-4f44-b34e-ec636d1f3cb5" name="retrieve-last-rundateTime-from-os" />
+		<ee:transform doc:name="store last run date time and current time" doc:id="f1b41cc6-cdcc-4fb9-905d-4d2a56340834" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="lastRunDate" ><![CDATA[%dw 2.0
+output application/json
+---
+payload.objectproperties.lastdatetimerun[0]
+]]></ee:set-variable>
+				<ee:set-variable variableName="currentDateTime" ><![CDATA[%dw 2.0
+output application/json
+---
+now()]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.intId,&#10;	"batchId": vars.batchId,&#10;	"lastRunDate": vars.lastRunDate&#10;}]' doc:name="query params sapi gsm" doc:id="16632e28-11b3-4e34-a90b-65a77deb4ccc" variableName="queryParams" />
+		<try doc:name="Try" doc:id="8b12a456-4ed7-49f6-a99c-fc80a880ce77" >
+			<flow-ref doc:name="get sapi gsm generic outbound" doc:id="127643c2-7e81-4f60-9b24-9466966c3d03" name="request-sapi-gsm-genericoutbound" target="gsmResponse" />
+			<error-handler >
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="771dd4e4-7799-42ea-b8a7-5a44af222b95" >
+					<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	 notificationCategory: "ERROR",&#10;	 integrationId: "103-2AA+",&#10;	 integrationAction: "Synchronization of Awards between GSM and Workday",&#10;	 messageInfo: ((error.description default "") ++ if(error.errorMessage.payload.message != null) ("&lt;br&gt;"  ++ (error.errorMessage.payload.message default "")) else ""),&#10;	 messageDetails: "Error occured during the retrieval of records from GSM",&#10;	 transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;	 ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;	 fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsmAwardsToWorkday/gsmAwardsToWorkday.xml",&#10;	 messageUniqueId: "99dbf7c4-a1d7-4a45-9877-52ffff3d8339"&#10;}]' doc:name="email content details" doc:id="d05187a6-9eb6-4c6a-8c62-836479fa2b6e" variableName="emailContentDetails" />
+				</on-error-propagate>
+			</error-handler>
+		</try>
+		<choice doc:name="is data available?" doc:id="38288738-0538-467c-a740-65435abc47d3" >
+			<when expression="#[sizeOf(vars.gsmResponse)&gt;0]">
+				<parallel-foreach doc:name="update records in parallel" doc:id="c2f1459c-e3ed-490b-b534-434998892f61" collection="#[vars.gsmResponse distinctBy $.contributorId]">
+					<ee:transform doc:name="set request to update distinct contributors" doc:id="f18eeab4-8e68-4bc1-851f-fed56d268d32">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/xml
+ns wd urn:com.workday/bsvc
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns xsd http://www.w3.org/2001/XMLSchema
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+---
+env#Envelope @("xmlns:wd":wd): {
+    env#Header:{
+        wsse#Security @("env:mustUnderstand":"1"): {
+                "wsse:UsernameToken": {
+                    "wsse:Username": "",
+                    "wsse:Password": ""
+                }
+        }
+    },
+    env#Body: {
+        wd#Organization_Add_Update @("wd:version": "v40.2"):{
+            wd#Organization_Data:{
+                wd#Organization_Reference_ID: payload.contributorId,
+                wd#Organization_Name: payload.contributorName,
+                wd#Availability_Date: payload.contributorAvailabilityDate,
+                wd#Include_Organization_Code_In_Name: if (payload.includeContributorCodeInName == "1") true else false,
+                wd#Organization_Code: payload.contributorCode,
+                wd#Organization_Type_Reference: {
+                    wd#Organization_Type_Name: payload.contributorOrganizationType
+                },
+                wd#Organization_Subtype_Reference:{
+                    wd#Organization_Subtype_Name: payload.contributorOrganizationSubtype
+                },
+                wd#Organization_Visibility_Reference: {
+                    wd#Organization_Visibility_Name: payload.contributorVisibility
+                }
+            }
+        }
+    }        	
+}
+]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="sapiWorkdayPath"><![CDATA[p('sapi.workday.resources.addUpdateTaskInOrg.path')]]></ee:set-variable>
+							<ee:set-variable variableName="workdayQueryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"intId": vars.intId
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+					<try doc:name="Try" doc:id="b33ca555-c3eb-4ee8-afb2-9b8db78059fd">
+						<flow-ref doc:name="send request to workday sapi" doc:id="d3caeecc-9083-4d90-a1a3-687c7e94790d" name="request-to-sapi-workday" />
+						<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{"success" : "true"} ++ {"value": payload}]' doc:name="set response" doc:id="f5d6e1b1-726d-4d11-b3e6-53de05c83b85" />
+						<error-handler>
+							<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="bf71fc76-df28-410a-ad45-6560c362b78b" >
+								<set-payload value='#[%dw 2.0 &#10;output application/json&#10;---&#10;{"success" : "false"} ++ {"value": {"contributorId": payload.Envelope.Body.Organization_Add_Update.Organization_Data.Organization_Reference_ID, "message": error.exception.errorMessage.payload.previousErrors[0].message default error.description}}]' doc:name="set response" doc:id="04c96127-937f-468e-ae57-59701bf4325f" />
+							</on-error-continue>
+						</error-handler>
+					</try>
+				</parallel-foreach>
+				<ee:transform doc:name="evaluate update status" doc:id="28b67be4-8808-4e49-a74e-51a2c1ae3061">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+ "object": "contributor",
+ "success" : ((payload map ((item, index) -> item.payload)) filter ((item, index) -> item.success == "true")).value,
+ "failure" : ((payload map ((item, index) -> item.payload)) filter ((item, index) -> item.success == "false")).value
+}]]></ee:set-payload>
+							</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="errorDetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"messageInfo": "Error(s) were found in route(s) while calling POST on resource /addUpdateTaskInOrg",
+ 	"messageDetails": "Failure occurred while sending request to Workday for Contributor record present in the attachment"
+}]]></ee:set-variable>
+					</ee:variables>
+						</ee:transform>
+				<flow-ref doc:name="check if all records got updated at workday" doc:id="759b1715-51a1-4f21-843c-ccbfe2908236" name="check-record-status-sub-flow"/>
+				<parallel-foreach doc:name="update records in parallel" doc:id="0da113d1-ac2c-405f-9dfd-566cf66f1eb7" collection="#[vars.gsmResponse]">
+					<ee:transform doc:name="set request to update all awards" doc:id="26ee0972-e2fd-4f91-8b87-595b386260ba">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/xml
+ns wd urn:com.workday/bsvc
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns xsd http://www.w3.org/2001/XMLSchema
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+---
+env#Envelope @("xmlns:wd":wd): {
+    env#Header:{
+        wsse#Security @("env:mustUnderstand":"1"): {
+                "wsse:UsernameToken": {
+                    "wsse:Username": "",
+                    "wsse:Password": ""
+                }
+        }
+    },
+    env#Body: {
+        wd#Organization_Add_Update @("wd:version": "v40.2"):{
+            wd#Organization_Data:{
+                wd#Organization_Reference_ID: payload.awardId,
+                wd#Organization_Name: payload.awardName,
+                wd#Availability_Date: payload.awardAvailabilityDate,
+                wd#Include_Organization_Code_In_Name: if (payload.awardIncludeAwardCodeInName == "1") true else false,
+                wd#Organization_Code: payload.awardCode,
+                wd#Organization_Type_Reference: {
+                    wd#Organization_Type_Name: payload.awardOrganizationType
+                },
+                wd#Organization_Subtype_Reference:{
+                    wd#Organization_Subtype_Name: payload.awardOrganizationSubtype
+                },
+                wd#Organization_Visibility_Reference: {
+                    wd#Organization_Visibility_Name: payload.awardVisibility
+                }
+            }
+        }
+    }        	
+}
+]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="sapiWorkdayPath"><![CDATA[p('sapi.workday.resources.addUpdateTaskInOrg.path')]]></ee:set-variable>
+							<ee:set-variable variableName="workdayQueryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"intId": vars.intId
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+					<try doc:name="Try" doc:id="4218f983-68a4-44b6-a23c-1e23ec176d41" >
+						<flow-ref doc:name="send request to workday sapi" doc:id="4dc526d2-d1ff-4c3c-a8fc-b069e2acd6ae" name="request-to-sapi-workday" />
+						<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{"success" : "true"} ++ {"value": payload}]' doc:name="set response" doc:id="9e226300-4335-4fc5-b662-78b26f8976f1" />
+						<error-handler >
+							<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="02b32321-71d4-4428-9fb9-80828f94fd89" >
+								<set-payload value='#[%dw 2.0 &#10;output application/json&#10;---&#10;{"success" : "false"} ++ {"value": {"awardId": payload.Envelope.Body.Organization_Add_Update.Organization_Data.Organization_Reference_ID, "message": error.exception.errorMessage.payload.previousErrors[0].message default error.description}}]' doc:name="set response" doc:id="5c9007ab-cfb7-40bf-9dec-c3d346ee7bdd" />
+							</on-error-continue>
+						</error-handler>
+					</try>
+					</parallel-foreach>
+				<ee:transform doc:name="evaluate update status" doc:id="ea390345-093b-49ad-a667-a75fc722fcdd">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+ "object": "award",
+ "success" : ((payload map ((item, index) -> item.payload)) filter ((item, index) -> item.success == "true")).value,
+ "failure" : ((payload map ((item, index) -> item.payload)) filter ((item, index) -> item.success == "false")).value
+}]]></ee:set-payload>
+							</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="errorDetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"messageInfo": "Error(s) were found in route(s) while calling POST on resource /addUpdateTaskInOrg",
+ 	"messageDetails": "Failure occurred while sending request to Workday for Award record present in the attachment"
+}]]></ee:set-variable>
+					</ee:variables>
+						</ee:transform>
+				<flow-ref doc:name="check if all records got updated at workday" doc:id="ec3ac14d-5dfe-47e8-9575-b4e5c1dc674e" name="check-record-status-sub-flow" />
+				<parallel-foreach doc:name="update records in parallel" doc:id="9f94324a-3d5d-4e75-8757-f6f760bf3683" collection="#[vars.gsmResponse]">
+					<ee:transform doc:name="set request to update award related worktags" doc:id="6357b0df-63f9-4ef9-8608-1fb4aeffc3c9">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/xml
+ns wd urn:com.workday/bsvc
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns xsd http://www.w3.org/2001/XMLSchema
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+---
+env#Envelope @("xmlns:wd":wd): {
+    env#Header:{
+        wsse#Security @("env:mustUnderstand":"1"): {
+                "wsse:UsernameToken": {
+                    "wsse:Username": "",
+                    "wsse:Password": ""
+                }
+        }
+    },
+    env#Body:{
+        wd#Put_Related_Worktags_for_Worktag_Request @("wd:version": "v40.2"):{
+            wd#Related_Worktags_Data @("wd:Replace_All": "1"):{
+                wd#Related_Worktag_Reference:{
+                     wd#ID @("wd:type": "Organization_Reference_ID"): payload.awardId
+                },
+                wd#Related_Worktags_by_Type_Data:{
+                    wd#Worktag_Type_Reference: {
+                        wd#ID @("wd:type": "Worktag_Type_ID"): payload.contributorWorktagType
+                        },
+                    wd#Default_Worktag_Data: {
+                        wd#Default_Worktag_Reference:{
+                            wd#ID @("wd:type": payload.contributorIdType): payload.contributorId
+                        }
+                    },
+                    wd#Allowed_Worktag_Data: {
+                        wd#Allowed_Worktag_Reference:{
+                            wd#ID @("wd:type": payload.contributorIdType): payload.contributorId
+                        }
+                    }                
+                }
+            }
+        }        	
+    }
+}]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="sapiWorkdayPath"><![CDATA[p('sapi.workday.resources.putRelatedWorktags.path')]]></ee:set-variable>
+							<ee:set-variable variableName="workdayQueryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"intId": vars.intId
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+					<try doc:name="Try" doc:id="4c4839c5-d02d-46c8-a9d4-43516ae8ab19" >
+						<flow-ref doc:name="send request to workday sapi" doc:id="d0a9a3af-4bf7-4f58-aa4a-fa494502653d" name="request-to-sapi-workday" />
+						<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{"success" : "true"} ++ {"value": payload}]' doc:name="set response" doc:id="6ef2bb40-1dd4-4c52-921a-f61a150efca2" />
+						<error-handler >
+							<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="65d86752-d1c1-461e-a2a7-4433f5d19e5c" >
+								<set-payload value='#[%dw 2.0 &#10;output application/json&#10;---&#10;{"success" : "false"} ++ {"value": {"awardId": payload.Envelope.Body.Put_Related_Worktags_for_Worktag_Request.Related_Worktags_Data.Related_Worktag_Reference.ID, "message": error.exception.errorMessage.payload.previousErrors[0].message default error.description}}]' doc:name="set response" doc:id="cebf2b0d-ce06-4196-bc4c-b5a0fb588143" />
+							</on-error-continue>
+						</error-handler>
+					</try>
+					</parallel-foreach>
+				<ee:transform doc:name="evaluate update status" doc:id="299f0275-9668-425b-8bd7-9d3e5db960f0">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+ "object": "award",
+ "success" : ((payload map ((item, index) -> item.payload)) filter ((item, index) -> item.success == "true")).value,
+ "failure" : ((payload map ((item, index) -> item.payload)) filter ((item, index) -> item.success == "false")).value
+}]]></ee:set-payload>
+							</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="errorDetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"messageInfo": "Error(s) were found in route(s) while calling POST on resource /putRelatedWorktags",
+ 	"messageDetails": "Failure occurred while sending request to Workday for Award Related Worktag record present in the attachment"
+}]]></ee:set-variable>
+					</ee:variables>
+						</ee:transform>
+				<flow-ref doc:name="check if all records got updated at workday" doc:id="6b5e4fcf-d8e1-4b6f-99f1-5294bff04879" name="check-record-status-sub-flow" />
+				<flow-ref doc:name="post objstore" doc:id="ae1170da-65c1-447b-9706-abec47e99eaa" name="post-gsm-awards-to-workday-lastrundate-objstore" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no delta data available" doc:id="face650d-7ba7-447e-896c-a2dd5a3579a1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No awards updates available in GSM to sync to workday&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end sync awards flow" doc:id="aba652c1-15f5-4f15-bd1c-a39f5eb45d36" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of GSM to Workday Awards Sync Flow&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="4ba486c0-4536-4e26-85cf-01e8839d06b4" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [GSM Awards To Workday] [ERROR]&quot;]" doc:name="email subject" doc:id="04ab2afd-24c3-4880-bc8b-fc2845574cf2" variableName="emailSubject" />
+				<set-variable value='#["noreply-int" ++ vars.intId ++ "@bms.who.int"]' doc:name="from address" doc:id="a75f983d-2c6e-4d0e-8cce-40e2d3d22e1b" variableName="fromAddress" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;if (isEmpty(vars.emailContentDetails))&#10;	{&#10;		 notificationCategory: "ERROR",&#10;		 integrationId: "103-2AA+",&#10;		 integrationAction: "Synchronization of Awards between GSM and Workday",&#10;		 messageInfo: ((error.description default "") ++ if(error.errorMessage.payload.message != null) ("&lt;br&gt;"  ++ (error.errorMessage.payload.message default "")) else ""),&#10;		 messageDetails: "Error occurred during the process",&#10;		 transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;		 ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;		 fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsmAwardsToWorkday/gsmAwardsToWorkday.xml",&#10;		 messageUniqueId: "ffa27e2f-0a96-4543-a8c9-8b777cebaccc"&#10;	}&#10;else vars.emailContentDetails]' doc:name="email content details" doc:id="d5451558-4c91-473f-8357-9df2bb1c3942" variableName="emailContentdetails" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.gsmAwardsMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="5a74d1c5-a54c-48d7-bf80-c07570943f98" variableName="toAddress" />
+				<ee:transform doc:name="email body" doc:id="3638f456-6cdd-4520-9d86-50a36337602d" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="0492248b-619e-4835-98b8-5c50f96ce6b4" name="sendEmail" target="emailResponse" />
+				<set-variable value="#[200]" doc:name="http status" doc:id="0bb53a81-df80-4720-bb09-ef6b2cb40bb1" variableName="httpStaus" />
+				<logger level="INFO" doc:name="end sync awards flow" doc:id="2fc2e79a-2e84-46d7-b4f7-37f63783c7ae" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of GSM to Workday Awards Sync Flow&quot; &#10;}]" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="check-record-status-sub-flow" doc:id="fa6e6b8d-b291-4f60-9e55-c53a1cb32d55" >
+		<choice doc:name="check if update failed at workday" doc:id="8883f469-949c-4aaf-ba34-1ec44f132cf5" >
+			<when expression="#[!isEmpty(payload.failure)]" >
+				<set-variable value='#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;payload.failure map&#10;{&#10;	("CONTRIBUTOR_ID": $.contributorId) if (payload.object == "contributor"),&#10;	("AWARD_ID": $.awardId) if (payload.object == "award"),&#10;	"ERROR_REASON": $.message&#10;}]' doc:name="email attachment" doc:id="f1cc6564-df54-4c36-abfb-60f2ef85b628" variableName="emailAttachment" />
+				<set-variable value='#[vars.intId ++ "_" ++ (now() as String {format : "ddMMMYYYYHHmmssSSSSSS"}) ++ ".csv"]' doc:name="attachment name" doc:id="7cafc059-ad92-4392-8418-d2a2e10f9444" variableName="attachmentName" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	 notificationCategory: "ERROR",&#10;	 integrationId: "103-2AA+",&#10;	 integrationAction: "Synchronization of Awards between GSM and Workday",&#10;	 messageInfo: vars.errorDetails.messageInfo,&#10;	 messageDetails: vars.errorDetails.messageDetails,&#10;	 transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;	 ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;	 fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsmAwardsToWorkday/gsmAwardsToWorkday.xml",&#10;	 messageUniqueId: "d6b3a106-9ac6-4ee8-b312-168bb553384f"&#10;}]' doc:name="email content details" doc:id="7c9112f6-5988-47cb-b1ee-ddeb59df8a5d" variableName="emailContentDetails" />
+				<raise-error doc:name="workday failure" doc:id="776e778b-a009-4fdb-b3de-8e045c0d70ec" type="WORKDAY_CUSTOM:FAILURE" description="#[vars.errorDetails.messageInfo]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="update successful at workday" doc:id="33da0639-4f51-4503-86c3-88b4c1c2d09a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Award updates successful in Workday&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="post-gsm-awards-to-workday-lastrundate-objstore" doc:id="bf2cf376-687a-411f-ac23-5b23a80527b8" >
+		<logger level="INFO" doc:name="start post objstore subflow" doc:id="23797072-e127-45cb-86e2-c3dd321ce2e7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Post /objstore subflow call&quot; &#10;}]" />
+		<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: p('objecstoretypes.gsmAwardsToWorkday.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  p('objecstoretypes.gsmAwardsToWorkday.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  p('objecstoretypes.gsmAwardsToWorkday.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime&#10;    } &#10;}]" doc:name="payload for objstore update" doc:id="bb07904b-dca4-4845-bb96-5d7e17c350b8" />
+		<flow-ref doc:name="flow reference to post last rundate time to objstore" doc:id="2045dc58-abf5-48ab-8e12-dc28a87af6ba" name="store-last-rundateTime-to-os" />
+		<logger level="INFO" doc:name="end post objstore subflow" doc:id="a03f0d9f-3f1d-436c-a287-3023ef8e8f27" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post /objstore subflow call&quot; &#10;}]" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="gsm-generic-inboundstatus" doc:id="1a2eafc6-8ab1-4c9b-bda1-96a5e382438f" >
+		<logger level="INFO" doc:name="info logger" doc:id="d76972c9-497c-4053-87d7-836064aa9064" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start gsm generic inbound status sapi&quot; &#10;}]"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.eventQueryParams.intId]" doc:name="integration id" doc:id="3bf7acd7-7aac-49e1-a99f-78818ef4c41d" variableName="intId"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.eventQueryParams.batchId]" doc:name="batch id" doc:id="130711cb-f4e1-43a5-befd-27b0ec29a85b" variableName="batchId"/>
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;vars.eventQueryParams.transactionName default null]" doc:name="transaction name" doc:id="d8564268-b426-472e-8f1b-fdd1cf6df956" variableName="transactionName"/>
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/inboundstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_retrieve_query.sql", "text/plain")&#10;else readUrl("classpath://queries/inboundstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_retrieve_query.sql", "text/plain")]' doc:name="staging retrieve query" doc:id="60238eda-76b2-4fe7-ba5d-c11cf7666826" variableName="stagingRetrieveQuery" />
+		<db:select doc:name="retrieve status" doc:id="97d252e9-fac7-44fc-96e9-d5281d36af5b" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" queryTimeout="#[p('dbOracle.queryTimeout')]">
+			<db:sql ><![CDATA[#[vars.stagingRetrieveQuery]]]></db:sql>
+			<db:input-parameters ><![CDATA[#[{
+	batchId: vars.batchId
+}]]]></db:input-parameters>
+		</db:select>
+		<choice doc:name="contains error message ?" doc:id="52f5b298-a226-4710-9523-038c6b8ed1ef" >
+			<when expression='#[(payload.status_flag contains "F") and isEmpty(payload.error_message)]'>
+				<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/inboundstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_retrieve_errormsg_query.sql", "text/plain")&#10;else readUrl("classpath://queries/inboundstatus/" ++ vars.intId ++ "/" ++ vars.intId ++ "_retrieve_errormsg_query.sql", "text/plain")]' doc:name="staging retrieve error message query" doc:id="7cc03eb3-faee-40c2-bca5-f95076904b1f" variableName="stagingRetrieveErrorMessageQuery" />
+		<db:select doc:name="retrieve status" doc:id="eef055e5-6fa6-43ff-b123-f0de26f97012" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" queryTimeout="#[p('dbOracle.queryTimeout')]">
+			<db:sql ><![CDATA[#[vars.stagingRetrieveErrorMessageQuery]]]></db:sql>
+			<db:input-parameters ><![CDATA[#[{
+	batchId: vars.batchId
+}]]]></db:input-parameters>
+		</db:select>
+			</when>
+		</choice>
+		<ee:transform doc:name="to camelize" doc:id="1f52fef5-3550-49bf-97a2-610b9ad89934" >
+			<ee:message >
+				<ee:set-payload resource="dwl/commons/generic_camelize.dwl" />
+			</ee:message>
+		</ee:transform>
+		<error-handler >
+			<on-error-propagate enableNotifications="true"
+				logException="true" doc:name="On Error Propagate"
+				doc:id="8ff577da-ce7c-410a-94f4-e21c3e5e032f">
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM Generic Inbound Status] [Int#&quot; ++ (vars.intId default &quot;&quot;) ++ &quot;: Generic Inbound Status] [Error]&quot;]"
+					doc:name="email subject"
+					doc:id="aeecadf9-a4a0-4606-bb0b-3427c7e03038"
+					variableName="emailSubject" />
+				<set-variable
+					value="#[vars.globalconfigvariable.Notifications.gsmGeneric.ToAddress default &quot;&quot; as String splitBy(';')]"
+					doc:name="email to address"
+					doc:id="2c6a7105-dfb4-4db6-9d01-385a25f54e0c"
+					variableName="toAddress" />
+				<set-variable value='#["noreply-int"++ vars.intId ++ "@bms.who.int"]'
+					doc:name="email from address"
+					doc:id="e213fb76-e18a-420b-adf9-44d78f94a252"
+					variableName="fromAddress" />
+				<set-variable doc:name="attachment name"
+					doc:id="edfc2df1-abab-4ea0-a977-471cd2b52412"
+					variableName="attachmentName" value='#[""]'/>
+				<ee:transform doc:name="prepare email body" doc:id="1fa59b9b-9a84-48c1-8860-b85d2c9169f7">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationCategory: "Error",
+	integrationID: (vars.intId default ""),
+	integrationAction: "GSM Generic Inbound Status",
+	messageInfo: "Error",
+	messageDetails: error.description,
+	transactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+Output error message from Stored Procedure:  <strong>" ++ (vars.errorMessageFromSP as String default "") ++ "</strong><br>
+<br>
+",
+	fileName: "/sapi-gsm-core-hq/implementation/src/main/mule/gsmGenericInboundStatus/gsmGenericInboundStatus.xml",
+	messageUniqueId: "3d378f47-ce82-4288-a8f9-781d9bfeb9e9"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="create email body" doc:id="34560134-2829-49f1-be20-02b18669132b">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/mapping/outbound/email_content.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<!-- [STUDIO:"send email"]<flow-ref doc:name="send email"
+					doc:id="b1370cd2-7fff-4e66-8090-4185169823e7" name="sendEmail" /> [STUDIO] -->
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+</mule>

@@ -1,0 +1,1667 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule 
+	xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+ ">
+	<flow name="queuingFlow" doc:id="4433ba06-6276-462e-bde6-23cc6631a45d" >
+		<choice doc:name="Choice" doc:id="1810b195-9f21-493b-bd1a-5170b680f353" >
+			<when expression='#[vars.eventQueryParams.action == "add"]' >
+				<flow-ref doc:name="Flow Reference" doc:id="2216f002-8022-4ed1-9f0d-3b3aedb0216c" name="queuingflow_additeminqueue" />
+			</when>
+			<when expression='#[vars.eventQueryParams.action == "process"]' >
+				<flow-ref doc:name="Flow Reference" doc:id="20fb46b1-5ea5-49bf-9cbe-9a37d10ab9c6" name="queuingflow_processqueue" />
+			</when>
+			<when expression='#[vars.eventQueryParams.action == "list"]' >
+				<flow-ref doc:name="Flow Reference" doc:id="c1840d40-a638-4f51-b08d-a42aa48b7ed2" name="queuingflow_listqueue" />
+			</when>
+			<when expression='#[vars.eventQueryParams.action == "remove"]'>
+				<flow-ref doc:name="Flow Reference" doc:id="6e108809-d1f7-4841-afce-7b6c91392f80" name="queuingflow_deleteitemfromqueue"/>
+			</when>
+			<otherwise >
+				<set-payload value='#["UNKNOWN ACTION"]' doc:name="Set Payload" doc:id="b0b950f4-b81e-4eb1-93bf-f9d1e08a883c" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="29c262a3-f933-4044-9c40-17380c7444b9" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"errordescription": error.description&#10;}]' doc:name="Set Payload" doc:id="a3c10f66-58b0-4a48-a818-ac03fcd95dc8" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="queuingflow_deleteitemfromqueue" doc:id="dafa824d-693d-4b61-8477-f69a281d666c" >
+		<os:remove doc:name="Remove" doc:id="a47da8c4-3494-412d-9430-b541ad4384d7" key='#[payload.id]' objectStore="Object_store_Queuing"/>
+		<set-payload value='#[{&#10;	id: payload.id,&#10;	message: "deletion success"&#10;}]' doc:name="Set Payload" doc:id="906f2d0a-5da7-40b1-8860-2e6571b8f3a4" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="cadb6505-8fec-4037-b12f-4f92b04dd49b" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"id": payload.id,&#10;	"message": "deletion failed",&#10;	"errordescription": error.description&#10;}]' doc:name="Set Payload" doc:id="b002c5d2-1f48-4597-953d-6fdd56de2692" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="queuingflow_additeminqueue" doc:id="33790845-c6a5-4e1f-a7e3-1f68f0f1e7ce" >
+<!-- [STUDIO:"Set Payload"]		<set-payload value='#[{&#10;		"waitintervalminutes": 1,&#10;		"maxretries": 2,&#10;        "flowonabort": "flowabort",&#10;		"flowonsuccess": "flowonsuccess",&#10;		"flowonfailure": "flowonfailure",&#10;        "flowstep1": "mytestflow1",&#10;        "flowstep2": "",&#10;        "timeoutflowms": 600000,&#10;		"timeoutminutes": 50,&#10;        "flowtype": "1 step",&#10;		"title": "Test flow 1"&#10;}]' doc:name="Set Payload" doc:id="9511640d-67d7-40fa-af84-97ddb3602785" /> [STUDIO] -->
+		<ee:transform doc:name="Edit item" doc:id="79e7a3fd-7b27-4c99-b76f-b677c5c3a6e8" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var varnow = now()
+var varuuid = uuid()
+var mypayload = (payload default {})
+---
+{
+"config": {
+	"waitintervalminutes": (mypayload.waitintervalminutes default 1),
+	"removefromqueueafterminutes": (mypayload.removefromqueueafterminutes default 5),
+	"maxretries": (mypayload.maxretries default 5),
+    "flowonremove": (mypayload.flowonremove default ""),
+    "flowonabort": (mypayload.flowonabort default ""),
+	"flowonsuccess": (mypayload.flowonsuccess default ""),
+	"flowonfailure": (mypayload.flowonfailure default ""),
+    "flowstep1": (mypayload.flowstep1 default ""),
+    "flowstep2": (mypayload.flowstep2 default ""),
+    "timeoutflowms": (mypayload.timeoutflowms default 600000),
+	"timeoutminutes": (mypayload.timeoutminutes default 50),
+    "flowtype": (mypayload.flowtype default "1 step")
+},
+"job":
+{
+	"id": varuuid,
+	"title": (mypayload.title default "Unknown title"),
+	"titleuid": (mypayload.title default "Unknown title") ++ " (" ++ varuuid ++ ")",
+	"dateadded": varnow,
+	"lastexecutiondate": null,
+	"lastjobexecutionid": null,
+	"nextexecution": varnow,
+	"status": "waiting next run",
+	"nbexecution": 0,
+    "currentstep": 1,
+	"result": ""
+},
+"executions":
+[
+]
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables />
+		</ee:transform>
+<!-- [STUDIO:"Edit item1"]		<ee:transform doc:name="Edit item1" doc:id="b18db62f-a736-4df1-b65d-5a8858d57451">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var varnow = now()
+&#45;&#45;-
+(payload default {}) update {
+	case .job.id -> uuid()
+	case .job.dateadded -> varnow
+	case .job.lastexecutiondate -> null
+	case .job.nextexecution -> varnow
+	case .job.status -> "waiting next run"
+	case .job.nbexecution -> 0
+	case .job.result -> ""
+	case .job.nbexecution -> 0
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables />
+		</ee:transform> [STUDIO] -->
+		<os:store doc:name="Add job into Store" doc:id="5507d57d-de12-4e67-9cdb-bab88d331e27" key="#[payload.job.id]" objectStore="Object_store_Queuing" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="03d087c0-d9c1-4b38-84a1-90d3f51a8f66" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"id": payload.id,&#10;	"message": "adding job failed",&#10;	"errordescription": error.description&#10;}]' doc:name="Set Payload" doc:id="87f7d354-9231-4fa5-8f5a-cd27860b8094" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="queuingflow_listqueue" doc:id="8b69f0c2-9fb7-4bf1-b2d8-3135de1ce673">
+		<os:retrieve-all-keys doc:name="Retrieve all jobs from Store" doc:id="d259f0e8-14ae-4741-ba09-e80eba815728" objectStore="Object_store_Queuing" target="allJobs" />
+		<ee:transform doc:name="Add logs to debuglogsbystatus" doc:id="e2dffc81-9dfe-4661-b6ec-ff251a191d59">
+				<ee:message />
+				<ee:variables>
+				<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"success": [],
+	"waiting": [],
+	"failed": [],
+	"unknown": []
+}]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		<foreach doc:name="For Each" doc:id="39ef7d60-97be-4b2d-b9c5-fafde93c89b3" collection="#[vars.allJobs]">
+			<os:retrieve doc:name="Retrieve Job details" doc:id="ffdb18fe-43fb-47f9-823d-fa6692ad7744" key="#[payload]" objectStore="Object_store_Queuing" />
+			<ee:transform doc:name="Add logs to debuglogs" doc:id="55aa82ff-5680-4e5f-a0ab-4af6632fe3c6" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.titleuid default "Unknown job")":
+	{
+	    "job": payload
+    }
+}]
+---
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<choice doc:name="Choice" doc:id="61525dc9-30bd-4e2f-8783-54c28381c9b4" >
+				<when expression='#[(payload.job.status default "") == "completed" and (payload.job.result default "") == "success"]'>
+					<ee:transform doc:name="completed success" doc:id="05234e34-f44b-453b-a369-f29d386475b4" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .success -> (vars.debuglogsbystatus.success default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<when expression='#[(payload.job.status default "") == "waiting next run" and (payload.job.result default "") == ""]'>
+					<ee:transform doc:name="waiting next run" doc:id="b6a0fb22-3fd8-4a5a-8698-60fc0887a440">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .waiting -> (vars.debuglogsbystatus.waiting default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<when expression='#[(payload.job.status default "") == "completed" and (payload.job.result default "") == "abort"]'>
+					<ee:transform doc:name="completed with abort" doc:id="15ff265e-0e84-46e0-8639-e5042ff7d16e">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .failed -> (vars.debuglogsbystatus.failed default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<when expression='#[(payload.job.status default "") == "waiting next run" and (payload.job.result default "") == "failed"]'>
+					<ee:transform doc:name="failed waiting next run" doc:id="9bf8315f-6ac8-42b5-be0b-2b53290004d9">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .waiting -> (vars.debuglogsbystatus.waiting default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<otherwise >
+					<ee:transform doc:name="Add logs to debuglogs" doc:id="bc4d2cce-5aa2-4688-a363-db6985671c6b">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .unknown -> (vars.debuglogsbystatus.unknown default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</otherwise>
+			</choice>
+		</foreach>
+		<ee:transform doc:name="Set Payload" doc:id="3e363a27-c63b-419c-987a-4e5a152fbf7d" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{(vars.debuglogsbystatus default [] )} ++ {(vars.debuglogs default [] )}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="88bc15ae-83c1-4734-9c42-2f07f09413a2" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"message": "list job failed",&#10;	"errordescription": error.description&#10;}]' doc:name="Set Payload" doc:id="61e63de0-fe60-42d7-9367-cd87b0888196" />
+			</on-error-continue>
+		</error-handler>
+	
+</flow>
+	<flow name="queuingflow_processqueue" doc:id="54bfbaae-f002-437b-941e-73c5ad10e38b">
+<!-- [STUDIO:"Add logs to debuglogs"]		<ee:transform doc:name="Add logs to debuglogs" doc:id="a9ad48bf-0474-481b-b682-3ef80d717f34">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = {
+    "log": "Start"
+}
+&#45;&#45;-
+(vars.debuglogs default {} ) ++ newentry
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+<!-- [STUDIO:"Ensure payload is in json"]		<ee:transform doc:name="Ensure payload is in json" doc:id="81d533f1-5eb1-45b7-a009-a9d3dc041f94" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform> [STUDIO] -->
+		<ee:transform doc:name="set defaultpayloadwithnofilter" doc:id="28328f8e-dc30-4426-bcf3-c3c757e405b6" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="varfilteronejob" ><![CDATA[%dw 2.0
+output application/json
+var payloadtype= typeOf(payload) as String
+---
+if (payloadtype=="Object")
+{
+    "id": (payload.id default "all")
+}
+else
+{
+    "id": "all"
+}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Add logs to debuglogsbystatus" doc:id="7ad7e67a-092e-4fe4-973c-4b95223a65e4">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="debuglogsbystatus"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"postponed": [],
+	"executed": [],
+	"alreadycompleted": [],
+	"aborted": [],
+	"unknown": [],
+	"removed": [],
+	"filter": vars.varfilteronejob
+
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<os:retrieve-all-keys doc:name="Retrieve all jobs from Store" doc:id="05350ba1-18b6-4fb9-ad6d-9748dc3b835b" objectStore="Object_store_Queuing" target="allJobs"/>
+		<ee:transform doc:name="Transform Message" doc:id="59e762cb-3c70-4f83-b2c0-dc0273508027">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="allJobs" ><![CDATA[output application/java
+---
+if (vars.varfilteronejob == "all")
+vars.alljobs
+else
+vars.alljobs filter ((a) -> a == vars.varfilteronejob.id )]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="a5770c0a-8190-4e71-886e-5eb1be60dcec" collection="#[vars.allJobs]">
+			<os:retrieve doc:name="Retrieve Job details" doc:id="3eab57cc-511f-4a96-8ee8-ab041d25401d" key="#[payload]" objectStore="Object_store_Queuing" />
+			<set-variable value="#[vars.debuglogs]" doc:name="save previous jobs" doc:id="db75b33b-999a-4b36-ba5f-64524f10bb06" variableName="savedebuglogs"/>
+			<ee:transform doc:name="Add logs to debuglogs" doc:id="3738e1d2-05ed-4aa9-89f1-f4cde8de113c">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "Read job from Store",
+	    "job": payload.job
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<!-- [STUDIO:"Add logs to debuglogs1"]<ee:transform doc:name="Add logs to debuglogs1" doc:id="5b860403-5388-40a0-b44b-350ce8ed3d7f">
+				<ee:message />
+				<ee:variables>
+					<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "Read job from Store",
+	    "job": payload.job
+    }
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform> [STUDIO] -->
+			<!-- [STUDIO:"Log job"]			<logger level="INFO" doc:name="Log job" doc:id="b09100f2-9c2d-4802-8235-8f9e60a74d81" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': payload &#10;}]" /> [STUDIO] -->
+			<set-variable value='#[payload.job.status default ""]' doc:name="Set jobstatus" doc:id="cb9305c8-a049-4c6b-a317-7f1fccd91678" variableName="jobstatus"/>
+			<set-variable value="#[payload.job.nbexecution default 0]" doc:name="Set jobnbexecution" doc:id="45025202-e7c7-4e71-94d0-bc95bc69e8e8" variableName="jobnbexecution"/>
+			<set-variable value="#[payload.config.maxretries default 0]" doc:name="Set configmaxretries" doc:id="cb4c1b51-e6c4-42b1-a989-6c546a0756de" variableName="configmaxretries"/>
+			<set-variable value='#["no"]' doc:name="set removejobfromstore to no" doc:id="b10bbb46-9653-4b5a-9adf-9a577143b562" variableName="removejobfromstore"/>
+			<ee:transform doc:name="Calculate deadline for removing job" doc:id="e1101668-0058-4ca8-82a2-05c49908243e" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="deadlineforremovejob" ><![CDATA[%dw 2.0
+var datecreated = payload.job.dateadded
+var periode = ("PT" ++ ((payload.config.removefromqueueafterminutes default 5) as String) ++ "M") as Period
+var deadline = datecreated + periode
+---
+deadline]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<ee:transform doc:name="Calculate time out" doc:id="9a74700d-a0f4-47a0-8ba0-f6a2775ee76c">
+				<ee:message>
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="timeoutdatetime" ><![CDATA[%dw 2.0
+fun addMinutes(date, minutes: String) =
+    date + ("PT$(minutes)M" as Period)
+output application/json
+var minutesToAdd = payload.config.timeoutminutes
+var newDate = addMinutes((payload.job.dateadded default ""), (minutesToAdd default ""))
+---
+newDate
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<choice doc:name="Choice" doc:id="927a4485-6e34-4942-8aa8-c155ce2ee020" >
+				<when expression='#[now() &gt; ((vars.deadlineforremovejob default "") as DateTime)]'>
+<!-- [STUDIO:"remove job from queue"]					<logger level="INFO" doc:name="remove job from queue" doc:id="0166cd2b-4fc4-4384-9919-38891586d6a1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot; already executed. job.status=&quot; ++ payload.job.status &#10;}]" /> [STUDIO] -->
+					<ee:transform doc:name="Add logs to debuglogs" doc:id="f712b362-9121-4999-a409-18cf0d2b5eb8" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "Job will be removed from the queue."
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<ee:transform doc:name="Add logs to debuglogs1" doc:id="1abc97e7-afef-45fa-ab47-f81de386995b" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .removed -> (vars.debuglogsbystatus.removed default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<set-variable value="#[payload]" doc:name="Save payload" doc:id="b06f03e7-bd3a-4370-88ba-70e5de656277" variableName="savepayload" />
+					<ee:transform doc:name="Call Flow on remove" doc:id="623bc0db-27a9-4a27-bf03-bc9a5862ab5b">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="outputflow"><![CDATA[%dw 2.0
+import lookup from Mule
+
+output application/json
+var flowname = (payload.config.flowonremove default "")
+var timeout = (payload.config.timeoutflow default 600000)
+---
+if (flowname != "")
+	lookup(flowname, payload, timeout)	
+else
+	{
+		"result": "error",
+		"message" : "Flow name not specified"
+	}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<set-payload value="#[vars.savepayload]" doc:name="Restore Payload" doc:id="be6eccee-6873-4570-b770-9523a8497a06" />
+					<set-variable value='#["yes"]' doc:name="removejobfromstore set to yes" doc:id="823906d9-e042-4e38-8fb5-3fbd8e9a5ddf" variableName="removejobfromstore"/>
+				</when>
+				<when expression='#[((vars.jobstatus == "waiting next run") or (vars.jobstatus == "failed"))]'>
+<!-- [STUDIO:"job.status waiting next run or failed"]					<logger level="INFO" doc:name="job.status waiting next run or failed" doc:id="b1682e78-5d91-4f4e-b4df-eb72e03abdce" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot;. job.status=&quot; ++ payload.job.status &#10;}]" /> [STUDIO] -->
+					<ee:transform doc:name="Add logs to debuglogs" doc:id="e998fd31-df2b-4317-b4c7-24ec4530d052">
+						<ee:message>
+						</ee:message>
+						<ee:variables >
+							<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+    	"action": "job.status waiting next run or failed"
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+<!-- [STUDIO:"Add logs to debuglogs1"]					<ee:transform doc:name="Add logs to debuglogs1" doc:id="300ba94c-ca3b-47b9-b053-0304770fccb2">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+		{
+    	"action": "job.status waiting next run or failed",
+	    "job": payload.job
+	    }
+}]
+&#45;&#45;-
+(vars.debuglogs default []) ++ newentry
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform> [STUDIO] -->
+					<ee:transform doc:name="Set executiondate" doc:id="7adabd0f-83fa-4e37-8a8e-a3108f08f96b">
+						<ee:message>
+						</ee:message>
+						<ee:variables >
+							<ee:set-variable variableName="executiondate" ><![CDATA[%dw 2.0
+output application/json
+---
+now()]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<set-variable value="#[payload.job.nextexecution default vars.executiondate]" doc:name="Set nextexecution" doc:id="3bf42521-ca61-4f46-ac3d-2535b9fcdc71" variableName="nextexecution" />
+					<choice doc:name="Choice" doc:id="301a4f76-55a9-41be-a403-870c2955500f">
+						<when expression="#[vars.executiondate &gt; vars.timeoutdatetime]">
+							<ee:transform doc:name="Add logs to debuglogs2" doc:id="c6443be2-bdeb-42fd-81be-0039d649d62a">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "job will be cancelled as it has reached the timeout",
+	    "executiondate": (vars.executiondate default ""),
+	    "timeoutdatetime": (vars.timeoutdatetime default "")
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+<!-- [STUDIO:"Add logs to debuglogs1"]							<ee:transform doc:name="Add logs to debuglogs1" doc:id="3097a5ec-bced-44d0-8cd1-f41cc8a4391a">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "job will be cancelled as it has reached the timeout",
+	    "executiondate": (vars.executiondate default ""),
+	    "timeoutdatetime": (vars.timeoutdatetime default ""),
+	    "job": payload.job
+	}
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform> [STUDIO] -->
+							<ee:transform doc:name="Failed" doc:id="994cf6a3-17e7-427a-b516-e1fb7155c01d">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "config": payload.config
+  ,
+  "job": payload.job
+  ,
+  "executions": (payload.executions default []) ++
+[{
+	"executedat": vars.executiondate,
+	"result" : "abort",
+	"outputmessage" : "Reached the timeout for that job",
+	"retry": sizeOf((payload.executions default []))+1,
+	"step" : payload.job.currentstep
+}]
+  
+}
+]]></ee:set-payload>
+								</ee:message>
+								<ee:variables />
+							</ee:transform>
+							<ee:transform doc:name="Abort" doc:id="3d93dcf6-05b4-4f3e-be78-b185ec090993">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update {
+	case .job.result -> "abort"
+	case .job.status -> "completed"
+	case .job.nextexecution -> null
+}]]></ee:set-payload>
+								</ee:message>
+								<ee:variables />
+							</ee:transform>
+							<ee:transform doc:name="Add logs to debuglogs" doc:id="f813fa48-0db1-4260-b1fb-073b1889eaee" >
+								<ee:message />
+								<ee:variables >
+									<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .aborted -> (vars.debuglogsbystatus.aborted default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<set-variable value="#[payload]" doc:name="Save payload" doc:id="3f2c0c3c-4b7e-42b5-b1a4-682d019c3e26" variableName="savepayload"/>
+							<ee:transform doc:name="Call Flow on abort" doc:id="7257baef-47ec-4b6e-a233-2c32ca8ffb53" >
+								<ee:message >
+								</ee:message>
+								<ee:variables >
+									<ee:set-variable variableName="outputflow" ><![CDATA[%dw 2.0
+import lookup from Mule
+
+output application/json
+var flowname = (payload.config.flowonabort default "")
+var timeout = (payload.config.timeoutflow default 600000)
+---
+if (flowname != "")
+	lookup(flowname, payload, timeout)	
+else
+	{
+		"result": "error",
+		"message" : "Flow name not specified"
+	}]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<set-payload value="#[vars.savepayload]" doc:name="Restore Payload" doc:id="0014a74f-9fc2-4594-b8fb-c20941e96715" />
+						
+
+</when>
+						<when expression="#[vars.executiondate &gt;= vars.nextexecution]">
+<!-- [STUDIO:"go date matches"]							<logger level="INFO" doc:name="go date matches" doc:id="69c928a1-0b0c-464e-9ddb-4d945432cbca" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot; will be executed because executiondate &gt;= nextexecutiondate&quot; &#10;}]" /> [STUDIO] -->
+							<ee:transform doc:name="Add logs to debuglogs" doc:id="a5113858-8eb5-4aac-b879-9746b580d2cd">
+								<ee:message>
+								</ee:message>
+								<ee:variables >
+									<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "job will be executed because executiondate >= nextexecutiondate",
+	    "executiondate": (vars.executiondate default ""),
+	    "nextexecution": (vars.nextexecution default "")
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<!-- [STUDIO:"Add logs to debuglogs1"]							<ee:transform doc:name="Add logs to debuglogs1" doc:id="a456e6ec-eab8-493b-a112-1d5f3a9ade5b">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "job will be executed because executiondate >= nextexecutiondate",
+	    "executiondate": (vars.executiondate default ""),
+	    "nextexecution": (vars.nextexecution default ""),
+	    "job": payload.job
+	}
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform> [STUDIO] -->
+							<choice doc:name="Choice" doc:id="06787927-ccfd-425d-aef9-446e80063914">
+						<when expression="#[vars.jobnbexecution &lt;= vars.configmaxretries]">
+									<ee:transform doc:name="jobexecutionguid" doc:id="f6351fa1-d1a0-4ed0-baf4-3f22dd57ead2">
+										<ee:message>
+										</ee:message>
+										<ee:variables >
+											<ee:set-variable variableName="jobexecutionguid" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"jobexecuuid": uuid()	
+}
+
+]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<ee:transform doc:name="Set lastjobexecutionid to null" doc:id="82fd26cf-d002-4a52-b2b5-5744b79234fe">
+				<ee:message>
+				</ee:message>
+										<ee:variables>
+											<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+var propertyname = payload.job.titleuid
+---
+vars.debuglogs update {
+	case ."$(propertyname)"[0].job.lastjobexecutionid -> vars.jobexecutionguid.jobexecuuid
+	case ."$(propertyname)"[0].job.lastexecutiondate -> vars.executiondate
+}]]></ee:set-variable>
+										</ee:variables>
+			</ee:transform>
+									<!-- [STUDIO:"job.nbexecution lower than or equal config.maxretries"]							<logger level="INFO" doc:name="job.nbexecution lower than or equal config.maxretries" doc:id="ff2c98e3-28f3-4399-b633-03e385a675f3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot;. job.nbexecution &lt;= config.maxretries. job.nbexecution=&quot; ++ payload.job.nbexecution ++ &quot;. config.maxretries=&quot; ++ payload.config.maxretries &#10;}]" /> [STUDIO] -->
+									<ee:transform doc:name="Add logs to debuglogs" doc:id="4b5b6a6c-8b49-4248-a2f0-372772a32a61">
+										<ee:message>
+										</ee:message>
+										<ee:variables >
+											<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "job will be executed because job.nbexecution <= config.maxretries",
+	    "jobexecutionid": (vars.jobexecutionguid.jobexecuuid default ""),
+	    "jobnbexecution": (vars.jobnbexecution default ""),
+	    "configmaxretries": (vars.configmaxretries default "")
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<!-- [STUDIO:"Add logs to debuglogs1"]									<ee:transform doc:name="Add logs to debuglogs1" doc:id="df2aa234-2fa2-4298-b49d-1d8576619b27">
+										<ee:message />
+										<ee:variables>
+											<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "job will be executed because job.nbexecution <= config.maxretries",
+	    "jobnbexecution": (vars.jobnbexecution default ""),
+	    "configmaxretries": (vars.configmaxretries default ""),
+	    "job": payload.job
+	}
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform> [STUDIO] -->
+									<set-variable value="#[payload]" doc:name="Save Payload" doc:id="d2441600-d49e-4634-9690-ff24a37bed20" variableName="savepayload"/>
+									<ee:transform doc:name="Call Flow" doc:id="caa1f152-baf0-448e-961b-b5e77969d110">
+										<ee:message>
+										</ee:message>
+										<ee:variables >
+											<ee:set-variable variableName="outputflow" ><![CDATA[%dw 2.0
+import lookup from Mule
+
+output application/json
+var flowname1 = (payload.config.flowstep1 default "")
+var flowname2 = (payload.config.flowstep2 default "")
+var timeout = (payload.config.timeoutflow default 600000)
+var currentstep = (payload.job.currentstep default 0)
+---
+if (flowname1 != "" and currentstep == 1)
+	lookup(flowname1, payload, timeout)
+else if (flowname2 != "" and currentstep == 2)
+	lookup(flowname2, payload, timeout)
+else
+	{
+		"result": "error",
+		"message" : "Flow name not specified"
+	}]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<set-payload value="#[vars.savepayload]" doc:name="Restore Payload" doc:id="3469508b-5da5-4ece-9579-c0eedfaef9e5" />
+									<!-- [STUDIO:"Set randomresult"]									<set-variable value='#[(random()*10) as Number as String {format:"0"}]' doc:name="Set randomresult" doc:id="d034a78d-57ad-47a4-9803-741d5cf16257" variableName="randomresult" /> [STUDIO] -->
+<!-- [STUDIO:"Force failture"]									<set-variable value='#["8"]' doc:name="Force failture" doc:id="89efcd0b-89c5-4b20-8180-60ab558a8900" variableName="randomresult" /> [STUDIO] -->
+									<choice doc:name="Choice" doc:id="381f3cc4-a5e8-4bce-a0ee-f0c721b96036">
+				<when expression='#[vars.outputflow.result == "success"]'>
+											<logger level="INFO" doc:name="Set job results to Success" doc:id="f8c74adc-3a41-4421-ac77-9b553ec219fa" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot; set job results to Success&quot; &#10;}]" />
+											<ee:transform doc:name="Success" doc:id="b8936e57-bd97-405e-ac5c-0968eccd4d2a">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "config": payload.config
+  ,
+  "job": payload.job
+  ,
+  "executions": (payload.executions default []) ++
+[{
+	"executedat": vars.executiondate,
+	"jobexecutionid": (vars.jobexecutionguid.jobexecuuid default ""),
+	"result" : "success",
+	"outputmessage" : (vars.outputflow default {}),
+	"retry": sizeOf((payload.executions default []))+1,
+	"step" : payload.job.currentstep
+}]
+  
+}
+]]></ee:set-payload>
+				</ee:message>
+				<ee:variables>
+				</ee:variables>
+			</ee:transform>
+											<ee:transform doc:name="update job" doc:id="bb24084a-3832-48b0-b040-a64a9499d43b">
+										<ee:message>
+											<ee:set-payload><![CDATA[%dw 2.0
+---
+payload update {
+	case .job.status -> "completed"
+	case .job.result -> "success"
+	case .job.nbexecution -> payload.job.nbexecution + 1
+	case .job.lastexecutiondate -> vars.executiondate
+	case .job.lastjobexecutionid -> (vars.jobexecutionguid.jobexecuuid default "")
+	case .job.nextexecution -> null	
+}]]></ee:set-payload>
+										</ee:message>
+										<ee:variables />
+									</ee:transform>
+											<ee:transform doc:name="Add logs to debuglogs" doc:id="bb5953af-359f-4c2e-98d6-6b631546be5f">
+												<ee:message>
+												</ee:message>
+												<ee:variables>
+													<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "job was success",
+		"jobexecutionid": (vars.jobexecutionguid.jobexecuuid default ""),
+	    "step": payload.job.currentstep
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+											<!-- [STUDIO:"Add logs to debuglogs2"]											<ee:transform doc:name="Add logs to debuglogs2" doc:id="40fca976-27a8-498a-8655-85a776292358">
+												<ee:message />
+												<ee:variables>
+													<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "job was success",
+	    "job": payload.job,
+	    "step": payload.job.currentstep
+	}
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform> [STUDIO] -->
+											<ee:transform doc:name="Add logs to debuglogs1" doc:id="90633ae7-0756-4409-8c3d-10fbb55bc4db">
+												<ee:message />
+												<ee:variables>
+													<ee:set-variable variableName="debuglogsbystatus"><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .executed -> (vars.debuglogsbystatus.executed default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+			"lastjobexecutionid": (vars.jobexecutionguid.jobexecuuid default ""),
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+											<set-variable value="#[payload]" doc:name="Save payload" doc:id="2cfc1ef3-68e4-46c5-810d-f4ccc0fba8c8" variableName="savepayload" />
+											<ee:transform doc:name="Call Flow on success" doc:id="6cfb76ef-e8bf-4219-9d6c-7c128008106d">
+												<ee:message>
+												</ee:message>
+												<ee:variables>
+													<ee:set-variable variableName="outputflow"><![CDATA[%dw 2.0
+import lookup from Mule
+
+output application/json
+var flowname = (payload.config.flowonsuccess default "")
+var timeout = (payload.config.timeoutflow default 600000)
+---
+if (flowname != "")
+	lookup(flowname, payload, timeout)	
+else
+	{
+		"result": "error",
+		"message" : "Flow name not specified"
+	}]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+											<set-payload value="#[vars.savepayload]" doc:name="Restore Payload" doc:id="6619c357-cf13-4ffc-a43a-6238cccd2368" />
+											<choice doc:name="Choice" doc:id="9df03bbb-8906-434c-b78d-b2120ba8a012">
+												<when expression='#[payload.config.flowtype == "2 steps" and payload.job.currentstep == 1]'>
+													<ee:transform doc:name="update job" doc:id="f88e4256-6ee9-4f27-bf72-070377e2122c">
+														<ee:message>
+															<ee:set-payload><![CDATA[%dw 2.0
+---
+payload update {
+	case .job.status -> "waiting next run"
+	case .job.result -> ""
+	case .job.currentstep -> 2
+	case .job.nbexecution -> 0
+}]]></ee:set-payload>
+														</ee:message>
+														<ee:variables />
+													</ee:transform>
+												</when>
+												<otherwise>
+													<logger level="INFO" doc:name="No action" doc:id="e66cbb29-0db3-4728-b8e6-955770250114" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No action&quot; &#10;}]" />
+												</otherwise>
+											</choice>
+				
+
+</when>
+						<otherwise>
+					<logger level="INFO" doc:name="Set job results to Failed" doc:id="93ca2af5-45f0-4636-a089-84a7850d051d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot; set job results to Failed&quot; &#10;}]" />
+											<ee:transform doc:name="Failed" doc:id="9f05f48d-7d31-4798-b8d9-35079ab8311b">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "config": payload.config
+  ,
+  "job": payload.job
+  ,
+  "executions": (payload.executions default []) ++
+[{
+	"executedat": vars.executiondate,
+	"jobexecutionid": (vars.jobexecutionguid.jobexecuuid default ""),
+	"result" : "failed",
+	"outputmessage" : (vars.outputflow default {}),
+	"retry": sizeOf((payload.executions default []))+1,
+	"step" : payload.job.currentstep
+}]
+  
+}
+]]></ee:set-payload>
+						</ee:message>
+						<ee:variables />
+					</ee:transform>
+											<ee:transform doc:name="update job" doc:id="a0060096-31e6-4c4b-83e3-c9dbf95c5319">
+										<ee:message>
+											<ee:set-payload><![CDATA[%dw 2.0
+fun addMinutes(date, minutes: String) =
+    date + ("PT$(minutes)M" as Period)
+output application/json
+var minutesToAdd = payload.config.waitintervalminutes
+var newDate = addMinutes(vars.executiondate, (minutesToAdd default ""))
+---
+payload update {
+	case .job.status -> "waiting next run"
+	case .job.result -> "failed"
+	case .job.nbexecution -> payload.job.nbexecution + 1
+	case .job.lastexecutiondate -> vars.executiondate
+	case .job.lastjobexecutionid -> (vars.jobexecutionguid.jobexecuuid default "")
+	case .job.nextexecution -> newDate
+}]]></ee:set-payload>
+										</ee:message>
+										<ee:variables />
+									</ee:transform>
+											<ee:transform doc:name="Add logs to debuglogs" doc:id="ece714b8-36f4-4d1b-a098-722572c02065">
+												<ee:message>
+												</ee:message>
+												<ee:variables >
+													<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "job was failed",
+		"jobexecutionid": (vars.jobexecutionguid.jobexecuuid default ""),
+	    "step": payload.job.currentstep
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+<!-- [STUDIO:"Add logs to debuglogs2"]											<ee:transform doc:name="Add logs to debuglogs2" doc:id="14f49903-13f7-4c90-b846-ae7ff13ef316">
+												<ee:message />
+												<ee:variables>
+													<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "job was failed",
+	    "job": payload.job,
+	    "step": payload.job.currentstep
+	}
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform> [STUDIO] -->
+											<ee:transform doc:name="Add logs to debuglogs1" doc:id="e31d3529-818e-43da-b969-f3dba3469536" >
+												<ee:message />
+												<ee:variables >
+													<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .executed -> (vars.debuglogsbystatus.executed default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+			"lastjobexecutionid": (vars.jobexecutionguid.jobexecuuid default ""),
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+											<set-variable value="#[payload]" doc:name="Save payload" doc:id="d2405af9-0379-4b0b-ad70-8f6386fca435" variableName="savepayload" />
+											<ee:transform doc:name="Call Flow on failure" doc:id="af03a126-07aa-474b-9087-8d3ded67cd58" >
+												<ee:message >
+												</ee:message>
+												<ee:variables >
+													<ee:set-variable variableName="outputflow" ><![CDATA[%dw 2.0
+import lookup from Mule
+
+output application/json
+var flowname = (payload.config.flowonfailure default "")
+var timeout = (payload.config.timeoutflow default 600000)
+---
+if (flowname != "")
+	lookup(flowname, payload, timeout)	
+else
+	{
+		"result": "error",
+		"message" : "Flow name not specified"
+	}]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+											<set-payload value="#[vars.savepayload]" doc:name="Restore Payload" doc:id="cf226515-3865-4cf3-b7d6-e785dd153cfd" />
+				
+
+</otherwise>
+			</choice>
+						
+
+</when>
+						<otherwise>
+<!-- [STUDIO:"Set job results to Abort"]									<logger level="INFO" doc:name="Set job results to Abort" doc:id="c29f679d-919b-45c5-a1af-5a921e3a642a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot; set job results to Abort&quot; &#10;}]" /> [STUDIO] -->
+									<ee:transform doc:name="Add logs to debuglogs" doc:id="1d76ec50-a612-4251-bbb3-fe0a7f9b97b7">
+										<ee:message>
+										</ee:message>
+										<ee:variables >
+											<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "job will be cancelled as job.nbexecution > config.maxretries",
+	    "jobnbexecution": (vars.jobnbexecution default ""),
+	    "configmaxretries": (vars.configmaxretries default "")
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+<!-- [STUDIO:"Add logs to debuglogs2"]									<ee:transform doc:name="Add logs to debuglogs2" doc:id="0623fec3-4c94-48c1-904f-9f26c7de465a">
+										<ee:message />
+										<ee:variables>
+											<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "job will be cancelled as job.nbexecution > config.maxretries",
+	    "jobnbexecution": (vars.jobnbexecution default ""),
+	    "configmaxretries": (vars.configmaxretries default ""),
+	    "job": payload.job
+	}
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform> [STUDIO] -->
+									<ee:transform doc:name="Failed" doc:id="f39e3f81-4ae1-45f1-8915-91beeb2b9f50">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "config": payload.config
+  ,
+  "job": payload.job
+  ,
+  "executions": (payload.executions default []) ++
+[{
+	"executedat": vars.executiondate,
+	"result" : "abort",
+	"outputmessage" : "Exceeded the maximum retries for that job",
+	"retry": sizeOf((payload.executions default []))+1,
+	"step" : payload.job.currentstep	
+}]
+  
+}
+]]></ee:set-payload>
+								</ee:message>
+								<ee:variables />
+							</ee:transform>
+									<ee:transform doc:name="Abort" doc:id="11bf052e-1849-412a-8b83-1eb2acbc49c1">
+										<ee:message>
+											<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update {
+	case .job.result -> "abort"
+	case .job.status -> "completed"
+	case .job.nextexecution -> null
+}]]></ee:set-payload>
+										</ee:message>
+										<ee:variables />
+									</ee:transform>
+									<ee:transform doc:name="Add logs to debuglogs1" doc:id="c3c5712b-c47b-4213-97f7-19285451a836" >
+										<ee:message />
+										<ee:variables >
+											<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .aborted -> (vars.debuglogsbystatus.aborted default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<set-variable value="#[payload]" doc:name="Save payload" doc:id="3fcec399-fec7-40e9-b181-274c80055089" variableName="savepayload" />
+									<ee:transform doc:name="Call Flow on abort" doc:id="42de836f-ede0-43ec-9b4e-e95246ce6173" >
+										<ee:message >
+										</ee:message>
+										<ee:variables >
+											<ee:set-variable variableName="outputflow" ><![CDATA[%dw 2.0
+import lookup from Mule
+
+output application/json
+var flowname = (payload.config.flowonabort default "")
+var timeout = (payload.config.timeoutflow default 600000)
+---
+if (flowname != "")
+	lookup(flowname, payload, timeout)	
+else
+	{
+		"result": "error",
+		"message" : "Flow name not specified",
+	}]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<set-payload value="#[vars.savepayload]" doc:name="Restore Payload" doc:id="fabe92aa-2266-4c03-a67e-274429d6b2c9" />
+						
+
+</otherwise>
+					</choice>
+						
+</when>
+						<otherwise >
+<!-- [STUDIO:"do not go date does not match"]							<logger level="INFO" doc:name="do not go date does not match" doc:id="af9692e4-2e81-4d11-931d-361b497d35b6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot; will not be executed because executiondate&lt;nextexecutiondate&quot; &#10;}]" /> [STUDIO] -->
+							<ee:transform doc:name="Add logs to debuglogs" doc:id="19be9d0b-4215-4691-b9c6-d9bf66611c1b" >
+								<ee:message >
+								</ee:message>
+								<ee:variables >
+									<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "job will NOT be executed because executiondate < nextexecutiondate",
+	    "executiondate": (vars.executiondate default ""),
+	    "nextexecution": (vars.nextexecution default "")
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+<!-- [STUDIO:"Add logs to debuglogs2"]							<ee:transform doc:name="Add logs to debuglogs2" doc:id="6216a0d7-43f4-463c-a5b7-7408f90c97d5">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "job will NOT be executed because executiondate < nextexecutiondate",
+	    "executiondate": (vars.executiondate default ""),
+	    "nextexecution": (vars.nextexecution default ""),
+	    "job": payload.job
+	}
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform> [STUDIO] -->
+							<ee:transform doc:name="Add logs to debuglogs1" doc:id="548af2c2-1594-4710-b703-6e930a5280ba" >
+								<ee:message />
+								<ee:variables >
+									<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+var delta = vars.nextexecution-vars.executiondate
+---
+vars.debuglogsbystatus update {
+	case .postponed -> (vars.debuglogsbystatus.postponed default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype,
+			"pleasewait": delta.hours ++ "h" ++ delta.minutes ++ "m" ++ delta.seconds ++ "s"
+		}		
+	]
+}
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+						
+</otherwise>
+					</choice>
+				
+
+</when>
+				<when expression='#[(vars.jobstatus == "completed")]'>
+<!-- [STUDIO:"job.status equal success"]					<logger level="INFO" doc:name="job.status equal success" doc:id="0b249e44-3e65-415a-9f1c-cac1164ecb56" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot; already executed. job.status=&quot; ++ payload.job.status &#10;}]" /> [STUDIO] -->
+					<ee:transform doc:name="Add logs to debuglogs" doc:id="17315ece-7e6c-4ef9-afab-91b22acf0d39" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "Job already executed. No action"
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+<!-- [STUDIO:"Add logs to debuglogs2"]					<ee:transform doc:name="Add logs to debuglogs2" doc:id="ff4a218f-91ff-4d20-8672-6309b8e5b8f5">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "Job already executed. No action",
+	    "job": payload.job
+    }
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform> [STUDIO] -->
+					<ee:transform doc:name="Add logs to debuglogs1" doc:id="7f7f12de-1485-4331-b6de-cdcf15907d9f" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .alreadycompleted -> (vars.debuglogsbystatus.alreadycompleted default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<set-variable value='#["yes"]' doc:name="donotshowdebuglogs set to yes" doc:id="75822734-c335-4bab-9dfd-25cfb8ff98f7" variableName="donotshowdebuglogs"/>
+				
+
+</when>
+				<otherwise >
+<!-- [STUDIO:"Unknown job status"]					<logger level="INFO" doc:name="Unknown job status" doc:id="45907629-6255-4e77-967d-35c25817a52c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Job &quot; ++ payload.job.title ++ &quot; Unknown job status. &quot; ++ payload.job.status &#10;}]" /> [STUDIO] -->
+					<ee:transform doc:name="Add logs to debuglogs" doc:id="97b497bf-7155-4cb9-aeaa-50c45bca21ad" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "Error, unknown job status!"
+}]
+---
+"$(payload.job.titleuid default "Unknown job")": 
+(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] ) ++ newentry
+
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+<!-- [STUDIO:"Add logs to debuglogs2"]					<ee:transform doc:name="Add logs to debuglogs2" doc:id="800fe26c-26eb-43ce-b346-cafb45a6d881">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "Error, unknown job status!",
+	    "job": payload.job
+    }
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform> [STUDIO] -->
+					<ee:transform doc:name="Add logs to debuglogs1" doc:id="e1206a5e-58cd-4a0d-883d-681d382e01ff" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="debuglogsbystatus" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.debuglogsbystatus update {
+	case .unknown -> (vars.debuglogsbystatus.unknown default [] ) ++
+	[
+		{
+			"job": payload.job.title,
+			"id": payload.job.id,
+			"last result": payload.job.result,
+            "last job execution id": payload.job.lastjobexecutionid,
+			"nb execution": payload.job.nbexecution,
+			"step": payload.job.currentstep,
+			"type": payload.config.flowtype
+		}		
+	]
+}
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				
+
+</otherwise>
+			</choice>
+			<os:remove doc:name="Remove" doc:id="1ec6e3b3-615d-4c8f-9036-9877062247dd" key="#[payload.job.id]" objectStore="Object_store_Queuing"/>
+			<choice doc:name="Choice" doc:id="12ef2a85-87a0-4b14-8c5d-da526b68ccec" >
+				<when expression='#[vars.removejobfromstore == "yes"]'>
+					<ee:transform doc:name="Add logs to debuglogs" doc:id="77e37a9d-9b8e-4f41-bc42-ec394e13564f" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "Job removed from Store",
+	    "executions": payload.executions
+}]
+---
+if (vars.savedebuglogs==null)
+	["$(payload.job.titleuid default "Unknown job")": 
+	(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] )
+	++ newentry]
+else
+	["$(payload.job.titleuid default "Unknown job")": 
+	(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] )
+	++ newentry]++
+	(vars.savedebuglogs default {})
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<otherwise >
+					<os:store doc:name="Add job into Store" doc:id="e3b3180d-1286-4159-a545-e7e9ccab574f" key="#[payload.job.id]" objectStore="Object_store_Queuing" />
+					<ee:transform doc:name="Add logs to debuglogs" doc:id="d4d2b68e-d635-4134-b4cd-bc9d5b5fc35d">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="debuglogs"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	    "action": "Update job in Store",
+	    "executions": payload.executions
+}]
+---
+if (vars.savedebuglogs==null)
+	["$(payload.job.titleuid default "Unknown job")": 
+	(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] )
+	++ newentry]
+else
+	["$(payload.job.titleuid default "Unknown job")": 
+	(vars.debuglogs."$(payload.job.titleuid default "Unknown job")" default [] )
+	++ newentry]++
+	(vars.savedebuglogs default {})
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+					<!-- [STUDIO:"Add logs to debuglogs1"]			<ee:transform doc:name="Add logs to debuglogs1" doc:id="90a48cc7-8121-4f25-adf7-83eb31a120d7" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="debuglogs" ><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [{
+	"$(payload.job.title default "Unknown job")":
+	{
+	    "action": "Update job in Store",
+	    "job": payload.job,
+	    "executions": payload.executions
+	}
+}]
+&#45;&#45;-
+(vars.debuglogs default [] ) ++ newentry
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform> [STUDIO] -->
+				</otherwise>
+			</choice>
+		
+
+</foreach>
+		<ee:transform doc:name="Set payload" doc:id="a55516f2-f60d-41f8-a244-abcead2fc196">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+if (vars.donotshowdebuglogs == "yes")
+{(vars.debuglogsbystatus default [] )}
+else
+{(vars.debuglogsbystatus default [] )} ++ {(vars.debuglogs default [] )}]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="a0fb18e0-9f91-4055-b4a5-23b32c910025" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"message": "list job failed",&#10;	"errordescription": error.description&#10;}]' doc:name="Set Payload" doc:id="508ee679-50f3-4a23-a250-503ee69af454" />
+			</on-error-continue>
+		</error-handler>
+	
+</flow>
+	<flow name="queuemytestflow1" doc:id="5fa22de3-9fb2-440b-8e42-0ddd91f9beec" >
+		<set-variable value='#[(random()*10) as Number as String {format:"0"}]' doc:name="Set randomresult" doc:id="e795a2fd-7f1d-41b7-b589-6b45c496ae90" variableName="randomresult" />
+		<choice doc:name="Choice" doc:id="32cd939b-acd4-4913-9870-09d847f2d5c7" >
+			<when expression='#[vars.randomresult == "1" or vars.randomresult == "2"  or vars.randomresult == "3" or vars.randomresult == "4" or vars.randomresult == "5"]' >
+				<set-payload value='#[{&#10;	"result": "success",&#10;	"message": "From mytestflow1"&#10;}]' doc:name="Set Payload" doc:id="5a14b08c-aac7-469d-8a83-1008ef63749b" />
+			</when>
+			<otherwise >
+				<set-payload value='#[{&#10;	"result": "error",&#10;	"message": "From mytestflow1"&#10;}]' doc:name="Set Payload" doc:id="764456a2-66ab-4e0a-bc8d-5d7e6028cae6" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="dbbb85fb-bc0b-4885-9423-1b833010ed6a" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"result": "error",&#10;	"message": "From mytestflow1"&#10;}]' doc:name="Set Payload" doc:id="57a2962e-8b8a-4749-8db2-8c8f1b9b9a45" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="queueflowevent_remove" doc:id="5bb92ba9-dc11-4646-ad13-df035e529866" >
+		<ee:transform doc:name="Prepare email body" doc:id="3dab177b-803a-4ef4-8e23-a6104e445ad1">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "Queueing",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job removed from the queue",
+	MessageDetails: "A job was removed from the queue",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Title: " ++ (payload.job.title default "") ++ "<br>
+Job id: " ++ (payload.job.id default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/queuing/queuing.xml",
+	MessageUniqueId: "c71b78f3-0ea5-4f2d-bc27-444e4182a771"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [QUEUEING] [Job removed from the queue] [Error]&quot;]" doc:name="emailSubject" doc:id="578f45a4-884a-42a0-a778-bf12352243a9" variableName="emailSubject" />
+		<flow-ref doc:name="Flow Reference" doc:id="b8c1c07b-4374-4608-983d-3351dd87f524" name="queueflowevent"/>
+	</flow>
+	<flow name="queueflowevent_abort" doc:id="c3aa523e-3344-4daa-bd4e-df9563b8f95e" >
+		<ee:transform doc:name="Prepare email body" doc:id="b77f087e-3b88-422d-b15e-ebff36820e25">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "Queueing",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job was aborted",
+	MessageDetails: "A job was aborted",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Title: " ++ (payload.job.title default "") ++ "<br>
+Job id: " ++ (payload.job.id default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/queuing/queuing.xml",
+	MessageUniqueId: "6eafca05-b504-4c47-ad5a-00107cbaca67"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [QUEUEING] [Job was aborted] [Error]&quot;]" doc:name="emailSubject" doc:id="4c393092-6ad6-43a3-8d20-02cde12d2958" variableName="emailSubject" />
+		<flow-ref doc:name="Flow Reference" doc:id="1af8f931-6af8-454b-bd94-70058a348257" name="queueflowevent"/>
+	</flow>
+	<flow name="queueflowevent_success" doc:id="4c63f84c-8fa4-4b5f-aa98-e8187d4c7531" >
+		<ee:transform doc:name="Prepare email body" doc:id="97c71462-a04a-4d5e-937f-6d341fa468bc">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "Queueing",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job was completed successfully",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Title: " ++ (payload.job.title default "") ++ "<br>
+Job id: " ++ (payload.job.id default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/queuing/queuing.xml",
+	MessageUniqueId: "e0b15052-5d10-4646-b15d-f1ae654cba13"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [QUEUEING] [Job was completed successfully] [Informative]&quot;]" doc:name="emailSubject" doc:id="a7e556ad-e15c-4a4e-af57-cea3a35d4527" variableName="emailSubject" />
+		<flow-ref doc:name="Flow Reference" doc:id="61983e3e-c44d-4856-b603-b7fac3a588f7" name="queueflowevent"/>
+	</flow>
+	<flow name="queueflowevent_failure" doc:id="e552e7e2-1fa5-4b80-ab91-c0db8ab562bb" >
+		<ee:transform doc:name="Prepare email body" doc:id="bf156182-f3c9-4433-b315-08edd8a64be1">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "Queueing",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job was executed successfuly but returns an error",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Title: " ++ (payload.job.title default "") ++ "<br>
+Job id: " ++ (payload.job.id default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/queuing/queuing.xml",
+	MessageUniqueId: "48df4400-afb1-464e-9082-be39ba110349"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [QUEUEING] [Job was executed successfuly with error] [Error]&quot;]" doc:name="emailSubject" doc:id="a382be32-0cf5-4c25-abe6-5544df0a090e" variableName="emailSubject" />
+		<flow-ref doc:name="Flow Reference" doc:id="e50f2b9f-a953-48fb-b648-1d3a39fff810" name="queueflowevent"/>
+	</flow>
+	<flow name="queueflowevent" doc:id="da91a124-2607-4bb7-a407-bc2fe1dafc38" >
+		<set-variable value="#[payload]" doc:name="Save payload" doc:id="23fabf42-f702-4a38-9353-0586a69ec4ba" variableName="savepayloadforqueueflowevent"/>
+		<ee:transform doc:name="Create email body" doc:id="3d6cbd14-9b28-4aee-9e3f-165ebb723c97">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="${email.queueing.fromaddress}" doc:name="emailFromAddress" doc:id="e63c9f3d-c088-4ac7-bf99-8389913eb4f3" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.QUEUEING.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="dc6efd23-cb12-48e7-b0bf-02b928b1ae10" variableName="toAddress" />
+		<set-variable value="payload.txt" doc:name="attachmentName" doc:id="c2b569de-a6c7-43c3-b648-ec0096ebcd03" variableName="attachmentName" />
+		<set-variable value="#[vars.savepayloadforqueueflowevent]" doc:name="emailAttachment" doc:id="6b992fea-8ace-43bf-bf0e-cdc114d84404" variableName="emailAttachment" />
+		<flow-ref doc:name="sendEmail" doc:id="52e59262-8ed3-4150-a73f-bd012b3dad6d" name="sendEmail" />
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;	"message": "Called to queueflowevent",&#10;	"status": (vars.savepayloadforqueueflowevent.job.status default ""),&#10;	"result": (vars.savepayloadforqueueflowevent.job.result default ""),&#10;	"job name": (vars.savepayloadforqueueflowevent.job.titleuid default "")&#10;}]' doc:name="Set Payload" doc:id="c7a7c4ae-f251-43db-b9dd-c5d390516779" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="14ef1d93-f5d0-45e3-86c2-8896760d0c77" >
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	"result": "error in queueflowevent",&#10;}]' doc:name="Set Payload" doc:id="5daf20d2-3c80-4aee-a73d-8e6a2130a750" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

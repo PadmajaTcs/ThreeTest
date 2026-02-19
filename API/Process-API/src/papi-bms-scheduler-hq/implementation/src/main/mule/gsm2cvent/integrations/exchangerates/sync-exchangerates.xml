@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="sync-exchangerates" doc:id="863afa49-122a-4125-a525-2fdfaab91e9b" >
+		<logger level="INFO" doc:name="Start sync exchange rates" doc:id="771407e7-717f-48cc-9766-0cfea7968f66" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sync exchange rates&quot; &#10;}]" />
+		<flow-ref doc:name="Flow Reference Gsm" doc:id="81f1f9ed-5134-4045-9659-95839c483837" name="exchangerates-gsm"/>
+		<ee:transform doc:name="Message data" doc:id="8cafe924-b213-475c-97b7-74d3a3eb14a0" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json 
+import * from dwl::mapping::gsm2cvent::exchangerates::exchangerates
+---
+exchangeRatesStr(payload default [], '', 'currency')
+]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="target" ><![CDATA[[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="Records" doc:id="2c3a21c5-1b29-431e-873f-6377c35402aa" collection="#[payload]">
+			<http:request method="GET" doc:name="Records to Ext sys" doc:id="59b3654b-17c6-4089-a682-7fe376f1601f" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.exchangeRates.getPath}" sendCorrelationId="ALWAYS" target="targetId" correlationId="#[correlationId]">
+			<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+	"Authorization": ''
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	currency : payload.currency
+}]]]></http:uri-params>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	filterDate : payload.startDate
+}]]]></http:query-params>
+		</http:request>
+			<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;vars.target ++ [(payload.currency): vars.targetId.data]]' doc:name="Set variable target" doc:id="c7bb2053-0ad4-4944-b4c5-338bab0c700c" variableName="target"/>
+		</foreach>
+		<ee:transform doc:name="Exchange rates" doc:id="23bd463f-72c1-484a-85fd-0f61d74d48d1" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="create" ><![CDATA[%dw 2.0
+output application/json 
+import * from dwl::mapping::gsm2cvent::exchangerates::exchangerates
+---
+exchangeRatesStr(vars.target, payload, 'dates')]]></ee:set-variable>
+				<ee:set-variable variableName="adjust" ><![CDATA[%dw 2.0
+output application/json 
+import * from dwl::mapping::gsm2cvent::exchangerates::exchangerates
+---
+exchangeRatesStr(vars.target, payload, 'option')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="Adjust to Ext sys" doc:id="1af72175-dba6-4103-9590-cb40a2f3393e" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.exchangeRates.upsertPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="updates">
+					<reconnect count="3" />
+			<http:body><![CDATA[#[vars.adjust]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+	"Authorization": ''
+}]]]></http:headers>
+				</http:request>
+		<choice doc:name="Choice" doc:id="7fbcaccd-8027-4b93-a96b-b9f539c79c1b">
+					<when expression="#[vars.adjust.data != []]">
+						<until-successful maxRetries="5" doc:name="Process Data" doc:id="3491c6e2-b4cc-4607-9600-39b8ba14a7f6" millisBetweenRetries="30000">
+					<http:request method="GET" doc:name="Get result Ext sys" doc:id="f5265349-ebcf-4670-adda-58a23b488510" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.exchangeRates.bulkPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="reffs">
+			<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+	"Authorization": ''
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	job : vars.updates.id
+}]]]></http:uri-params>
+		</http:request>
+				</until-successful>
+				<set-variable value="#[%dw 2.0&#10;output application/json &#10;import * from dwl::mapping::gsm2cvent::exchangerates::exchangerates&#10;---&#10;exchangeRatesStr(vars.updates.data default [], vars.reffs.data default [], 'rests')]" doc:name="Set variable message" doc:id="c6cbe551-e7fe-42b4-b517-bc09f757305c" variableName="acc" />
+					</when>
+					<otherwise>
+						<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[]]" doc:name="Set variable detail" doc:id="8ea09cfa-3518-4f49-8066-a4f23e6d564f" variableName="acc" />
+					</otherwise>
+				</choice>
+		<http:request method="POST" doc:name="Create to Ext sys" doc:id="c746b21b-9618-49ba-9df6-2d6951114dd2" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.exchangeRates.upsertPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="creates">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[vars.create]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+	"Authorization": ''
+}]]]></http:headers>
+		</http:request>
+		<choice doc:name="Choice" doc:id="95bd474d-f5a9-4720-9b50-93e46aea1008">
+					<when expression="#[vars.create.data != []]">
+						<until-successful maxRetries="5" doc:name="Process Data" doc:id="9d57925e-ff05-44e1-83d9-6a16ac1f0cd5" millisBetweenRetries="30000">
+					<http:request method="GET" doc:name="Get result Ext sys" doc:id="19dabdcf-9a78-452c-946f-05a09a11d7dd" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.exchangeRates.bulkPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="refers">
+			<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId"),
+	"Authorization": ''
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	job : vars.creates.id
+}]]]></http:uri-params>
+		</http:request>
+				</until-successful>
+				<set-variable value="#[%dw 2.0&#10;output application/json &#10;import * from dwl::mapping::gsm2cvent::exchangerates::exchangerates&#10;---&#10;exchangeRatesStr(vars.creates.data default [], vars.refers.data default [], 'rests')]" doc:name="Set variable info" doc:id="6afea3b9-746e-4648-a7af-5d18feb76d59" variableName="accumulator" />
+					</when>
+					<otherwise>
+						<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[]]" doc:name="Set variable detail" doc:id="70c5fab9-55d2-4f58-bc75-385d23492bf5" variableName="accumulator" />
+					</otherwise>
+				</choice>
+		<set-variable value='#[%dw 2.0&#10;/*&#10;* 20250724 - Marius Paraschiv + Update the output of mapping mail attachment &#10;*/&#10;output application/csv&#10;---&#10;if(vars.acc == [] and vars.accumulator == [])&#10;	Message: "No records to cvent"&#10;else&#10;	(vars.acc default []) ++ (vars.accumulator default [])]' doc:name="emailAttachment" doc:id="6707f914-12da-4079-a95f-35725dac2616" variableName="emailAttachment" />
+		<set-variable value='#["INT-90-report.csv"]' doc:name="attachmentName" doc:id="ed950687-8783-4b8a-abe5-7a587e0c3648" variableName="attachmentName" />
+		<flow-ref doc:name="Send email flow" doc:id="05d7e685-a850-4d16-8195-53947ee1c5bc" name="exchangerates-success" />
+		<logger level="INFO" doc:name="End sync exchange rates" doc:id="3c36f41b-1467-44d6-8f82-3fb1eab140b4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End sync exchange rates&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="exchangerates-gsm" doc:id="847b9f5b-0ec0-4ea0-9efe-6ceccdd1acdf" >
+		<logger level="INFO" doc:name="Start call exchange rates" doc:id="1098d1fe-05e5-4304-9266-49eddf34a8e2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start call exchange rates&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="f942b164-6635-447c-b21f-a11a0cb5b0c7" >
+			<when expression="#[(['cvent', 'spm', 'wd'] contains vars.target) or (['cvent', 'spm', 'wd'] contains vars.eventQueryParams.targetSystem)]">
+				<db:select doc:name="Select Gsm Database" doc:id="f19a67ce-906a-49d1-84e9-21dca0f24a8f" config-ref="Database_Config_oracle">
+			<db:sql><![CDATA[#[%dw 2.0
+import * from dwl::gsm2system::exchangerates::exchangerates
+output application/java
+---
+targetExchange('common', correlationId).request]]]></db:sql>
+					<db:input-parameters ><![CDATA[#[%dw 2.0
+import * from dwl::gsm2system::exchangerates::exchangerates
+output application/json
+---
+targetExchange('common', correlationId).event]]]></db:input-parameters>
+		</db:select>
+			</when>
+			<when expression="#[(vars.target == 'one') or (vars.eventQueryParams.targetSystem == &quot;one&quot;)]">
+				<db:select doc:name="Select Gsm Database" doc:id="7e6849d9-4bfe-48d3-8b91-e7873656872e" config-ref="Database_Config_oracle" >
+					<db:sql ><![CDATA[#[%dw 2.0
+import * from dwl::gsm2system::exchangerates::exchangerates
+output application/java
+---
+targetExchange('one', correlationId).request]]]></db:sql>
+					<db:input-parameters ><![CDATA[#[%dw 2.0
+import * from dwl::gsm2system::exchangerates::exchangerates
+output application/json
+---
+targetExchange('one', correlationId).event]]]></db:input-parameters>
+				</db:select>
+			</when>
+			<when expression="#[(vars.target == 'sap') or (vars.eventQueryParams.targetSystem == &quot;sap&quot;)]">
+				<db:select doc:name="Select Gsm Database" doc:id="ebdea480-1b75-4d8a-bad5-1b819bd0205e" config-ref="Database_Config_oracle" >
+					<db:sql ><![CDATA[#[%dw 2.0
+import * from dwl::gsm2system::exchangerates::exchangerates
+output application/java
+---
+targetExchange('sap', correlationId).request]]]></db:sql>
+					<db:input-parameters ><![CDATA[#[%dw 2.0
+import * from dwl::gsm2system::exchangerates::exchangerates
+output application/json
+---
+targetExchange('sap', correlationId).event]]]></db:input-parameters>
+				</db:select>
+			</when>
+			<otherwise >
+				<raise-error doc:name="Raise error" doc:id="86cd0260-3c67-436a-a158-c908ff8b6c7f" type="ANY" description="Target system is not defined."/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End call exchange rates" doc:id="9699c7e0-a2b6-4e24-8f4e-566ede809c20" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End call exchange rates&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="exchangerates-success" doc:id="693b60a4-a25a-4db4-8b66-fb7d406cb062" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM2Cvent] [Int#90 (Exchange Rates)] [Success]&quot;]" doc:name="Email subject" doc:id="40a665b4-8d50-4d0e-bf42-72a5ef7f25f7" variableName="emailSubject" />
+		<set-variable value="${email.exchangeratessystem.fromaddress}" doc:name="emailFromAddress" doc:id="fbddb817-0e77-4080-868d-9e7fc34dbd82" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.ExchangeRatesToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="030e20a7-8382-4628-9841-b19308e476f5" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="3c12eb9e-906b-4956-8a12-b82fc09aee19" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+/*
+* INT 90 - Mapping success Sync exchange rates
+* 20250326 - Marius Paraschiv + Update the value of message info with details
+* 20250530 - Marius Paraschiv + Update the mapping with gsm tenant
+* 20250925 - Marius Paraschiv + Add the integration action parameter
+*/
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "90",
+	IntegrationAction: "gsm to cvent",
+	GsmTenant: Mule::p('dbOracle.sid'),
+	Messageinfo: "Job was completed successfully gsm to cvent about exchange rates",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2cvent/integrations/exchangerates/sync-exchangerates.xml",
+	MessageUniqueId: "4848a9f0-0874-4a75-8b9e-70604e4696a2"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="40c8ea9b-7592-4a93-97ac-801ea95e1bb9">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Send email flow" doc:id="b7a1c43e-38f9-47ea-addf-9804564762bb" name="sendEmail" />
+	</sub-flow>
+</mule>

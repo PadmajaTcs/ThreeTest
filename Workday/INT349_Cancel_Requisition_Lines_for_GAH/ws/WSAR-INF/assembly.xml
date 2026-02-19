@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.15">
+        <cc:local-out id="CallCriticalErr1" store-message="none" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/CriticalErr"/>
+        <cc:async-mediation id="Initialize" routes-to="CallReportExtract" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="LP">
+                    <cc:expression>props['lp.validation.mode'] = lp.getSimpleData('Validation Mode')</cc:expression>
+                    <cc:expression>props['lp.requisition.number'] = lp.getSimpleData('Requisition Number')</cc:expression>
+                </cc:eval>
+                <cc:eval id="Attr"><cc:expression>props['attr.ws.version'] = intsys.getAttribute('Workday Web Service Version')</cc:expression>
+                    <cc:expression>props['attr.doc.retention.days'] = intsys.getAttribute('Document Retention Days')</cc:expression>
+                    <cc:expression>//props['attr.custom.object.url'] = intsys.getAttribute('Custom Object URL')</cc:expression>
+                </cc:eval>
+                <cc:eval id="Prop">
+                    <cc:expression>props['continue.processing'] = true</cc:expression>
+                    <cc:expression>props['total.error.count'] = 0</cc:expression>
+                    <cc:expression>props['close.audit.agg'] = false</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>*************************************************************&#xD;
+Init-Props&#xD;
+props['lp.validation.mode'] = @{props['lp.validation.mode']}&#xD;
+props['lp.requisition.number'] = @{props['lp.requisition.number']}</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="CallCriticalErr1"/>
+        </cc:async-mediation>
+        <cc:workday-in id="StartHere" routes-to="Initialize">
+            <cc:integration-system name="INT349 Cancel Requisition Lines for GAH">
+        <cloud:param name="Validation Mode">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:boolean>true</cloud:boolean>
+          </cloud:default>
+        </cloud:param>
+        <cloud:param name="Requisition Number">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT349-Attribute">
+          <cloud:attribute name="Document Retention Days">
+            <cloud:type>
+              <cloud:simple-type>number</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Workday Web Service Version">
+            <cloud:type>
+              <cloud:class-report-field description="Web Service Version" type="WID" singular="true">526a88b70875488183e1b80f52481ee8</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT349-ReportService">
+          <cloud:report-alias description="INT349 Cancel Requisition Lines for GAH" name="INT349-CR-Service">
+            <cloud:report-reference description="INT349 Cancel Requisition Lines for GAH" type="WID">9335801b65810104fbf5c88b782e0000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:async-mediation id="ContinueFlag">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['continue.processing'] = false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CriticalErrMsg" routes-response-to="ContinueFlag" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error occurred at ' # context.errorComponentId"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-in id="CriticalErr" routes-to="CriticalErrMsg"/>
+        <cc:local-out id="Note-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'An unknown error occured at ' # context.errorComponentId"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:send-error id="global-error-handler" rethrow-error="false" routes-to="Note-Error"/>
+        <cc:local-out id="PutIntegrationMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="if (props['total.error.count'] > 0)&#xD;&#xA; {'ERROR';}&#xD;&#xA;else if (props['empty.data'] == true)&#xD;&#xA; {'WARNING';}&#xD;&#xA;else&#xD;&#xA; {'INFO';}"/>
+            <cc:set name="is.message.summary" value="if (props['empty.data'] == true)&#xD;&#xA; {context.errorMessage;}&#xD;&#xA;else&#xD;&#xA; {'Please review audit file for load details.';}"/>
+        </cc:local-out>
+        <cc:local-out id="CallReportExtract" store-message="none" routes-response-to="CallUnPostJournal" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/Report-Extract"/>
+        <cc:local-out id="CallCloseAuditAgg" store-message="none" routes-response-to="PutIntegrationMessage" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/CloseAuditAgg">
+            <cc:set name="close.audit.agg" value="true"/>
+        </cc:local-out>
+        <cc:local-in id="Report-Extract" routes-to="AsyncMediation4"/>
+        <cc:async-mediation id="GetEEID" routes-to="AsyncMediation" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="Report.Output"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['error.count'] = 0</cc:expression>
+                    <cc:expression>props['error.message'] = '' </cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>*****************************************&#xD;
+Report Fetched Successfully.</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr00"/>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="GetRaaSReport" routes-response-to="GetEEID" extra-path="@{intsys.reportService.getExtrapath('INT349-CR-Service')}?Requisition_Number!Requisition_Number=@{props['lp.requisition.number']}"/>
+        <cc:local-out id="CallCriticalErr3" store-message="none" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/CriticalErr"/>
+        <cc:async-mediation id="FormatAuditFile">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>***********Before Audit xslt 2****************</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:xml-to-csv id="XmlToCsv" format="rfc4180" line-separator="CRLF"/>
+                <cc:store id="Store" expiresIn="P@{props['attr.doc.retention.days']}D" title="INT349-AuditLog.csv"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="CallCriticalErr3"/>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator0" routes-to="FormatAuditFile" collate-when="!props['close.audit.agg']" force-batch-on-last-message="false" force-batch-when="props['close.audit.agg']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;AuditFile></cc:header-text>
+        <cc:footer-text>&lt;/AuditFile></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="CloseAuditAgg" routes-to="Aggregator0"/>
+        <cc:local-out id="PIM2" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Encounter an error preparing audit file '"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="ProcessAuditFile" routes-to="Aggregator0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>****Before Audit xslt 1 *************&#xD;
+props['error.count'] = @{props['error.count']}&#xD;
+props['error.message'] = @{props['error.message']}</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:xslt-plus id="XsltPlus" url="GenerateAudit.xsl"/>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:text>**********After Audit Xslt1***************</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM2"/>
+        </cc:async-mediation>
+        <cc:local-in id="Audit" routes-to="ProcessAuditFile"/>
+        <cc:async-mediation id="GetErr00" routes-to="CallAuditErr0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                    <cc:expression>props['error.summary'] = 'Error occured during fetching RaaS report'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr0" store-message="none" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/Audit"/>
+        <cc:async-mediation id="AsyncMediation" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['rp.Reqnumber'] = parts[0].xpath(&quot;wd:Report_Data/wd:Report_Entry/wd:Requisition_for_Requisition_Line/wd:ID[@wd:type='Requisition_Number']&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                        <cc:text></cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr00"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation4" routes-to="GetRaaSReport" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr001"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="GetErr001" routes-to="CallAuditErr01" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                    <cc:expression>props['error.summary'] = 'Error occured during fetching RaaS report'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr01" store-message="none" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/Audit"/>
+        <cc:local-out id="CallUnPostJournal" store-message="none" routes-response-to="CallCloseAuditAgg" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/Unpost-Journal"/>
+        <cc:local-in id="Unpost-Journal" routes-to="AsyncMediation4000"/>
+        <cc:async-mediation id="AsyncMediation4000" routes-to="SetHeader00" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" output="message" input="variable" input-variable="Report.Output" url="INT349_UnpostJournal.xsl"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr001000"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="GetErr001000" routes-to="CallAuditErr01000" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                    <cc:expression>props['error.summary'] = 'Error occured during unposting of Journal.please check error message'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr01000" store-message="none" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/Audit"/>
+        <cc:async-mediation id="SetHeader00" routes-to="Unpost-Journal-WWS" execute-steps-when="props['lp.validation.mode'] == true || props['lp.validation.mode'] == 1" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="X-Validate-Only" value="1"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr001000"/>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="Unpost-Journal-WWS" routes-response-to="UnSetHeader00" application="Financial_Management" version="@{props['attr.ws.version']}"/>
+        <cc:async-mediation id="UnSetHeader00" routes-to="CallAuditErr010000" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:set-headers id="SetHeaders">
+                    <cc:remove-headers/>
+                    <cc:add-headers/>
+                </cc:set-headers>
+                <cc:eval id="Eval">
+                    <cc:expression>props['error.summary'] = 'Journal Unposted Successfully.'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr010000" store-message="none" endpoint="vm://INT349_Cancel_Requisition_Lines_for_GAH/Audit"/>
+	</cc:assembly>
+
+</beans>

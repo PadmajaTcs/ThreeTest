@@ -1,0 +1,272 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.37">
+        <cc:workday-in id="StartHere" routes-to="InitVariables">
+            <cc:integration-system name="INT348_PATEO_Charges_Interns">
+        <cloud:param name="Worker">
+          <cloud:type>
+            <cloud:class-report-field description="Worker" type="WID" singular="true">ec614fb7912d465cab2f18552f45ba96</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="ExtRefID">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT349_PATEO_Charges_Interns_Map">
+          <cloud:attribute name="Journal Source">
+            <cloud:type>
+              <cloud:class-report-field description="Journal Source" type="WID" singular="true">d323fd210e371000228b0fee7eda0000</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Living Allowance (Debit)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Lunch Allowance (Debit)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Insurance (Debit)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Clearing Account (Credit)">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT348_PATEO_Charges_Interns_RS">
+          <cloud:report-alias description="INT348 - PATEO Charges Interns" name="INT348_PATEO_Charges">
+            <cloud:report-reference description="INT348 - PATEO Charges Interns" type="WID">aa10ba222d0310002c893e5e89b90000</cloud:report-reference>
+          </cloud:report-alias>
+          <cloud:report-alias description="INT348 - Journals" name="INT349_Journals">
+            <cloud:report-reference description="INT348 - Journals" type="WID">0054367289361001a4f5a6beb7250000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:sync-mediation id="InitVariables" routes-to="CallCreateJournals">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['currentDate']= util.currentDateAsString('Europe/Paris').substring(0, 10)</cc:expression>
+                    <cc:expression>props['ia.JournalSource']=intsys.getAttributeReferenceData('Journal Source', 'WID')</cc:expression>
+                    <cc:expression>props['pWorker']= lp.getReferenceData('Worker', 'WID')</cc:expression>
+                    <cc:expression>props['pExtRefID'] = lp.getSimpleData('ExtRefID')</cc:expression>
+                    <cc:expression>props['ia.LivingAllowance']=intsys.getAttributeReferenceData('Living Allowance (Debit)', 'WID')</cc:expression>
+                    <cc:expression>props['ia.LunchAllowance']=intsys.getAttributeReferenceData('Lunch Allowance (Debit)', 'WID')</cc:expression>
+                    <cc:expression>props['ia.Insurance']=intsys.getAttributeReferenceData('Insurance (Debit)', 'WID')</cc:expression>
+                    <cc:expression>props['ia.ClearingAccount']=intsys.getAttributeReferenceData('Clearing Account (Credit)', 'WID')</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>******************* Initialize Attributes ******************&#xD;
+props['pWorker']: @{props['pWorker']}&#xD;
+props['pExtRefID']: @{props['pExtRefID']}&#xD;
+&#xD;
+***********************************************************</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:store id="Store" input="variable" input-variable="cloud-log-content" createDocumentReference="true" title="CloudLog.html"/>
+                <cc:cloud-log id="Closing" level="info" message="Process Completed. "/>
+            </cc:response-steps>
+        </cc:sync-mediation>
+        <cc:workday-out-rest id="RaaS_INT348_Journal" routes-response-to="StoreRaaS" extra-path="@{intsys.reportService.getExtrapath('INT349_Journals')}?External_Reference_ID=@{props['pExtRefID']}"/>
+        <cc:async-mediation id="StoreRaaS" routes-to="CancelJournal">
+            <cc:steps>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="Interns.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="CreateJournals" routes-to="RaaS_INT348"/>
+        <cc:local-out id="CallCreateJournals" execute-when="props['pWorker'] == empty and props['pExtRefID'] == empty" routes-response-to="CallCancelJournal" endpoint="vm://INT348_PATEO_Charges_Interns1/CreateJournals"/>
+        <cc:async-mediation id="ProcessJournals" routes-to="SplitByJournal" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="INT348_Journals.xsl"/>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="Journals.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage"/>
+        </cc:async-mediation>
+        <cc:splitter id="SplitByJournal">
+            <cc:sub-route name="JournalPairs" routes-to="AsyncMediation"/>
+            <cc:xml-stream-splitter xpath="/File/ProcessJournals/wd:Submit_Accounting_Journal_Request"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation" routes-to="WorkdayOutSoap" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="JournalPair.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage0"/>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="WorkdayOutSoap" routes-response-to="LogResponse" application="Financial_Management" version="v41.2"/>
+        <cc:local-out id="PutIntegrationMessage" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="' error occured while processing Journals: ' + context.getErrorMessage()"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage0" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="' error occured while posting Journals: ' + context.getErrorMessage()"/></cc:local-out>
+        <cc:workday-out-soap id="WorkdayOutSoap0" routes-response-to="LogResponse0" application="Financial_Management" version="v41.2"/>
+        <cc:local-out id="PutIntegrationMessage00" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="' error occured while cancelling journal: ' + context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation0" routes-to="WorkdayOutSoap0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="JournalPair.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage00"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage1" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="' error occured while cancelling journal: ' + context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="CancelJournal" routes-to="AsyncMediation0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="CancelJournal.xsl"/>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="Journals.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage1"/>
+        </cc:async-mediation>
+        <cc:local-in id="CancelJournals" routes-to="RaaS_INT348_Journal"/>
+        <cc:local-out id="CallCancelJournal" execute-when="props['pExtRefID'] != empty" routes-response-to="CallAmendJournal" endpoint="vm://INT348_PATEO_Charges_Interns1/CancelJournals"/>
+        <cc:async-mediation id="LogResponse">
+            <cc:steps>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>xxxxxxxxx Web Service RESPONSE xxxxxxxxxx</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['WID']= parts[0].xpath('/env:Envelope/env:Body/wd:Submit_Accounting_Journal_Response/wd:Accounting_Journal_Reference/wd:ID[@wd:type=&quot;WID&quot;]');</cc:expression>
+                    <cc:expression>props['JournalID']= parts[0].xpath('/env:Envelope/env:Body/wd:Submit_Accounting_Journal_Response/wd:Accounting_Journal_Reference/wd:ID[@wd:type=&quot;Accounting_Journal_ID&quot;]');</cc:expression>
+                </cc:eval>
+                <cc:log id="Log00">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>xxxxxxxxx Web Service VARIABLES xxxxxxxxxx&#xD;
+props['WID']: @{props['WID']}&#xD;
+props['JournalID']: @{props['JournalID']}</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:cloud-log id="LogWID" header="Journal posted" level="info" message="WID" message-details="@{props['WID']}" output-file-type="HTML"/>
+                <cc:cloud-log id="LogJournalID" header="Journal posted" level="info" message="Journal ID" message-details="@{props['JournalID']}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="RaaS_INT348" routes-response-to="StoreRaaS0" extra-path="@{intsys.reportService.getExtrapath('INT348_PATEO_Charges')}"/>
+        <cc:async-mediation id="StoreRaaS0" routes-to="ProcessJournals">
+            <cc:steps>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="Interns.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="AmendJournal" routes-to="RaaS_INT348_Worker0"/>
+        <cc:workday-out-rest id="RaaS_INT348_Worker0" routes-response-to="StoreRaaS1" extra-path="@{intsys.reportService.getExtrapath('INT348_PATEO_Charges')}?Worker!WID=@{props['pWorker']}"/>
+        <cc:async-mediation id="StoreRaaS1" routes-to="ProcessJournals0">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="v.stored" title="Interns.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="ProcessJournals0" routes-to="AsyncMediation00" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="AmendJournal.xsl"/>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="Journals.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage2"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage2" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="' error occured while amending journal: ' + context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation00" routes-to="WorkdayOutSoap00" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="JournalPair.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage000"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage000" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="' error occured while amending journal: ' + context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:workday-out-soap id="WorkdayOutSoap00" routes-response-to="LogResponse00" application="Financial_Management" version="v41.2"/>
+        <cc:local-out id="CallAmendJournal" execute-when="props['pWorker'] != empty" endpoint="vm://INT348_PATEO_Charges_Interns1/AmendJournal"/>
+        <cc:async-mediation id="LogResponse0">
+            <cc:steps>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>xxxxxxxxx Web Service RESPONSE xxxxxxxxxx</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['WID']= parts[0].xpath('/env:Envelope/env:Body/wd:Submit_Accounting_Journal_Response/wd:Accounting_Journal_Reference/wd:ID[@wd:type=&quot;WID&quot;]');</cc:expression>
+                    <cc:expression>props['JournalID']= parts[0].xpath('/env:Envelope/env:Body/wd:Submit_Accounting_Journal_Response/wd:Accounting_Journal_Reference/wd:ID[@wd:type=&quot;Accounting_Journal_ID&quot;]');</cc:expression>
+                </cc:eval>
+                <cc:log id="Log00">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>xxxxxxxxx Web Service VARIABLES xxxxxxxxxx&#xD;
+props['WID']: @{props['WID']}&#xD;
+props['JournalID']: @{props['JournalID']}</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:cloud-log id="LogWID" header="Journal cancelled" level="info" message="WID" message-details="@{props['WID']}" output-file-type="HTML"/>
+                <cc:cloud-log id="LogJournalID" header="Journal cancelled" level="info" message="Journal ID" message-details="@{props['JournalID']}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="LogResponse00">
+            <cc:steps>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>xxxxxxxxx Web Service RESPONSE xxxxxxxxxx</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['WID']= parts[0].xpath('/env:Envelope/env:Body/wd:Submit_Accounting_Journal_Response/wd:Accounting_Journal_Reference/wd:ID[@wd:type=&quot;WID&quot;]');</cc:expression>
+                    <cc:expression>props['JournalID']= parts[0].xpath('/env:Envelope/env:Body/wd:Submit_Accounting_Journal_Response/wd:Accounting_Journal_Reference/wd:ID[@wd:type=&quot;Accounting_Journal_ID&quot;]');</cc:expression>
+                </cc:eval>
+                <cc:log id="Log00">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>xxxxxxxxx Web Service VARIABLES xxxxxxxxxx&#xD;
+props['WID']: @{props['WID']}&#xD;
+props['JournalID']: @{props['JournalID']}</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:cloud-log id="LogWID" header="Journal amended" level="info" message="WID" message-details="@{props['WID']}" output-file-type="HTML"/>
+                <cc:cloud-log id="LogJournalID" header="Journal amended" level="info" message="Journal ID" message-details="@{props['JournalID']}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="lpn-generate" doc:id="8c9a92b7-b9d9-4296-b4ae-75a957d59a69" >
+		<logger level="INFO" doc:name="Start LPN" doc:id="8ec49fc4-a26c-4372-bc53-d0d700135aad" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start LPN results&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="25156a41-8ba4-4b2c-b00d-9cd61e6cbbaf" variableName="startTime" />
+		<ee:transform doc:name="group by action" doc:id="381458c4-af36-4a75-b1e3-7f7f5e35d8fe">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload.records groupBy $.action]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+		<scatter-gather doc:name="Scatter-Gather" doc:id="979641a4-e67c-4e4d-9ee8-fc8c5dd90367" >
+			<route >
+				<choice doc:name="Choice" doc:id="d3797031-4335-4190-aa12-1e5edca0d6c3">
+					<when expression='#[!isEmpty(payload["create"])]'>
+						<ee:transform doc:name="request" doc:id="f5499833-1399-400e-8730-89a30375654f">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+records: payload["create"] map {
+	lpnNumber: $.LPN.lpnNumber,
+	lpnEnterpriseName: $.LPN.lpnEnterpriseName,
+	description: $.LPN.description,
+	site: $.site,
+	location: $.location,
+	volume: $.dimensions.volume,
+	volumeUOM: $.dimensions.volumeUOM,
+	weight: $.dimensions.weight,
+	weightUOM: $.dimensions.weightUOM,
+	length: $.dimensions.length,
+	width: $.dimensions.width,
+	height: $.dimensions.height,
+	dimensionUOM: $.dimensions.dimensionUOM
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<http:request method="POST" doc:name="Request LPN" doc:id="4b9cb2e3-7412-4c4d-8088-9036e3876f88" config-ref="Picklist_HTTP_Request_configuration" path="${one.lpn.create.path}">
+				<reconnect count="3" />
+				<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+			</http:request>
+			</when>
+		</choice>
+			</route>
+			<route >
+				<choice doc:name="Choice" doc:id="6460ae0b-ef34-48b1-9f03-9f0e346826d3">
+					<when expression='#[!isEmpty(payload["update"])]'>
+						<ee:transform doc:name="request" doc:id="c00960cb-409b-4deb-8c1e-11d75b9d286f">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+records: payload["update"] map {
+	lpnNumber: $.LPN.lpnNumber,
+	lpnEnterpriseName: $.LPN.lpnEnterpriseName,
+	description: $.LPN.description,
+	site: $.site,
+	location: $.location,
+	volume: $.dimensions.volume,
+	volumeUOM: $.dimensions.volumeUOM,
+	weight: $.dimensions.weight,
+	weightUOM: $.dimensions.weightUOM,
+	length: $.dimensions.length,
+	width: $.dimensions.width,
+	height: $.dimensions.height,
+	dimensionUOM: $.dimensions.dimensionUOM
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<http:request method="POST" doc:name="Request LPN" doc:id="2042389b-d70f-4595-a703-66961af20c1b" config-ref="Picklist_HTTP_Request_configuration" path="${one.lpn.update.path}">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+				</http:request>
+					</when>
+				</choice>
+			</route>
+		</scatter-gather>
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="70c9bcf1-128e-4241-a038-a38ff9f6bf5e" variableName="endTime" />
+		<ee:transform doc:name="Response" doc:id="ba3e460a-3167-44bf-9371-ff88af109e50" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere", indent=false
+var lpn = flatten(payload..payload..records)
+---
+if (!isEmpty(lpn))
+{
+	records: sizeOf(lpn),
+	duration: vars.endTime - vars.startTime,
+	data: lpn map {
+		location: $.location,
+		dimensions:{
+			volume: $.volume,
+			volumeUOM: $.volumeUOM,
+			weight: $.weight,
+			weightUOM: $.weightUOM,
+			length: $.length,
+			width: $.width,
+			height: $.height,
+			dimensionUOM: $.dimensionUOM			
+		},
+		LPN: {
+			lpnNumber: $.lpnNumber,
+			lpnEnterpriseName: $.lpnEnterpriseName,
+			description: $.description
+		}		
+	}
+
+}
+else {}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End LPN" doc:id="553f1102-2d4e-4f02-9564-b01bb8cf1b8f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End LPN results&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="lpn-validate" doc:id="66c4328b-e789-4987-bec1-477972a7b885" >
+		<logger level="INFO" doc:name="Start validate LPN" doc:id="a580b60f-f8a4-42ab-8072-235ada299b59" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start validate LPN results&quot;&#10;}]" />
+		<ee:transform doc:name="request" doc:id="691c5641-dce3-4375-9898-96249c1dbbc6">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+filters: {
+	lpnNumber: payload.lpn.lpnNumber,
+	lpnEnterpriseName: payload.lpn.lpnEnterpriseName,
+	location: payload.location
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+		<http:request method="POST" doc:name="Request validate LPN" doc:id="ee89129a-2545-426d-85bc-30c706898893" config-ref="Picklist_HTTP_Request_configuration" path="${one.lpn.validate.path}">
+							<reconnect count="3" />
+							<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+							<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.oneCore.config.clientSecret"),
+	"Authorization" : vars.eventQueryParams.loginToken,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.oneCore.config.clientId")
+}]]]></http:headers>
+						</http:request>
+		<ee:transform doc:name="set status" doc:id="89c93f9d-f030-434d-af0e-8a67a53e05f3" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="httpStatus" ><![CDATA[%dw 2.0
+output application/java
+---
+attributes.statusCode]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End validate LPN" doc:id="29444478-27f9-409f-87a2-882663d4c5d0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End validate LPN results&quot; &#10;}]" />
+	</sub-flow>	
+</mule>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	<sub-flow name="expense-reports-implementation" doc:id="6d8d1d48-1cf8-406e-b6be-71218847f339" >
+		<logger level="INFO" doc:name="start logger" doc:id="26449fa9-30a7-4606-9360-5c78080c117f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Expense Reports Event processing from SAP Concur to papi-bms-eventqueue&quot; &#10;}]" />
+		<set-variable doc:name="integration id" doc:id="d29c55ec-f6a7-4468-856c-a9c7adaafaab" variableName="intId" value='${integrationId.338aa}'/>
+		<set-variable value='#[if ((payload.facts.stepCode == "PEXV1") or (payload.facts.stepCode == "PEXV2"))&#10;(lower(payload.facts.stepCode)) &#10;else if &#10;((payload.facts.stepCode == "RECALL") or (payload.facts.stepCode == "SENDBACK"))&#10;"delinquent" &#10;else &#10;null]' doc:name="event type" doc:id="414b3bb6-0597-4985-8409-ea1d44d869ae" variableName="eventType" />
+		<choice doc:name="route based on event type" doc:id="e7219c11-8dec-4cb6-80d5-648d38b939a6" >
+			<when expression='#[vars.eventType != null]'>
+				<logger level="INFO" doc:name="start call papi bms eventqueue generic event publish" doc:id="771d66c9-0cf3-4f9c-b8b1-4c54e328befb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Call PAPI BMS EventQueue: HTTPS://${papi.eventQueue.config.host}:${papi.eventQueue.config.port}${papi.eventQueue.config.basePath}${papi.eventQueue.resources.genericEventPublish.path}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="call papi bms eventqueue generic event publish" doc:id="8047f73f-8786-4bc5-8d55-def6dcdb2df4" config-ref="HTTP_Request_configuration_PAPI_EVENTQUEUE" path="${papi.eventQueue.resources.genericEventPublish.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id' default vars.defaultapplicationid,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+					<http:query-params ><![CDATA[#[output application/java
+---
+{
+	intId: vars.intId,
+	eventType: vars.eventType
+}]]]></http:query-params>
+		</http:request>
+				<logger level="INFO" doc:name="end call papi bms eventqueue generic event publish" doc:id="d79a648c-9363-4f83-842d-bfe107453a19" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Call PAPI BMS EventQueue&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no valid event to publish to event queue" doc:id="e4bb1e37-e978-441a-aa96-bf66f696a9d4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Not a Valid Event from SAP Concur to publish to papi-bms-eventqueue&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end logger" doc:id="2887da81-3dda-4b85-a151-e8de967cc52b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Expense Reports Event processing from SAP Concur&quot; &#10;}]" />
+	</sub-flow>
+</mule>

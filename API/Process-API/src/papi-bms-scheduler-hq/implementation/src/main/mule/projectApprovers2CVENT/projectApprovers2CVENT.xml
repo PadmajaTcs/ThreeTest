@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="project-approvers-to-cvent" doc:id="26e18d25-d5c1-410f-b32e-ad92368cde25" maxConcurrency="1">
+    <scheduler doc:name="project approvers to cvent scheduler" doc:id="73b1736c-3d06-4190-9916-b65ebf3d3b60">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2cvent.projectApprovers2CVENT}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="2a63efc3-9fe2-4065-9311-f9bed4e70b7f">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="57fd6044-936c-41a7-b317-28a016e76dca">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.projectApprovers2CVENT as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler project approvers to cvent" doc:id="a7c8e440-a759-46ec-8c36-7e1aba66c81c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of flow Scheduled project approvers from gsm to cvent&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table INT1055" doc:id="00d590ea-7a88-44c5-9a96-5f465e2f6ebf">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1055",
+	"action": "Sync project approvers from gsm to cvent",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/projectApprovers2CVENT/projectApprovers2CVENT.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="9663b1f2-9a68-4dc8-96dc-0b795d19ad9a" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="8c91a23d-7c09-4b58-a2f4-b4078887cef3" name="azurestorageFlow"/>
+        <flow-ref doc:name="project approvers to cvent flow reference" doc:id="d039cd08-5755-4260-9e1d-fe79f8efe14d" name="project-approvers-to-cvent-subflow"/>
+        <logger level="INFO" doc:name="end scheduler project approvers to cvent" doc:id="61018ed5-14aa-409f-beb7-012c8077e1b6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of flow Scheduled project approvers from gsm to cvent&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler project approvers to cvent" doc:id="85e6e243-7832-4b18-a10f-bd13ea231348" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled project approvers from gsm to cvent because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="project-approvers-to-cvent-subflow" doc:id="d09e21dd-7394-4994-9170-63fcb3a6d427">
+    <logger level="INFO" doc:name="start sub flow project approvers to cvent" doc:id="513873ef-4800-4cb1-815f-fc355488cc89" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of sub flow project approvers from gsm to cvent&quot; &#10;}]"/>
+    <set-variable value="${integrationId.1055}" doc:name="integration id" doc:id="2695adba-0dfc-4be4-b224-62a4af8ae436" variableName="intId"/>
+    <http:request method="GET" doc:name="get meeting ids to sapi extsys core" doc:id="e5428d65-63c3-4bd7-bc2d-401d70243859" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.projectApprovers2CVENT.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+    </http:request>
+    <choice doc:name="delta data ?" doc:id="081d5c4e-be06-4cd8-95db-6002ca38965e">
+      <when expression="#[!isEmpty(payload)]">
+        <set-variable value="#[[]]" doc:name="consolidate payload" doc:id="3265c679-7b42-4b31-8ae1-e252112b37b5" variableName="conPayload"/>
+        <foreach doc:name="For Each" doc:id="ed724595-ea1a-47c4-a88b-eb82d45a3f77">
+          <set-variable value="#[payload]" doc:name="for each payload" doc:id="0abdda5f-0659-46b1-9fa6-0f1ef9b77841" variableName="orgPayload"/>
+          <set-variable value="#[%dw 2.0&#10;import * from dw::core::URL&#10;output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  propertyName: &quot;jsonPayload&quot;,&#10;  propertyValue: encodeURI(write(payload, &quot;application/json&quot;, indent: false) as String)&#10; }]" doc:name="query params for gsm invocation" doc:id="186daae3-e029-4f83-9d0c-4efa827d09c8" variableName="queryParams"/>
+          <try doc:name="Try" doc:id="dfcb25fa-71dd-4968-a1b2-da77d8b3a325">
+            <flow-ref doc:name="fetch data from gsm" doc:id="69c199bb-0754-4c2a-96da-1d7232862654" name="request-sapi-gsm-genericoutbound"/>
+            <ee:transform doc:name="gsm response" doc:id="31d4df2b-f4df-4ca7-bb53-748b9d94f180">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+if(payload.opPa1ErrorMesg != null or payload.opPa2ErrorMesg != null or payload.opPa3ErrorMesg != null)
+	payload ++
+	{
+	meetingId: vars.orgPayload.meetingId,
+	status: "E",
+	error: "Error Message received from GSM for Project Approvers field"
+	}
+
+else payload]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <error-handler>
+              <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="cc376dfe-b73a-4780-ab1a-4b0441ca1c7d">
+                <set-payload value="#[output application/json&#10;---&#10;{&#10; meetingId: vars.orgPayload.meetingId,&#10; status: &quot;F&quot;,&#10; error: &quot;Failure received from GSM Stored Procedure Invocation&quot;&#10;}]" doc:name="failure payload" doc:id="55f87bf9-a151-46d9-8946-e56e8d308558"/>
+              </on-error-continue>
+            </error-handler>
+          </try>
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.conPayload + payload]" doc:name="consolidate payload" doc:id="c249a8f0-2b7f-46ed-9365-1a71c90ac0a0" variableName="conPayload"/>
+        </foreach>
+        <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.conPayload]" doc:name="payload for extsys" doc:id="34f4f598-f005-4af0-a7a1-b3e05cf622c2"/>
+        <logger level="INFO" doc:name="before calling sapi extsys core" doc:id="8d4f81e6-2328-4cc8-9977-043180bbab79" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling sapi-extsys-core for post project approvers to cvent&quot;&#10;}]"/>
+        <http:request method="POST" doc:name="post meeting approvers to sapi extsys core" doc:id="ceae4bc6-d9c3-4246-983d-3481bae6159e" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.projectApprovers2CVENT.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+        </http:request>
+        <logger level="INFO" doc:name="aftercalling sapi extsys core" doc:id="f0e768a9-599a-4396-a9b4-59de549c238b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;after calling sapi-extsys-core for post project approvers to cvent&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no delta data from cvent" doc:id="fa5ccda4-0db0-4024-8f4c-aa7ad2538d0b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No delta data from cvent&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end sub flow project approvers to cvent" doc:id="d37fcea7-6d9d-4101-8d81-0d4595390fa2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of sub flow project approvers from gsm to cvent&quot; &#10;}]"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="68bbff91-94ed-4749-a4b9-c033197f01de">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1055] [Project Approvers from GSM to CVENT] [ERROR}&quot;]" doc:name="emailSubject" doc:id="d0f4ce6e-b61f-40f4-9729-3a537d4d2f50" variableName="emailSubject"/>
+        <set-variable value="${email.projectApprovers2CVENT.fromAddress}" doc:name="emailFromAddress" doc:id="1b0a3672-8c7e-4dce-95a1-cf40660e02bf" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.projectApprovers2CVENTMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="5bd795a5-2f11-4998-81ef-7f562a52d6c2" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="0716f499-f7ad-46bd-906e-ee021e5d3015">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[{
+	notificationCategory: "ERROR",
+	integrationId: "1055",
+	integrationAction: "Project Approvers from GSM to CVENT",
+	messageInfo: ((error.description default "") ++ if(error.errorMessage.payload.detail != null) (" - "  ++ (error.errorMessage.payload.detail default "") ++ " - "  ++ (error.errorMessage.payload.previousErrors.errordescription default "")) else ""),
+	messageDetails: "Failure occurred during the process.",
+	transactionDetails: "<strong><u>Transaction details</u>: </strong>",
+	fileName:  "/papi-bms-scheduler-hq/implementation/src/main/mule/projectApprovers2CVENT/projectApprovers2CVENT.xml",
+	messageUniqueId: "214a431b-ffca-47a7-a5bd-eea45aedc81d"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="bb0884ff-6f05-4d3a-b4f7-ded34bf1b8fa">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="fbbb356e-15b3-4d33-8cc4-0cb947461499" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

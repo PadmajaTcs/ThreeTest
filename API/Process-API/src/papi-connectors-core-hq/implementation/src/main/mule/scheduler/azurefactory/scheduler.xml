@@ -1,0 +1,1747 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	 xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+<!-- [STUDIO:"processAzureFactoryJobsFlow"]	<flow name="processAzureFactoryJobsFlow" doc:id="a5e49f3a-1cfe-4ed2-b0a0-a463ba8b6470" maxConcurrency="1">
+		<scheduler doc:name="Scheduler" doc:id="7655d08c-546c-44e3-9413-12d81acc3dd9" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="30" startDelay="60" timeUnit="MINUTES"/>
+			</scheduling-strategy>
+		</scheduler>
+<!&#45;&#45; [STUDIO:"INT372, INT3, INT5, INT104"]		<logger level="INFO" doc:name="INT372, INT3, INT5, INT104" doc:id="9d7f1edf-1a85-45b8-ba0d-47daf8637f5b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="2a0900a9-e07a-4c40-8009-592f8ba4cbee" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="call processAzureFactoryJobsFlowRun" doc:id="dec97d45-2df0-4a1d-9204-e8ac9d344a8b" name="processAzureFactoryJobsFlowRun"/>
+	
+</flow> [STUDIO] -->
+	<flow name="processAzureFactoryJobsFlowRun" doc:id="39b91203-e9ed-4622-883f-cc06f79ad589" maxConcurrency="1">
+<!-- [STUDIO:"called by papi-bms-scheduler and by FromONEsftplistenerFlow"]				<logger level="INFO" doc:name="called by papi-bms-scheduler and by FromONEsftplistenerFlow" doc:id="7409b1c1-4e91-4aaa-8e00-b2d94e317a51" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Scheduler only for testing purpose. Delete me!"]		<scheduler doc:name="Scheduler only for testing purpose. Delete me!" doc:id="69c18411-c8ce-452a-87fc-cd762eef4450" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="50" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler> [STUDIO] -->
+<!-- [STUDIO:"Start Scheduled Processing Azure Factory Files"]		<logger level="INFO" doc:name="Start Scheduled Processing Azure Factory Files" doc:id="110621f8-0c83-4792-b3ed-6ec613ec6b42" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Processing Azure Factory Files&quot; &#10;}]" /> [STUDIO] -->
+				<logger level="INFO" doc:name="Logger" doc:id="2e02a3f5-5e1b-40fc-a148-ece0618e0134" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Processing Azure Factory Files (c3d90776-074c-4ad9-b6e2-a9e727c570d7)&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Get data from object store" doc:id="0fcd120a-4e4c-43d8-a0a9-50ea3e54d109" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+					<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "objecttype": Mule::p('objecstoretypes.azurefactoryfiles.type')
+    }]]]></http:query-params>
+				</http:request>
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="save payload into objectstorecontent" doc:id="3b672849-fc26-4eda-9f2e-300f66ee2e5b" variableName="objectstorecontent" />
+				<foreach doc:name="For Each" doc:id="e373e537-9556-4e20-8d56-6a0ede632027" collection="#[vars.objectstorecontent]">
+					<set-variable value='#[payload.uniquekey default "unknown"]' doc:name="set wdseqid" doc:id="040d0238-9196-4153-85e0-7eb9b4a179d9" variableName="wdseqid" />
+					<set-variable value='#[payload.uid default "unknown"]' doc:name="set uid" doc:id="58428700-3215-4de8-89cf-037f997d7e1a" variableName="uidobjectstore" />
+			<set-variable value='#[payload.objectproperties.intid default "unknown"]' doc:name="Set currentIntId" doc:id="adf6f92f-76a2-4d8a-bef3-4154ca715ca8" variableName="currentIntId" />
+<!-- [STUDIO:"Set savecurrentobjectpropertie"]			<set-variable value="#[payload.objectproperties default {}]" doc:name="Set savecurrentobjectpropertie" doc:id="c0b76aa8-68cb-4b60-9a4c-54b8e5f8e607" variableName="savecurrentobjectpropertie"/> [STUDIO] -->
+			<ee:transform doc:name="prepare payload for object store" doc:id="90c7091a-ac94-42f7-945e-1903349366bf">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240429 - jerome carton - update the status of the file being processed
+ * wdseqid, newobjectproperties
+ * 20240530 - jerome carton - added list of recipients: passing null value from here
+ */
+---
+utilities::manageObjectStore::InitObjectStorebyObject(vars.wdseqid, Mule::p('objecstoretypes.azurefactoryfiles.type'), payload.objectproperties default {}, {})
+
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+					<ee:transform doc:name="calculate current status" doc:id="a7fa471d-f6a4-47f3-b7c0-ea8bd34395e5">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="currentstatus"><![CDATA[%dw 2.0
+import isNumeric from dw::core::Strings
+output application/json
+/*
+ * 20240429 - jerome carton - calculate values for expiration and calculate if the job is completed
+ * Do not use vars.payloadobjectstore as it does not contain additional values from Object store (date added)
+ * 20240530 - jerome carton - added timeouts from json file
+ * 20240605 - jerome carton - calculate allsuccessONE properly
+ * 20240710 - jerome carton - fixed issue when payload.objectproperties.isExpiredAfterMinutes is not defined properly
+ */
+fun isValidNumber(str, defaultvalue) =
+if (isNumeric(str))
+    if ((str as Number) < 60)
+        if ((str as Number) >= 0)
+            str as Number
+        else
+            defaultvalue
+    else
+        defaultvalue
+else
+    defaultvalue
+var isExpiredAfter = isValidNumber(payload.objectproperties.isExpiredAfterMinutes,vars.globalconfigvariable.Notifications.azureFactory.isExpiredAfterMinutes)
+var sendNotificationEvery = isValidNumber(payload.objectproperties.sendNotificationEveryMinutes,vars.globalconfigvariable.Notifications.azureFactory.sendNotificationEveryMinutes)
+var isExpiredAfterPeriod = ("PT" ++ isExpiredAfter ++ "M") as Period
+var sendNotificationEveryPeriod = ("PT" ++ sendNotificationEvery ++ "M") as Period
+var numbersuccessONE = sizeOf((payload.objectproperties.files.statusfromONE default []) filter ($==Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.extensionfileforsuccessfilefromONE')))
+var numbernonsuccess = sizeOf(payload.objectproperties.files.status filter $ != Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.fileProcessingCompletedByONE'))
+var numbersuccess = sizeOf(payload.objectproperties.files.status filter $ == Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.fileProcessingCompletedByONE'))
+var totalrecords = sizeOf(payload.objectproperties.files)
+var numberpendingONE = sizeOf((payload.objectproperties.files.statusfromONE default []) filter ($==""))
+---
+{
+"isExpiredAfter": isExpiredAfter,
+"sendNotificationEvery": sendNotificationEvery,
+"isExpired": if (now() > ((payload.dateadded as DateTime) + isExpiredAfterPeriod)) "yes" else "no",
+"dateadded": payload.dateadded,
+"dateexpired": (payload.dateadded as DateTime) + isExpiredAfterPeriod,
+"notificationToBeSent": if (now() > ((payload.objectproperties.lastupdate as DateTime) + sendNotificationEveryPeriod)) "yes" else "no",
+"lastupdate": payload.objectproperties.lastupdate,
+"nextnotification": (payload.objectproperties.lastupdate as DateTime) + sendNotificationEveryPeriod,
+"nonsuccess": numbernonsuccess,
+"success": numbersuccess,
+"totalrecord": totalrecords,
+"numbersuccessONE": numbersuccessONE,
+"numberpendingONE": numberpendingONE,
+"allsuccessONE": if (numbersuccessONE == totalrecords) "yes" else "no",
+"gobalstatus": payload.objectproperties.gobalstatus
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+			<logger level="INFO" doc:name="Scheduled Processing Azure Factory Files (check payload for calculated status)" doc:id="208da41f-d0d9-4f07-b01b-23458c10be6d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: check payload for object store value. UIDDEBUGAZUREFACTORY=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;. currentstate=&quot; ++ write(vars.currentstatus default {}, &quot;application/json&quot;) &#10;}]" />
+			<choice doc:name="Choice" doc:id="a74720c8-83dc-4fa2-a513-1d2e53d78b77">
+					<when expression="#[vars.currentstatus.numberpendingONE == 0 and vars.currentstatus.totalrecord != 0]">
+						<logger level="INFO" doc:name="all jobs success" doc:id="2840b99f-368c-406f-b7a2-a45922936d30" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: all jobs success. uid=&quot; ++ (vars.uidobjectstore default &quot;&quot;) ++ &quot;, id=&quot; ++ (vars.wdseqid default &quot;&quot;) &#10;}]" />
+							<choice doc:name="Choice" doc:id="33670ff4-3530-47dd-adf0-089c9098e6e5">
+						<when expression='#[vars.currentstatus.allsuccessONE == "yes"]'>
+							<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.currentIntId ++ &quot;]  [Informative] [Files processed successfully]&quot;]" doc:name="emailSubject" doc:id="65a48985-75ce-4e66-8cea-e2c548db76e6" variableName="emailSubject" />
+							<set-variable value="#[(payload.objectproperties.notifyOnSuccess default (vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;)) as String splitBy(';')]" doc:name="emailToAddress" doc:id="e5bdd7f6-a8e3-41b4-8573-3768404b4b8e" variableName="toAddress" />
+							<set-variable value="#[output application/json&#10;---&#10;payload  default {} ++ vars.currentstatus default {}]" doc:name="emailAttachment" doc:id="0dd4f123-6601-41b6-a472-57d7debd5517" variableName="emailAttachment" />
+							<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="2a172034-d5de-45fd-807d-54dd2b303346" variableName="attachmentName" />
+							<ee:transform doc:name="Prepare email body" doc:id="83ef3a81-8ed3-424b-b184-d59fc1a94d2f">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ * 20251126 - aurelia cadar - more info in transaction details
+ */
+//var payloadAsString = write(payload, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+//var payloadAsString2 = write(vars.currentstatus, "application/json")
+//var TransactionDetails2 = payloadAsString2 replace "\n" with "<br>" replace "\"" with "&quot;"
+var paylodfiles = payload.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(paylodfiles, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "All files have been successfully processed",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday/External ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>
+    Workday File: " ++ (payload.objectproperties.workdayfile default "") ++ "<br>
+    Global Status: " ++ (payload.objectproperties.gobalstatus default "") ++ "<br>
+<br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "f3259d0d-09d3-466a-8425-51bc3574aeb7"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						</when>
+						<otherwise >
+							<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.currentIntId ++ &quot;]  [Error] [Files processed with error]&quot;]" doc:name="emailSubject1" doc:id="dfafb751-1cd5-4f89-9da6-25f570547978" variableName="emailSubject" />
+							<set-variable value="#[(payload.objectproperties.notifyOnError default (vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;)) as String splitBy(';')]" doc:name="emailToAddress" doc:id="c79264b5-4285-49f3-ac42-dc39f3125df9" variableName="toAddress" />
+							<set-variable value="#[output application/json&#10;---&#10;payload  default {} ++ vars.currentstatus default {}]" doc:name="emailAttachment" doc:id="0f24f11e-e18b-4e52-9049-c05a407198c0" variableName="emailAttachment" />
+							<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="6b3624cd-1f49-4e08-8209-ce33f6083b59" variableName="attachmentName" />
+							<ee:transform doc:name="Prepare email body1" doc:id="c18d3974-d3ac-4102-a59e-d64ab1bb2d38">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ * 20251126 - aurelia cadar - more info in transaction details
+ */
+//var payloadAsString = write(payload, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+//var payloadAsString2 = write(vars.currentstatus, "application/json")
+//var TransactionDetails2 = payloadAsString2 replace "\n" with "<br>" replace "\"" with "&quot;"
+var paylodfiles = payload.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(paylodfiles, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "All files have been processed but some of them (or all) are in error",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday/External ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>
+    Workday File: " ++ (payload.objectproperties.workdayfile default "") ++ "<br>
+    Global Status: " ++ (payload.objectproperties.gobalstatus default "") ++ "<br>
+<br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "aa7bfb21-7ea7-4461-a0e1-efe166e1eac6"
+}]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+						</otherwise>
+					</choice>
+					<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="8bdace0e-ec26-4334-8e40-349e928eda7b" name="schedulerSendEmail_Flow" />
+							<http:request method="GET" doc:name="Delete object from object store" doc:id="4313f719-009c-47db-b09c-64268fcbcb8d" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+								<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+								<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": "delete",
+        "propertyvalue": vars.uidobjectstore
+    }]]]></http:query-params>
+							</http:request>
+<logger level="INFO" doc:name="Object deleted from the object store" doc:id="919cf898-ddf9-4b6f-a84e-f29822df183d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: no files to process. Object deleted from the object store&quot; &#10;}]" />
+					<!-- [STUDIO:"update status of file from payload for obhject store"]							<ee:transform doc:name="update status of file from payload for obhject store" doc:id="7abee8ce-62a8-4e8b-9b2e-cc1fe07c64ee" >
+								<ee:message />
+								<ee:variables >
+									<ee:set-variable variableName="payloadobjectstore" ><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file
+ * newstatus, newstatusONE, fileName, fileNameONE, myPayload, errorDesc
+ */
+&#45;&#45;-
+utilities::manageObjectStore::updateObjectStoreStatus(Mule::p('objecstoretypes.azurefactoryfiles.status.completed'),"", "","", "", vars.payloadobjectstore default {}, "", "")
+
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform> [STUDIO] -->
+					<choice doc:name="Choice" doc:id="6208ec76-d7d8-4d5d-ace9-6f884e74276c" >
+						<when expression="#[((vars.payloadobjectstore.objectproperties.workdayfile default &quot;&quot;) != Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.xmldotreadyfilerequired')) and ((vars.payloadobjectstore.objectproperties.workdayfile default &quot;&quot;)!= &quot;&quot;)]">
+							<set-variable value='#[%dw 2.0&#10;output application/json&#10;import * from dw::core::Strings&#10;&#10;---&#10;substringAfterLast((vars.payloadobjectstore.objectproperties.workdayfile default ""),"/")]' doc:name="Set newnameforxmlfile" doc:id="5dc5079a-e03d-4e59-809d-8832191eec6a" variableName="newnameforxmlfile" />
+							<try doc:name="Try" doc:id="c8fc9851-9553-44fe-85a4-45d6c00da46f" >
+								<sftp:move doc:name="rename xml file to .success" doc:id="cee7eefc-e44b-4e7d-ac02-ce961df988bf" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.readypathworkday') ++ vars.newnameforxmlfile ++ &quot;.ready&quot;]" targetPath="#[Mule::p('onenetwork.processedfilesdirectorypathazure')]" createParentDirectories="false" overwrite="true" renameTo='#[vars.newnameforxmlfile ++ ".success"]' />
+							</try>
+							<logger level="INFO" doc:name="File renamed" doc:id="e02861a7-ce7d-4099-8578-358a1ae945e4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: success. File renamed to &quot; ++ (vars.newnameforxmlfile default &quot;&quot;) &#10;}]" />
+						</when>
+						<otherwise >
+							<logger level="INFO" doc:name="Logger" doc:id="d203f572-7503-4f78-9614-150ffd03cc4b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: success.&quot; &#10;}]" />
+						</otherwise>
+					</choice>
+					<choice doc:name="check if flow name is given" doc:id="26e026fe-7c60-4202-91c9-2d11b012a92f">
+						<when expression='#[!(isEmpty(p("genericOneProcess.dynamicFlowName." ++ vars.payloadobjectstore.objectproperties.intid)))]'>
+							<set-payload value="#[vars.payloadobjectstore.objectproperties]" doc:name="set object store properties as payload" doc:id="78992d25-669b-43fb-9962-59372b0df6f7" />
+							<try doc:name="Try" doc:id="83cb7174-73be-4706-afb5-19638e0761b6" >
+								<flow-ref doc:name="flow reference to process results from one" doc:id="4f8c8413-7199-4f45-af1d-fa7ec1dc46e7" name='#[p("genericOneProcess.dynamicFlowName." ++ vars.payloadobjectstore.objectproperties.intid)]' />
+								<error-handler >
+									<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b4541a52-8d2e-4ab3-b43f-34b9d1e2fae2" >
+										<logger level="INFO" doc:name="log for error processing" doc:id="38d3bf73-ba07-4e36-9d83-492c97b3f928" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error default &quot;Unknown error&quot;&#10;}]"/>
+										<try doc:name="Try" doc:id="c0f06269-dcd3-4b7b-9d6b-30ee99f74986" >
+											<sftp:move doc:name="rename xml file to warning" doc:id="756cec4c-0231-4b99-9d0e-929674758ba5" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.outputresults') ++ vars.fileName]" targetPath="#[Mule::p('onenetwork.outputresults')]" createParentDirectories="false" overwrite="true" renameTo='#[vars.fileName ++ ".warning"]' />
+											<error-handler >
+												<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="5ac1fb1e-b132-49d5-9f56-e53b87fc51b6" />
+											</error-handler>
+										</try>
+									</on-error-continue>
+								</error-handler>
+							</try>
+						</when>
+						<otherwise >
+							<logger level="INFO" doc:name="log no flow processing required" doc:id="6ff7e6fb-d258-47cc-8cac-27833ab414e2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No subflow to be called for this integration&quot; &#10;}]"/>
+						</otherwise>
+					</choice>
+					<!-- [STUDIO:"Send data into object store"]							<http:request method="POST" doc:name="Send data into object store" doc:id="ad283eb7-42a1-4193-80b2-93772070ff82" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime" >
+								<http:body ><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+								<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+							</http:request> [STUDIO] -->
+					
+
+</when>
+						<when expression='#[vars.currentstatus.isExpired == "yes"]'>
+							<logger level="INFO" doc:name="is expired" doc:id="dec284c2-422a-4ee7-8233-e3e60c79f2e7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: is expired. uid=&quot; ++ (vars.uidobjectstore default &quot;&quot;) ++ &quot;, id=&quot; ++ (vars.wdseqid default &quot;&quot;) &#10;}]" />
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.currentIntId ++ &quot;]  [Error] [Time out]&quot;]" doc:name="emailSubject" doc:id="31f5160b-df7b-4144-aa4c-c0af41b1ad93" variableName="emailSubject" />
+							<set-variable value="#[(payload.objectproperties.notifyOnError default (vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;)) as String splitBy(';')]" doc:name="emailToAddress" doc:id="247f6b92-bb4a-45e1-b445-6940c9a83b94" variableName="toAddress" />
+					<set-variable value="#[output application/json&#10;---&#10;payload  default {} ++ vars.currentstatus default {}]" doc:name="emailAttachment" doc:id="ed2c08ec-712d-482e-94ea-0a29210532ac" variableName="emailAttachment" />
+					<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="65f6e2ca-5613-4add-9346-e05924920845" variableName="attachmentName" />
+					<ee:transform doc:name="Prepare email body" doc:id="767da505-3d69-49db-baee-dd02af17c09b">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ * 20251126 - aurelia cadar - more info in transaction details
+ */
+//var payloadAsString = write(payload, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+//var payloadAsString2 = write(vars.currentstatus, "application/json")
+//var TransactionDetails2 = payloadAsString2 replace "\n" with "<br>" replace "\"" with "&quot;"
+var paylodfiles = payload.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(paylodfiles, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "The job was pending to be processed and it is timed out",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday/External ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>
+    Workday File: " ++ (payload.objectproperties.workdayfile default "") ++ "<br>
+    Global Status: " ++ (payload.objectproperties.gobalstatus default "") ++ "<br>
+<br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "9523c428-8471-4768-95c1-39776213a077"
+}]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+					<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="a200b7e7-d15d-49cb-9ba9-797ca0202b17" name="schedulerSendEmail_Flow" />
+<!-- [STUDIO:"update status of file from payload for obhject store"]							<ee:transform doc:name="update status of file from payload for obhject store" doc:id="7703def5-02c5-4287-9c2b-f29441143e08" >
+								<ee:message />
+								<ee:variables >
+									<ee:set-variable variableName="payloadobjectstore" ><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file
+ * newstatus, newstatusONE, fileName, fileNameONE, myPayload, errorDesc
+ */
+&#45;&#45;-
+utilities::manageObjectStore::updateObjectStoreStatus(Mule::p('objecstoretypes.azurefactoryfiles.status.jobCanceldExpired'),"", "","", "", vars.payloadobjectstore default {}, "Object has been removed (uid was " ++ vars.objectstorecontent[0].uid default "unknown", "")
+
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform> [STUDIO] -->
+					<http:request method="GET" doc:name="Delete object from object store" doc:id="2aeeebd7-dc7d-461c-85f6-b7366d4e3d6c" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+								<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+								<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": "delete",
+        "propertyvalue": vars.uidobjectstore
+    }]]]></http:query-params>
+							</http:request>
+					<logger level="INFO" doc:name="Object deleted from the object store" doc:id="0f15c440-235c-4b95-8a4c-b22ebfbc63dd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: Object deleted from the object store. uid=&quot; ++ (vars.uidobjectstore default &quot;&quot;) ++ &quot;, id=&quot; ++ (vars.wdseqid default &quot;&quot;) &#10;}]" />
+					<choice doc:name="Choice" doc:id="b8ec7a57-fa2a-4629-bf63-c23dd49fa4c1" >
+						<when expression="#[((vars.payloadobjectstore.objectproperties.workdayfile default &quot;&quot;) != Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.xmldotreadyfilerequired')) and ((vars.payloadobjectstore.objectproperties.workdayfile default &quot;&quot;)!= &quot;&quot;)]">
+							<set-variable value='#[%dw 2.0&#10;output application/json&#10;import * from dw::core::Strings&#10;&#10;---&#10;substringAfterLast((vars.payloadobjectstore.objectproperties.workdayfile default ""),"/")]' doc:name="Set newnameforxmlfile" doc:id="7537f35b-d720-4eb4-abd3-c62771469b61" variableName="newnameforxmlfile" />
+							<try doc:name="Try" doc:id="fd82fa66-3cdf-4fe8-a2a5-7b3b58962c2b">
+								<sftp:move doc:name="rename xml file to .expired" doc:id="f79123f0-7e8c-4d12-baf1-80ebcb9a154d" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.readypathworkday') ++ vars.newnameforxmlfile ++ &quot;.ready&quot;]" targetPath="#[Mule::p('onenetwork.processedfilesdirectorypathazure')]" createParentDirectories="false" overwrite="true" renameTo='#[vars.newnameforxmlfile ++ ".expired"]' />
+							</try>
+							<logger level="INFO" doc:name="File renamed" doc:id="65be4511-10c5-447f-b54f-84f70ca1bdd5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: expired. File renamed to &quot; ++ (vars.newnameforxmlfile default &quot;&quot;) ++ &quot;. uid=&quot; ++ (vars.uidobjectstore default &quot;&quot;) ++ &quot;, id=&quot; ++ (vars.wdseqid default &quot;&quot;)&#10;}]" />
+						</when>
+						<otherwise >
+							<logger level="INFO" doc:name="Logger" doc:id="bc81f190-46d3-421c-88aa-69f0fe64ee3b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: expired. There is no xml file to be moved. uid=&quot; ++ (vars.uidobjectstore default &quot;&quot;) ++ &quot;, id=&quot; ++ (vars.wdseqid default &quot;&quot;) &#10;}]" />
+						</otherwise>
+					</choice>
+						
+</when>
+				<when expression="#[vars.currentstatus.totalrecord == 0 and vars.currentstatus.gobalstatus == Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessONE')]">
+<logger level="INFO" doc:name="no files to process" doc:id="7fb5b98e-64a3-4ca7-9822-9dbbacb37a1a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: no files to process. uid=&quot; ++ (vars.uidobjectstore default &quot;&quot;) ++ &quot;, id=&quot; ++ (vars.wdseqid default &quot;&quot;) &#10;}]" />
+					<!-- [STUDIO:"Logger no files to process"]					<logger level="INFO" doc:name="Logger no files to process" doc:id="ffc6f707-8119-45a9-b094-6fe5ca2f667e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+					<!-- [STUDIO:"emailSubject"]<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ vars.currentIntId ++ &quot;&#93;  [Warning&#93; [No file to process - job cancelled&#93;&quot;&#93;" doc:name="emailSubject" doc:id="6299022a-1aba-4c65-9c71-010e0fb609b7" variableName="emailSubject" /> [STUDIO] -->
+					<!-- [STUDIO:"emailToAddress"]<set-variable value="#[(payload.objectproperties.notifyOnWarning default (vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;)) as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="3992e359-1e13-4207-953b-e3759a0114cf" variableName="toAddress" /> [STUDIO] -->
+					<!-- [STUDIO:"emailAttachment"]<set-variable value="#[output application/json&#10;&#45;&#45;-&#10;payload  default {} ++ vars.currentstatus default {}&#93;" doc:name="emailAttachment" doc:id="b97489f0-4239-4acf-8c00-1a7dca5a218e" variableName="emailAttachment" /> [STUDIO] -->
+					<!-- [STUDIO:"attachmentName"]<set-variable value='#["payload.txt"&#93;' doc:name="attachmentName" doc:id="a2057b0d-25f0-4b4f-bb3b-0dad5761ae1b" variableName="attachmentName" /> [STUDIO] -->
+					<!-- [STUDIO:"Prepare email body"]<ee:transform doc:name="Prepare email body" doc:id="d629b635-924f-434a-b180-e3939e39d29a" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ * 20251126 - aurelia cadar - more info in transaction details
+ */
+//var payloadAsString = write(payload.objectproperties.files, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+//var payloadAsString2 = write(vars.currentstatus, "application/json")
+//var TransactionDetails2 = payloadAsString2 replace "\n" with "<br>" replace "\"" with "&quot;"
+var paylodfiles = payload.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(paylodfiles, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+&#45;&#45;-
+{
+	notificationcategory: "Warning",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "No file to be processed",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday/External ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>
+    Workday File: " ++ (payload.objectproperties.workdayfile default "") ++ "<br>
+    Global Status: " ++ (payload.objectproperties.gobalstatus default "") ++ "<br>
+<br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "12b6bfd7-6823-426b-b7a6-8d0445bda6dc"
+}&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform> [STUDIO] -->
+					<!-- [STUDIO:"call schedulerSendEmail_Flow"]<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="34797de7-909e-4254-a3b6-945e05cfc4b3" name="schedulerSendEmail_Flow" /> [STUDIO] -->
+					<http:request method="GET" doc:name="Delete object from object store" doc:id="047ecded-3f50-454c-a765-039336fc09c7" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+						<reconnect count="3" />
+						<http:headers ><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+						<http:query-params ><![CDATA[#[output application/java
+---
+    {
+        "action": "delete",
+        "propertyvalue": vars.uidobjectstore
+    }]]]></http:query-params>
+					</http:request>
+					<logger level="INFO" doc:name="Object deleted from the object store" doc:id="57e3adb4-e78e-429e-8058-ffe82356554b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: no files to process. Object deleted from the object store&quot; &#10;}]" />
+					<choice doc:name="Choice" doc:id="ad0f58ba-9ce3-4e2c-9007-9cc9832d6e3f" >
+						<when expression="#[((vars.payloadobjectstore.objectproperties.workdayfile default &quot;&quot;) != Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.xmldotreadyfilerequired')) and ((vars.payloadobjectstore.objectproperties.workdayfile default &quot;&quot;)!= &quot;&quot;)]">
+							<set-variable value='#[%dw 2.0&#10;output application/json&#10;import * from dw::core::Strings&#10;&#10;---&#10;substringAfterLast((vars.payloadobjectstore.objectproperties.workdayfile default ""),"/")]' doc:name="Set newnameforxmlfile" doc:id="bcc42d34-6d3c-4414-9132-f10474c03081" variableName="newnameforxmlfile" />
+							<try doc:name="Try" doc:id="a8f1d159-bb72-40cc-9a71-79a4d3f57d6a" >
+								<sftp:move doc:name="rename xml file to .emptyfile" doc:id="e4db93f3-1834-462f-bb51-d6f6e42f388a" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.readypathworkday') ++ vars.newnameforxmlfile ++ &quot;.ready&quot;]" targetPath="#[Mule::p('onenetwork.processedfilesdirectorypathazure')]" createParentDirectories="false" overwrite="true" renameTo='#[vars.newnameforxmlfile ++ ".emptyfile"]' />
+							</try>
+							<logger level="INFO" doc:name="File renamed" doc:id="20a0ca76-019d-4a18-9017-563811d242b3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: no files to process. File renamed to &quot; ++ (vars.newnameforxmlfile default &quot;&quot;) &#10;}]" />
+						</when>
+						<otherwise >
+							<logger level="INFO" doc:name="Logger" doc:id="ff8e75fe-ec09-4ccf-b494-753c67e985df" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: no files to process.&quot; &#10;}]" />
+						</otherwise>
+					</choice>
+				</when>
+						<when expression='#[vars.currentstatus.notificationToBeSent == "yes"]'>
+							<logger level="INFO" doc:name="notification to be sent" doc:id="94f8c502-5dbb-420e-8224-74d83899f9e1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: notification to be sent. uid=&quot; ++ (vars.uidobjectstore default &quot;&quot;) ++ &quot;, id=&quot; ++ (vars.wdseqid default &quot;&quot;) &#10;}]" />
+					<!-- [STUDIO:"emailSubject"]<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ vars.currentIntId ++ &quot;&#93;  [Warning&#93; [File still processing&#93;&quot;&#93;" doc:name="emailSubject" doc:id="fd536a3b-4c56-4d2f-a295-2ce2c3c6343d" variableName="emailSubject" /> [STUDIO] -->
+							<!-- [STUDIO:"emailToAddress"]<set-variable value="#[(payload.objectproperties.notifyOnWarning default (vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;)) as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="f3493b8a-7630-4114-aa67-d36984e14c78" variableName="toAddress" /> [STUDIO] -->
+					<!-- [STUDIO:"emailAttachment"]<set-variable value="#[output application/json&#10;&#45;&#45;-&#10;payload  default {} ++ vars.currentstatus default {}&#93;" doc:name="emailAttachment" doc:id="1f1c553f-dcec-4e41-ace1-e8aeb8ef8151" variableName="emailAttachment" /> [STUDIO] -->
+					<!-- [STUDIO:"attachmentName"]<set-variable value='#["payload.txt"&#93;' doc:name="attachmentName" doc:id="f6e9cc59-5748-4cc3-bf7a-9626ccf8c927" variableName="attachmentName" /> [STUDIO] -->
+					<!-- [STUDIO:"Prepare email body"]<ee:transform doc:name="Prepare email body" doc:id="6f8a71f7-8b88-4773-9c59-b0aa015d83d2">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ * 20251126 - aurelia cadar - more info in transaction details
+ */
+//var payloadAsString = write(payload.objectproperties.files, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+//var payloadAsString2 = write(vars.currentstatus, "application/json")
+//var TransactionDetails2 = payloadAsString2 replace "\n" with "<br>" replace "\"" with "&quot;"
+var paylodfiles = payload.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(paylodfiles, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+&#45;&#45;-
+{
+	notificationcategory: "Warning",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "A file is still pending to be processed",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday/External ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>
+    Workday File: " ++ (payload.objectproperties.workdayfile default "") ++ "<br>
+    Global Status: " ++ (payload.objectproperties.gobalstatus default "") ++ "<br>
+<br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "e9a800e2-7023-4acb-88d4-5e34b7ed2410"
+}&#93;&#93;></ee:set-variable>
+								</ee:variables>
+							</ee:transform> [STUDIO] -->
+							<!-- [STUDIO:"call schedulerSendEmail_Flow"]<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="d3246d8d-14d8-4367-a575-606255a78fc4" name="schedulerSendEmail_Flow" /> [STUDIO] -->
+							<ee:transform doc:name="update status of file from payload for obhject store" doc:id="9cfdde97-2d8e-4d0e-8b25-6976e3efdda1">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file
+ * newstatus, newstatusONE, fileName, fileNameONE, myPayload, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus("","", "","", "", vars.payloadobjectstore default {}, "", "")
+
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<http:request method="POST" doc:name="Send data into object store" doc:id="1c96bb81-e269-443b-bf7f-1e2681950cca" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+								<reconnect count="3" />
+						<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+								<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+							</http:request>
+					<logger level="INFO" doc:name="Object updated in object store" doc:id="da153421-182c-4114-b70a-5f3e77d2fd2d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduled Processing Azure Factory Files: no files to process. Object updated in object store&quot; &#10;}]" />
+						
+</when>
+				<otherwise>
+							<logger level="INFO" doc:name="no action" doc:id="b541f267-2568-4d4b-8d69-8d1c24e194ce" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no action&quot; &#10;}]" />
+						</otherwise>
+					</choice>
+				</foreach>
+	</flow>
+	<sub-flow name="schedulerSendEmail_Flow" doc:id="4d90127c-4f55-49e8-a76d-a4a705c0a0ec" >
+<!-- [STUDIO:"emailSubject"]		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.currentIntId ++ &quot;]  [Error]&quot;]" doc:name="emailSubject" doc:id="b76e2695-04ef-4abb-a676-d8c8321e6453" variableName="emailSubject" /> [STUDIO] -->
+		<set-variable value="${email.azurefactory.fromaddress}" doc:name="emailFromAddress" doc:id="7139f5a7-3935-4c8d-a659-8ee1d8036140" variableName="fromAddress" />
+<!-- [STUDIO:"emailToAddress"]		<set-variable value="#[vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="7aa7f8c9-c88f-4718-81fa-dc7bc9b44d7b" variableName="toAddress" /> [STUDIO] -->
+<!-- [STUDIO:"Prepare email body"]		<ee:transform doc:name="Prepare email body" doc:id="d06fbd26-32dc-4abc-a28d-bcba262eb914" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "0bae707d-bb06-40e1-94c8-eb6add54662a"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+		<ee:transform doc:name="Create email body" doc:id="ba37d358-1fda-45fe-a609-7ac0a85e7724" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="488f636f-7887-47d4-98a8-e9684d485390" name="sendEmail" />
+	</sub-flow>
+	<flow name="processAzureFactoryCheckFilesinWDFolder" doc:id="2703ee23-f06b-4558-a8cb-bf54f78bee54" maxConcurrency="1">
+<!-- [STUDIO:"From WD to Azure Factory - Read output xml file from Workday. Folder: /in/wd/*.xml and .csv"]		<sftp:listener doc:name="From WD to Azure Factory - Read output xml file from Workday. Folder: /in/wd/*.xml and .csv" doc:id="7cd0d54e-50d3-466e-b1a1-15422dcdd033" doc:description="SFTP Connector for purchase,requisition and receipts files" config-ref="Workday_SFTP" directory="${onenetwork.directorypathworkday}" recursive="false" watermarkEnabled="true" timeBetweenSizeCheck="1" timeBetweenSizeCheckUnit="SECONDS" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="${onenetwork.sftpworkday.listener.frequency}" timeUnit="SECONDS" startDelay="${onenetwork.sftpworkday.listener.startDelay}"/>
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern="{${sftp.listener.onoff}xml,${sftp.listener.onoff}csv}" regularFiles="REQUIRE" />
+		</sftp:listener> [STUDIO] -->
+<!-- [STUDIO:"INT372, INT3, INT5, INT104, INT2000, INT335"]				<logger level="INFO" doc:name="INT372, INT3, INT5, INT104, INT2000, INT335" doc:id="e6d998b4-ff9a-4f8d-9250-8fcb8ff7af89" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Start"]		<logger level="INFO" doc:name="Start" doc:id="81289aa1-b642-4cad-a49d-5726d247b796" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Event on file detected on sftp://${onenetwork.sftpworkday.hostname}:${onenetwork.sftpworkday.port}/${onenetwork.directorypathworkday}, file is &quot; ++ (attributes.fileName default &quot;&quot;) &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"DELME"]		<scheduler doc:name="DELME" doc:id="adfe91c5-6192-49bb-a6ff-455fa154cc12" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="50" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler> [STUDIO] -->
+		<logger level="INFO" doc:name="Logger" doc:id="fb63dcf6-8dd7-41ca-aa44-6b867ff3c164" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduler (a040c7b6-4c85-4212-95de-c73d779c3de7) sftp://${onenetwork.sftpworkday.hostname}:${onenetwork.sftpworkday.port}/${onenetwork.directorypathworkday}&quot;&#10;}]" />
+<!-- [STUDIO:"Read Global property and set a variable"]		<ee:transform doc:name="Read Global property and set a variable" doc:id="51938b09-771d-453e-b750-78f1a14ba87a">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+		<sftp:list doc:name="Get files from WD to Azure Factory - Read output xml file from Workday. Folder: /in/wd/*.xml" doc:id="e51d1751-e890-466f-bcc5-38131ebfd7c1" config-ref="Workday_SFTP" directoryPath="${onenetwork.directorypathworkday}">
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}xml"/>
+		</sftp:list>
+		<ee:transform doc:name="fileNames" doc:id="ebe55d34-d681-4866-a69e-4b06d28a31c5" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="fileNames" ><![CDATA[%dw 2.0
+output application/java
+---
+payload map $.attributes.name]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="f4bfc54f-43d5-463a-a85c-854f972ab7ad" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (a040c7b6-4c85-4212-95de-c73d779c3de7) Nb files:&quot; ++ sizeOf(vars.fileNames default []) &#10;}]"/>
+		<choice doc:name="Choice" doc:id="8cd815e8-7dc5-4982-a533-bd86285d4f9f" >
+			<when expression="#[!isEmpty(vars.fileNames)]">
+				<ee:transform doc:name="Build info to be loged in Azure Table INT372, INT3, INT5, INT104, INT2000, INT335" doc:id="0e2794af-a888-42aa-b33a-39f5b18ef4be">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240506 - jerome carton - added INT2000
+ */
+---
+{
+	"intid": "INT372, INT3, INT5, INT104, INT2000, INT335",
+	"action": "WD to ONE generic flow",
+	"status": "xml/csv files detected on WD sFTP",
+	"logpayload": false,
+	"file": "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	"message": "Start Event on file detected on sftp://${onenetwork.sftpworkday.hostname}:${onenetwork.sftpworkday.port}/${onenetwork.directorypathworkday}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="ce305e30-5be2-4bb8-93ab-408e93f09e67" name="azurestorageFlow" />
+			</when>
+		</choice>
+		<foreach doc:name="For Each" doc:id="453dd6ad-672a-4cf6-b211-f89c0c899550" collection="#[vars.fileNames]">
+<!-- [STUDIO:"fileName"]			<set-variable value="#[attributes.fileName]" doc:name="fileName" doc:id="27e3d5e7-efe4-44e6-ad8e-1b472b37f117" variableName="fileName" /> [STUDIO] -->
+			<set-variable value="#[payload]" doc:name="fileName" doc:id="25c3f35b-30d5-40ef-b0a1-441621b416a4" variableName="fileName"/>
+			<set-variable value="#[Mule::p('onenetwork.directorypathworkday') ++ vars.fileName]" doc:name="fileNamePath" doc:id="dba39f1b-d57e-47af-93a6-2f33b78ba47a" variableName="fileNamePath" />
+			<logger level="INFO" doc:name="Logger" doc:id="e1dea611-277a-4af4-9bcb-b20a95153d0a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (a040c7b6-4c85-4212-95de-c73d779c3de7) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;, file path:&quot; ++ (vars.fileNamePath default &quot;&quot;)&#10;}]"/>
+			<set-variable value="#[vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="Set toAddress" doc:id="80818dbf-afed-4e0c-a1e5-c0123b65726e" variableName="toAddress" />
+			<ee:transform doc:name="Get unique id,intname, intid from file name, intid from json file" doc:id="66bc1db1-a4c8-4fef-af9e-064127186a99">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="wdseqid"><![CDATA[%dw 2.0
+/*
+ * 20240429 jerome carton - extract the WD sequence ID, file must be FILENAME-WDSEQID-TIMESTAMP.xml
+ * 20240520 jerome carton - new file name: INTXXX_INTEGRATIONNAME_WDID_TIMESTAMP
+ * 20240605 jerome carton - use __ instead of _
+ */
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (vars.fileName splitBy  ("__"))
+---
+values[2]]]></ee:set-variable>
+				<ee:set-variable variableName="intname"><![CDATA[%dw 2.0
+/*
+ * 20240520 jerome carton - new file name: INTXXX_INTEGRATIONNAME_WDID_TIMESTAMP
+ * 20240605 jerome carton - use __ instead of _
+ */
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (vars.fileName splitBy  ("__"))
+---
+values[1]]]></ee:set-variable>
+				<ee:set-variable variableName="intid"><![CDATA[%dw 2.0
+/*
+ * 20240520 jerome carton - new file name: INTXXX_INTEGRATIONNAME_WDID_TIMESTAMP
+ * 20240605 jerome carton - use __ instead of _
+ */
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (vars.fileName splitBy  ("__"))
+---
+values[0]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<http:request method="GET" doc:name="check how many jobs are running from object store" doc:id="f3a610b5-523f-41b0-8d91-3a4473c91aa9" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "objecttype": Mule::p('objecstoretypes.azurefactoryfiles.type')
+    }]]]></http:query-params>
+		</http:request>
+			<validation:is-true doc:name="check max number of jobs in object store" doc:id="403919ed-55d1-4618-9ba7-d9a2d297123a" expression="#[(sizeOf(payload default []) default 0)&lt;(vars.globalconfigvariable.Notifications.azureFactory.maxRunningJobs default 10)]" message="Maximum number of jobs reached in the object store. Cannot process that file" />
+			<ee:transform doc:name="prepare payload for object store" doc:id="f4468aa5-5843-4e24-889c-4e1558e24ac0">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240429 - jerome carton - update the status of the file being processed
+ * wdseqid, newintid, newGlobalStatus, newWDfile
+ * 20240520 - jerome carton - replaced Mule::p('objecstoretypes.azurefactoryfiles.status.allintegrations') by vars.intid
+ * 20240530 - jerome carton : added vars.globalconfigvariable
+ */
+---
+//fun InitObjectStorebyValue(wdseqid: String, newintid: String, newGlobalStatus: String, newWDfile: String)
+utilities::manageObjectStore::InitObjectStorebyValue(vars.wdseqid default "unknown", vars.intid, Mule::p('objecstoretypes.azurefactoryfiles.status.filesReadyFromWD'), vars.fileNamePath default "unknown", vars.globalconfigvariable default {})
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<http:request method="GET" doc:name="Get data from object store" doc:id="4c4e5826-5ae1-44cf-a1a3-214585efa42d" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": vars.wdseqid default uuid(),
+        "objecttype": Mule::p('objecstoretypes.azurefactoryfiles.type')
+    }]]]></http:query-params>
+		</http:request>
+			<choice doc:name="Choice qwe" doc:id="77704190-b955-4e7f-ad27-db15a13da029">
+			<when expression='#[(payload[0].uniquekey default "") == (vars.wdseqid default "unknown")]'>
+				<logger level="INFO" doc:name="Logger" doc:id="e2dc0dfc-a2d0-4407-954f-537f0c6e9ad3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (a040c7b6-4c85-4212-95de-c73d779c3de7) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;, Rename xml file to .ignore&quot;&#10;}]"/>
+					<sftp:move doc:name="rename xml file to .ignore" doc:id="6be2e2a6-2beb-41c9-8dcd-803e80df8431" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.directorypathworkday') ++ vars.fileName]" targetPath="#[Mule::p('onenetwork.processedfilesdirectorypathazure')]" createParentDirectories="false" overwrite="true" renameTo='#[vars.fileName ++ ".ignored"]' />
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ Mule::p('objecstoretypes.azurefactoryfiles.status.allintegrations') ++ &quot;]  [Error] [job already in progress]&quot;]" doc:name="emailSubject" doc:id="1e4aa62e-367d-4d39-896e-42c205382ccb" variableName="emailSubject" />
+				<set-variable value="#[(payload[0].objectproperties.notifyOnSuccess default (vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;)) as String splitBy(';')]" doc:name="emailToAddress" doc:id="dd050f7b-42ae-4f80-8fce-2a4bb56d906b" variableName="toAddress" />
+				<ee:transform doc:name="Prepare email body" doc:id="6c14bbe5-7b37-4144-8691-65aaa66c9513">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ * 20251126 - aurelia cadar - more info in transaction details
+ */
+//var payloadAsString = write(vars.filecontent, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+//var payloadAsString2 = write(payload[0] default {}, "application/json")
+//var TransactionDetails2 = payloadAsString2 replace "\n" with "<br>" replace "\"" with "&quot;"
+var paylodfiles = payload[0].objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(paylodfiles default {}, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  Mule::p('objecstoretypes.azurefactoryfiles.status.allintegrations'),
+	IntegrationAction: "n/a",
+	Messageinfo: "The job id is already in progress in the system. The file " ++ vars.fileName default "" ++ " has been ignored",
+	MessageDetails: "<br>",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>
+    Workday File: " ++ (payload.objectproperties.workdayfile default "") ++ "<br>
+    Global Status: " ++ (payload.objectproperties.gobalstatus default "") ++ "<br>
+<br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "0197eb54-ba01-42e6-a239-61959ce9c682"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="2c206664-05d0-45ff-980e-946b181880cb" name="schedulerSendEmail_Flow" />
+			</when>
+			<otherwise>
+					<http:request method="POST" doc:name="Send data into object store" doc:id="6b3f1124-9c2c-4bd2-bfa0-f655c97091c4" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+			<reconnect count="3" />
+						<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+		</http:request>
+				<try doc:name="Try" doc:id="7ab7fac0-1591-476b-8441-5677a91f431e">
+			<logger level="INFO" doc:name="Logger" doc:id="ca7e9185-7d43-4805-9b61-12f3521f792f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (a040c7b6-4c85-4212-95de-c73d779c3de7) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;, Rename to .ready&quot;&#10;}]" />
+						<sftp:read doc:name="Read xml from /in/wd" doc:id="3faded03-210c-4bb3-9cad-cb5e7994d581" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.directorypathworkday') ++ vars.fileName]" target="wdFileRead"/>
+						<sftp:write doc:name="Write xml.ready to /in/wd/ready" doc:id="4a2f1425-cdb2-44e6-a99a-9e4816201216" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.readypathworkday') ++ vars.fileName ++ &quot;.ready&quot;]">
+							<sftp:content ><![CDATA[#[vars.wdFileRead]]]></sftp:content>
+						</sftp:write>
+						<sftp:delete doc:name="Delete xml from /in/wd" doc:id="6f16f7ee-6cd8-4622-8522-96fabfa85201" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.directorypathworkday') ++ vars.fileName]" />
+						<!-- [STUDIO:"Rename to .ready in in/wd"]<sftp:move doc:name="Rename to .ready in in/wd" doc:id="d634ef88-411a-4d5c-ab92-8aa938407937" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.directorypathworkday') ++ vars.fileName&#93;" targetPath="#[Mule::p('onenetwork.directorypathworkday')&#93;" createParentDirectories="false" overwrite="true" renameTo='#[vars.fileName ++ ".ready"&#93;' /> [STUDIO] -->
+						<!-- [STUDIO:"Rename to .ready"]<sftp:move doc:name="Rename to .ready" doc:id="15dab9fc-8808-49e9-b44b-305a7b728271" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.directorypathworkday') ++ vars.fileName ++ &quot;.ready&quot;&#93;" targetPath="#[Mule::p('onenetwork.readypathworkday')&#93;" createParentDirectories="false" overwrite="true" renameTo='#[vars.fileName ++ ".ready"&#93;' /> [STUDIO] -->
+			<ee:transform doc:name="update status of file from payload for obhject store" doc:id="4bf58651-0f70-470a-bf2d-46d6eb8e30dc">
+				<ee:message />
+				<ee:variables>
+					<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file in error
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus(Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessAF'), "", "", "", "", vars.payloadobjectstore default {}, "", "") 
+
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+						<error-handler>
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ba7ee05e-d89a-4ca7-ba57-3941f85cbc95">
+					<ee:transform doc:name="update status of file from payload for obhject store" doc:id="a2e8dc34-fb17-4f1b-8053-960ebf475d84">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file in error
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ * Set newGobalstatus to "Completed with error" as we cannot create the file to initiate the job in AF. The scheduler will capture this and send a notification
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus(Mule::p('objecstoretypes.azurefactoryfiles.status.completedWithError'), "", "", "", "", vars.payloadobjectstore default {}, error.description default "", "") 
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</on-error-continue>
+			</error-handler>
+		</try>
+				<http:request method="POST" doc:name="Send data into object store" doc:id="7ac87c37-7da5-4bce-b081-1f10546ef239" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+			<reconnect count="3" />
+						<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+		</http:request>
+			</otherwise>
+		</choice>
+		</foreach>
+		<!-- [STUDIO:"call WorkdaysftplistenersubFlow"]		<flow-ref doc:name="call WorkdaysftplistenersubFlow" doc:id="07e355a1-f5d0-45a5-b8bf-c6dbae88cf22" name="WorkdaysftplistenersubFlow"/> [STUDIO] -->
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="45643909-8f7b-45f9-848a-7e160ae6800e" >
+				<logger level="INFO" doc:name="Logger" doc:id="82244894-8cb4-4b31-baea-24f8daf78600" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (a040c7b6-4c85-4212-95de-c73d779c3de7). Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;, Unexpected error!&quot;&#10;}]"/>
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ Mule::p('objecstoretypes.azurefactoryfiles.status.allintegrations') ++ &quot;]  [Error] [&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;]&quot;]" doc:name="emailSubject" doc:id="a069fa33-eb5c-4bc5-a22c-b8cc568647bc" variableName="emailSubject" />
+				<set-variable value="#[(vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;) as String splitBy(';')]" doc:name="emailToAddress" doc:id="1e012670-c6b6-41d2-90b2-15fd6eb4d8cc" variableName="toAddress" />
+				<ee:transform doc:name="Prepare email body" doc:id="ffdc99b7-244d-4dea-9707-9bb15850443c" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240703 - jerome carton - global error
+ */
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  Mule::p('objecstoretypes.azurefactoryfiles.status.allintegrations'),
+	IntegrationAction: "n/a",
+	Messageinfo: "Global error while processing the file " ++ (vars.fileName default ""),
+	MessageDetails: error.description default "",
+	TransactionDetails: "",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "e3db86c2-1a63-4c7f-8b55-63f44480b2ae"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="d6dd6cb2-dfdb-45b5-b215-fac489ff68a5" name="schedulerSendEmail_Flow" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="processAzureFactoryCheckcsvFilesinOneFolder" doc:id="bb4255bb-8292-4421-aed9-844551ce5d64" maxConcurrency="1">
+<!-- [STUDIO:"DELME"]		<scheduler doc:name="DELME" doc:id="5cd41ac1-87fb-4b55-9b2e-05e63f990ed7" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="100" startDelay="50" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler> [STUDIO] -->
+		<sftp:list doc:name="Get files from Azure Factory to ONE - read json file created by Azure Factory. Folder: /in/one/*csv" doc:id="b0075c7f-2aca-4cf9-bd0d-a9eb3bf57387" config-ref="Workday_SFTP" directoryPath="${onenetwork.directorypathazure}/standalone" >
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}csv" />
+		</sftp:list>
+		<ee:transform doc:name="Transform Message" doc:id="1bd2a7f1-8c26-496a-a011-f8074965b569" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="fileNames" ><![CDATA[%dw 2.0
+output application/java
+---
+payload map $.attributes.name]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="1749b1d2-f88a-4227-99df-837993aa4fb9" collection="#[vars.fileNames]">
+			<set-variable value="#[payload]" doc:name="Set Variable" doc:id="1550783f-b26e-4961-81a6-090bffeb1b5c" variableName="currentfilename"/>
+			<ee:transform doc:name="Transform Message" doc:id="8d8d6a3e-f6fa-4806-bb40-17a4b522114e" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="wdid" ><![CDATA[%dw 2.0
+/*
+ * 20241017 jerome carton - extract the WD sequence ID
+ */
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (vars.currentfilename splitBy  ("__"))
+---
+"INT240-" ++ values[2]]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<sftp:move doc:name="Move csv file" doc:id="611e3009-bbb3-4e2a-b6cc-065e339e983c" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.directorypathazure') ++ &quot;standalone/&quot; ++ vars.currentfilename]" targetPath="#[Mule::p('onenetwork.directorypathazure')]" createParentDirectories="false" overwrite="true"/>
+			<sftp:write doc:name="Write the results " doc:id="d0f2b7b0-193b-48f6-a2d9-fabb6533f90f" config-ref="Workday_SFTP" path="#[p('onenetwork.directorypathazure') ++ vars.wdid ++ &quot;.json&quot;]" >
+				<sftp:content ><![CDATA[#[%dw 2.0
+output application/json
+---
+{
+	"xmldotreadyfilerequired": "no",
+    "intid": "372",
+    "notifyOnSuccess" : vars.globalconfigvariable.Notifications.azureFactory.ToAddress,
+    "notifyOnError" : vars.globalconfigvariable.Notifications.azureFactory.ToAddress,
+    "notifyOnWarning" : vars.globalconfigvariable.Notifications.azureFactory.ToAddress,
+    "isExpiredAfterMinutes": vars.globalconfigvariable.Notifications.azureFactory.isExpiredAfterMinutes,
+    "sendNotificationEveryMinutes": vars.globalconfigvariable.Notifications.azureFactory.sendNotificationEveryMinutes,
+    "files": [
+      {
+        "name": vars.currentfilename
+      }
+    ]
+}]]]></sftp:content>
+			</sftp:write>
+		</foreach>
+	</flow>
+	<flow name="processAzureFactoryCheckjsonFilesinOneFolder" doc:id="a5e44760-9bb6-4762-996f-e42999f2d73f" maxConcurrency="1">
+		<!-- [STUDIO:"From Azure Factory to ONE - read json file created by Azure Factory. Folder: /in/one/*json"]<sftp:listener doc:name="From Azure Factory to ONE - read json file created by Azure Factory. Folder: /in/one/*json" doc:id="67110b53-268f-4599-a995-52c54f25a92b" config-ref="Workday_SFTP" directory="${onenetwork.directorypathazure}" watermarkEnabled="true" recursive="false" timeBetweenSizeCheck="1" timeBetweenSizeCheckUnit="SECONDS" doc:description="SFTP Connector for purchase,requisition and receipts files">
+			<scheduling-strategy >
+				<fixed-frequency frequency="${onenetwork.sftpazure.listener.frequency}" timeUnit="SECONDS" startDelay="${onenetwork.sftpazure.listener.startDelay}"/>
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern='${sftp.listener.onoff}json' regularFiles="REQUIRE"/>
+		</sftp:listener> [STUDIO] -->
+<!-- [STUDIO:"INT372, INT3, INT5, INT104, INT2000, INT335"]				<logger level="INFO" doc:name="INT372, INT3, INT5, INT104, INT2000, INT335" doc:id="ea809150-fb62-46e8-a736-78222e11b1ff" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Start rrt"]		<logger level="INFO" doc:name="Start rrt" doc:id="d94845f3-da0d-462b-ac4d-f8fb0d9ab242" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Event on file detected on sftp://${onenetwork.sftpazure.hostname}:${onenetwork.sftpazure.port}/${onenetwork.directorypathazure}, file is &quot; ++ (attributes.fileName default &quot;&quot;) &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"DELME"]		<scheduler doc:name="DELME" doc:id="2fb834d4-ea3b-4c84-bc5b-b8c10bb050e4" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="50" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler> [STUDIO] -->
+		<logger level="INFO" doc:name="Logger trwq" doc:id="76c15b11-5159-44d2-911c-bf0190ae5d47" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) sftp://${onenetwork.sftpworkday.hostname}:${onenetwork.sftpworkday.port}/${onenetwork.directorypathazure}&quot; &#10;}]" />
+<!-- [STUDIO:"Read Global property and set a variable"]		<ee:transform doc:name="Read Global property and set a variable" doc:id="5b495e61-ea66-41f0-824f-daa579c2018a">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+		<sftp:list doc:name="Get files from Azure Factory to ONE - read json file created by Azure Factory. Folder: /in/one/*json" doc:id="a3df2377-836c-44d5-b2ca-eac81cf290af" config-ref="Workday_SFTP" directoryPath="${onenetwork.directorypathazure}">
+					<sftp:matcher filenamePattern="${sftp.listener.onoff}json"/>
+				</sftp:list>
+		<ee:transform doc:name="Transform Message" doc:id="8087faa6-5d4c-4f7d-b08d-5ee21bfe904f" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="fileNames" ><![CDATA[%dw 2.0
+output application/java
+---
+payload map $.attributes.name]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="8151594c-d0a8-48b8-8392-126f06faff05" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Nb files:&quot; ++ sizeOf(vars.fileNames default []) &#10;}]"/>
+		<!-- [STUDIO:"Choice"]<choice doc:name="Choice" doc:id="faf4e3d8-03d9-4ec7-854e-b5dab1891f36" >
+			<when expression="#[!isEmpty(vars.fileNames)&#93;">
+				<ee:transform doc:name="Build info to be loged in Azure Table INT372, INT3, INT5, INT104, INT2000, INT335" doc:id="7e24ff14-9674-4ec9-944c-a2dd2a37c142">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT372, INT3, INT5, INT104, INT2000, INT335",
+	"action": "From Azure Factory to ONE",
+	"status": "json files detected on Azure sFTP",
+	"logpayload": false,
+	"file": "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	"message": "Start Event on file detected on sftp://${onenetwork.sftpworkday.hostname}:${onenetwork.sftpworkday.port}/${onenetwork.directorypathazure}, file is " ++ (attributes.fileName default "")
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="5ef07607-c937-411b-8a0c-495cdc43d772" name="azurestorageFlow" />
+			</when>
+		</choice> [STUDIO] -->
+		<foreach doc:name="For Each" doc:id="dac52906-66c8-4d60-b5fb-12f0e2c3e2e9" collection="#[vars.fileNames]">
+<!-- [STUDIO:"fileName"]			<set-variable value="#[attributes.fileName]" doc:name="fileName" doc:id="783e4c6f-ae74-4d54-8453-97d32cfb8f85" variableName="fileName" /> [STUDIO] -->
+			<set-variable value="#[payload]" doc:name="fileName" doc:id="cbf20e5b-6106-4d77-a088-cf836db5ae47" variableName="fileName"/>
+			<logger level="INFO" doc:name="Logger" doc:id="549998a7-a66d-47b1-b263-fa3c58310de0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;)&#10;}]"/>
+			<sftp:read doc:name="Read" doc:id="bb38c067-05b8-40aa-8939-bcce070d8cc8" config-ref="Workday_SFTP" path='#[Mule::p("onenetwork.directorypathazure") ++ vars.fileName]'/>
+			<set-variable value="#[payload]" doc:name="filecontent" doc:id="d7578fd2-f01d-4b69-9163-7084469fac58" variableName="filecontent" />
+			<set-variable value='#[vars.filecontent.xmldotreadyfilerequired default "yes"]' doc:name='Set xmldotreadyfilerequired (default "yes")' doc:id="6078da9d-9276-404e-9fed-6aad61a5906d" variableName="xmldotreadyfilerequired" />
+			<ee:transform doc:name="Get unique id from file name, intid, listofrecipients from json file" doc:id="6778b1ae-ca76-436e-a026-3d811993e65d">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="intid"><![CDATA[%dw 2.0
+/*
+ * 20242604 - jerome carton - get INTID from WDSEQID.json
+ */
+output application/json
+---
+vars.filecontent.intid]]></ee:set-variable>
+				<ee:set-variable variableName="wdseqid"><![CDATA[%dw 2.0
+/*
+ * 20242604 - jerome carton - extract the WD sequence ID, file must be WDSEQID.json
+ */
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (attributes.fileName splitBy  ("."))
+---
+values[0]]]></ee:set-variable>
+				<ee:set-variable variableName="listofrecipients"><![CDATA[%dw 2.0
+/*
+ * 20240530 - jerome carton - get list of recipients and timeouts from WDSEQID.json
+ */
+output application/json
+---
+{
+	"notifyOnSuccess": vars.filecontent.notifyOnSuccess default "",
+	"notifyOnError": vars.filecontent.notifyOnError default "",
+	"notifyOnWarning": vars.filecontent.notifyOnWarning default "",
+    "isExpiredAfterMinutes": vars.filecontent.isExpiredAfterMinutes default "",
+    "sendNotificationEveryMinutes": vars.filecontent.sendNotificationEveryMinutes default "",
+}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<ee:transform doc:name="Build info to be loged in Azure Table INT372, INT3, INT5, INT104, INT2000, INT33" doc:id="c53be72f-c56e-4890-9dc7-db0f5d870ad1">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT" ++ (vars.intid default ""),
+	"action": "From Azure Factory to ONE",
+	"status": "json files detected on Azure sFTP",
+	"logpayload": false,
+	"file": "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	"message": "Start Event on file detected on sftp://${onenetwork.sftpworkday.hostname}:${onenetwork.sftpworkday.port}/${onenetwork.directorypathazure}, file is " ++ (vars.fileName default "")
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+			<flow-ref doc:name="Add record in Azure Table" doc:id="199e418e-0abf-4488-9619-36e1d2d7b424" name="azurestorageFlow" />
+			<choice doc:name="Choice" doc:id="d6425160-7cc5-4938-80f9-d1a2799dff72">
+			<when expression='#[vars.xmldotreadyfilerequired == "no"]'>
+				<logger level="INFO" doc:name="json file detected and it can be processed right away, no need to have the xml file" doc:id="6d152bc3-c8c0-4778-8514-6476e33a9291" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. json file detected and it can be processed right away, no need to have the xml file intId: &quot; ++ (vars.intid default &quot;&quot;)&#10;}]" />
+				<http:request method="GET" doc:name="check how many jobs are running from object store" doc:id="d6854e33-3ca8-4ce5-8553-6cc6bd82ad21" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+					<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "objecttype": Mule::p('objecstoretypes.azurefactoryfiles.type')
+    }]]]></http:query-params>
+				</http:request>
+				<validation:is-true doc:name="check max number of jobs in object store" doc:id="53a862a9-9535-4bf1-a388-dca735fc45de" expression="#[(sizeOf(payload default []) default 0)&lt;(vars.globalconfigvariable.Notifications.azureFactory.maxRunningJobs default 10)]" message="Maximum number of jobs reached in the object store. Cannot process that file" />
+				<ee:transform doc:name="prepare payload for object store" doc:id="1a0123be-0e04-49a3-8f75-c350190024b4">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240925 - jerome carton : create the object with status "inProcessAF"
+ */
+---
+//fun InitObjectStorebyValue(wdseqid: String, newintid: String, newGlobalStatus: String, newWDfile: String)
+utilities::manageObjectStore::InitObjectStorebyValue(vars.wdseqid default "unknown", vars.intid, Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessAF'), Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.xmldotreadyfilerequired') default "", vars.globalconfigvariable default {})
+
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<http:request method="POST" doc:name="Send data into object store" doc:id="27ff7857-3d0d-478f-bb43-5b16d5c9b127" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+					<reconnect count="3" />
+						<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+				</http:request>
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="json file detected and it requires an object in the object store created by a xml file" doc:id="945e72fc-6bb4-4e2e-bdd4-a31eba735369" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. json file detected and it requires an object in the object store created by a xml file  intId: &quot; ++ (vars.intid default &quot;&quot;) &#10;}]" />
+			</otherwise>
+		</choice>
+			<http:request method="GET" doc:name="Get data from object store" doc:id="9e6a3de1-c3c9-43c3-b5c1-f6c737bedcc4" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": vars.wdseqid default uuid(),
+        "objecttype": Mule::p('objecstoretypes.azurefactoryfiles.type')
+    }]]]></http:query-params>
+		</http:request>
+			<choice doc:name="Choice" doc:id="f08e747b-bf71-4d23-a682-12dab8756c5f">
+			<when expression='#[(payload[0].uniquekey default "") == (vars.wdseqid default "unknown")]'>
+<!-- [STUDIO:"job is found in object store"]				<logger level="INFO" doc:name="job is found in object store" doc:id="475cdb82-53c2-4561-a5db-92fbb4ca176c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;job is found in object store&quot; &#10;}]" /> [STUDIO] -->
+				<logger level="INFO" doc:name="Logger" doc:id="70b2dc59-9572-4154-b7da-64d62f73565b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid &quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot; found in object store&quot;&#10;}]"/>
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.filecontent.intid default &quot;unknown&quot; ++ &quot;]  [Error]&quot;]" doc:name="emailSubject" doc:id="9ce84b05-1153-40d1-af39-a478955c8985" variableName="emailSubject" />
+				<set-variable value="#[(payload[0].objectproperties.notifyOnSuccess default (vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;)) as String splitBy(';')]" doc:name="emailToAddress" doc:id="23717edc-be83-477b-96b4-c2e4f9841ea3" variableName="toAddress" />
+				<ee:transform doc:name="prepare payload for object store uuu" doc:id="148fee0b-3307-4d11-a713-bcb265878b48">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240429 - jerome carton - update the status of the file being processed
+ * wdseqid, newobjectproperties
+ * 20240530 - jerome carton - added listofrecipients
+ */
+---
+utilities::manageObjectStore::InitObjectStorebyObject(vars.wdseqid default "unknown", Mule::p('objecstoretypes.azurefactoryfiles.type'), payload[0].objectproperties default {}, vars.listofrecipients)
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<ee:transform doc:name="add files" doc:id="76dc3494-4faa-4021-85d6-239584923d30">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the file
+ * myFiles, myPayload
+ */
+---
+utilities::manageObjectStore::updateObjectStoreFiles(vars.filecontent.files default [], vars.payloadobjectstore default {}, vars.filecontent.intid default "") 
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<ee:transform doc:name="update status of file from payload for obhject store" doc:id="83e88908-872a-4b94-b462-494d83b38c33">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file in error
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus(Mule::p('objecstoretypes.azurefactoryfiles.status.fileReadyFromAF'), "", "", "", "", vars.payloadobjectstore default {}, "", "") 
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<http:request method="POST" doc:name="Send data into object store" doc:id="dfc9e58d-7636-45f2-ac5d-8cfc77b388ca" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+			<reconnect count="3" />
+						<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+		</http:request>
+				<set-variable value="#[Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessONE')]" doc:name="Set finalglobalstatus" doc:id="82534a6d-fc16-4f1c-9f06-6acaf3bbb4cd" variableName="finalglobalstatus" />
+					<foreach doc:name="For Each" doc:id="0d03f2de-93e8-43bc-bfe3-8df25a379c9e" collection="#[vars.filecontent.files default []]">
+			<set-variable value="#[payload.name]" doc:name="fileNameProcessing" doc:id="1285fca5-d935-4be8-97a7-369db07889c6" variableName="fileNameProcessing" />
+			<logger level="INFO" doc:name="Foreach processing file" doc:id="25a24ab4-6531-4862-8799-16500820ef5f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. Foreach processing file&quot; ++ (vars.fileNameProcessing default &quot;&quot;) &#10;}]" />
+						<try doc:name="Try" doc:id="12154b31-ce1d-4f21-a2b1-ac705e71fcc4">
+				<ee:transform doc:name="update status of file from payload for obhject store" doc:id="25398d88-59b1-4020-9360-51d056f71799">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file being processed
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus("", Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.prepareFileForONE'), "", vars.fileNameProcessing default "", "", vars.payloadobjectstore default {},"", "") 
+
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+						<sftp:read doc:name="Read" doc:id="afd31dd3-cd2e-4fb8-a0fc-93a4adbf7747" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.directorypathazure') ++ vars.fileNameProcessing]" />
+						<set-payload value="#[payload]" doc:name="Manage quotes and carriage return in data " doc:id="24a80423-36d3-4ed0-84c9-177fe46eb993" mimeType='application/csv; escape="\"\""' />
+				<crypto:pgp-encrypt doc:id="fe3fb9aa-9ec8-4b41-8991-94f02d48ef51" config-ref="PgpEncryptToOne" keyId="${onenetwork.pgpencrypt.keyid}" doc:name="Encrypt file for ONE Network" />
+				<logger level="INFO" doc:name="Logger" doc:id="8298fddf-b807-456e-8309-46b05a607159" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. Processing file&quot; ++ (vars.fileNameProcessing default &quot;&quot;) ++ &quot;. Write file to &quot; ++ Mule::p('onenetwork.inboxpath') ++ (vars.fileNameProcessing default &quot;&quot; ) ++ &quot;.pgp&quot;&#10;}]"/>
+							<sftp:write doc:name="Write file to ONE sFTP" doc:id="a8bdaf9c-25b0-4a43-828c-a376c0ddfdca" config-ref="One_SFTP" path="#[Mule::p('onenetwork.inboxpath') ++ vars.fileNameProcessing ++ &quot;.pgp&quot;]" />
+							<logger level="INFO" doc:name="Logger" doc:id="2c7b4798-a456-41f9-8b4f-e29b8e82f6b7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. Processing file&quot; ++ (vars.fileNameProcessing default &quot;&quot;) ++ &quot;. Move file to &quot; ++ Mule::p('onenetwork.processedfilesdirectorypathazure')&#10;}]"/>
+							<sftp:move doc:name="Move csv file" doc:id="9ebcb947-7d96-4b60-aa29-2470d106a7d5" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.directorypathazure') ++ vars.fileNameProcessing]" targetPath="#[Mule::p('onenetwork.processedfilesdirectorypathazure')]" createParentDirectories="false" overwrite="true" />
+				<ee:transform doc:name="update status of file from payload for obhject store1" doc:id="155f7d08-d167-4228-8312-2576f1f61d4f">
+				<ee:message />
+				<ee:variables>
+					<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file completed
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus("", Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.inProcessONE'), "", vars.fileNameProcessing default "", "", vars.payloadobjectstore default {}, "", "") 
+
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+				<error-handler>
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="7a9af230-c9bd-4550-a070-2afc03f566a2">
+						<ee:transform doc:name="update status of file from payload for obhject store" doc:id="f750d468-ace2-4a93-ae6e-5a5506698a8d">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file in error
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ * Set newGobalstatus with completed with Error, when we receive the report, we will look at each file status (we use the Set finalglobalstatus for that)
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus("", Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.errorWhilePreparingFile'), "", vars.fileNameProcessing default "", "", vars.payloadobjectstore default {}, "", error.description default "") 
+
+]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value="#[Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessONEWithError')]" doc:name="Set finalglobalstatus" doc:id="2ae6e666-6df3-4d1d-a363-8367a3fe6648" variableName="finalglobalstatus" />
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</foreach>
+				<try doc:name="Try" doc:id="bc3c42ef-61dc-41f7-9638-9bc8645c9032">
+			<logger level="INFO" doc:name="Logger" doc:id="5de9c606-e40e-4693-99fe-6e1b8c4e8956" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. Rename json file to &quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;.processed&quot;&#10;}]"/>
+						<sftp:move doc:name="Move json file" doc:id="815c2234-6719-4936-8581-a8eb4e8660c7" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.directorypathazure') ++ vars.fileName]" targetPath="#[Mule::p('onenetwork.processedfilesdirectorypathazure')]" createParentDirectories="false" overwrite="true" renameTo='#[vars.fileName ++ ".processed"]'/>
+					<error-handler>
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ab96252d-524a-405a-9e2b-39759b92e834">
+					<ee:transform doc:name="update status of file from payload for obhject store" doc:id="426e08d8-4e8e-4314-9e10-04b0fbe5269e">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file in error
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ * Set newGobalstatus to "Completed with error" as we cannot move the json file (we use the Set finalglobalstatus for that). The scheduler will capture this and send a notification. However, some files might be processed by ONE
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus("", "", "", "", "", vars.payloadobjectstore default {}, error.description default "", "") 
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<set-variable value="#[Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessONEWithError')]" doc:name="Set finalglobalstatus" doc:id="47bac844-e747-4e24-8344-2f54a9c844cd" variableName="finalglobalstatus" />
+				</on-error-continue>
+			</error-handler>
+		</try>
+				<ee:transform doc:name="update status of file from payload for obhject store1" doc:id="ac7e443f-c92b-43b0-bc07-a696195444b7">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file in error
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus(vars.finalglobalstatus, "", "", "", "", vars.payloadobjectstore default {}, "", "") 
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<http:request method="POST" doc:name="Send data into object store1" doc:id="05a97ab2-306a-49f7-9a07-8f753e0bfe66" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+			<reconnect count="3" />
+						<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+		</http:request>
+				<choice doc:name="Choice" doc:id="e3f6b64f-25d8-41d6-8a8b-92d5609b856f">
+					<when expression="#[vars.finalglobalstatus != Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessONE')]">
+						<logger level="INFO" doc:name="error" doc:id="e3218e23-d9b3-481d-b0a0-3a8542213b37" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. WD Sequence ID=&quot;++ (vars.wdseqid default &quot;&quot;) ++ &quot;. Error! Final status=&quot; ++ (vars.finalglobalstatus default &quot;&quot;)&#10;}]" />
+						<set-variable value="#[payload default {}]" doc:name="emailAttachment" doc:id="c4f55814-119b-4e58-ac99-84bbdb796911" variableName="emailAttachment" />
+						<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="aa78b9c4-9bbf-49d5-a74b-3252dca31c22" variableName="attachmentName" />
+						<ee:transform doc:name="Prepare email body" doc:id="a7575c57-250f-4b8a-b105-85dc039a0f6e">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ */
+//var payloadAsString = write(payload, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  vars.filecontent.intid default "unknown",
+	IntegrationAction: "n/a",
+	Messageinfo: "There was an error while preparing the files for ONE. It does not mean that the files were not sent. Check the details in the file attached.",
+	MessageDetails: "<br>",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "7a003747-99a7-4f45-8cbd-0b6fcf8dfc48"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="6e538d5d-b99b-46d3-ae3d-13cf7ff5f7ba" name="schedulerSendEmail_Flow" />
+					</when>
+						<otherwise >
+							<logger level="DEBUG" doc:name="Log details on file" doc:id="03f07c90-f46d-47c7-b34d-66f3378116db" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (97daa127-85b2-4e98-9425-c83acfedb07e0) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. WD Sequence ID=&quot;++ (vars.wdseqid default &quot;&quot;) ++ &quot;. final status=&quot; ++ (vars.finalglobalstatus default &quot;&quot;)&#10;}]" />
+						</otherwise>
+				</choice>
+		<flow-ref doc:name="call processAzureFactoryJobsFlowRun xxx" doc:id="a7c4c75b-29b5-4cc3-85c8-5416d5a81361" name="processAzureFactoryJobsFlowRun" />
+			</when>
+			<otherwise>
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.filecontent.intid default &quot;unknown&quot; ++ &quot;]  [Error]&quot;]" doc:name="emailSubject ttt" doc:id="e16ab77a-3aed-4c2a-abc0-3d4a4624ef84" variableName="emailSubject" />
+				<set-variable value="#[(payload[0].objectproperties.notifyOnSuccess default (vars.globalconfigvariable.Notifications.azureFactory.ToAddress default &quot;&quot;)) as String splitBy(';')]" doc:name="emailToAddress" doc:id="0b32e177-8c64-4703-a1ec-a89b965e7787" variableName="toAddress" />
+				<set-variable value="#[vars.filecontent default&quot;&quot;]" doc:name="emailAttachment" doc:id="c9c19a2f-038f-4dee-9234-2b4232ae83e6" variableName="emailAttachment" />
+				<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="dd2eda7a-1265-401e-9ece-3177508e1585" variableName="attachmentName" />
+				<ee:transform doc:name="Prepare email body" doc:id="5e410240-0688-4f46-8d65-ad273b9b9e6d">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ */
+//var payloadAsString = write(vars.filecontent, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  vars.filecontent.intid default "unknown",
+	IntegrationAction: "n/a",
+	Messageinfo: "The file " ++ (vars.fileName default "") ++ " is not part of an existing job id",
+	MessageDetails: "<br>",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	MessageUniqueId: "f08a14dc-6836-4af1-9e62-adef684fdb28"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="18cefc58-8b7e-45f9-aea2-2a39edff3034" name="schedulerSendEmail_Flow" />
+					<sftp:move doc:name="Move json file" doc:id="c214f0d4-bae1-4a72-b729-10fe557e5071" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.directorypathazure') ++ vars.fileName]" targetPath="#[Mule::p('onenetwork.processedfilesdirectorypathazure')]" createParentDirectories="false" overwrite="true" renameTo='#[vars.fileName ++ ".ignored"]'/>
+			</otherwise>
+		</choice>
+			<!-- [STUDIO:"fileNamePath"]		<set-variable value="#[Mule::p('onenetwork.directorypathazure') ++ vars.fileName]" doc:name="fileNamePath" doc:id="b0066527-7a6a-4492-acdc-3edf4b93f04c" variableName="fileNamePath" /> [STUDIO] -->
+		</foreach>
+	
+</flow>
+	<flow name="processAzureFactoryCheckResultsFilesFronONENetwork" doc:id="2d0cf22d-446e-4e60-bc27-7953eab5f05e" maxConcurrency="1">
+<!-- [STUDIO:"From ONE result files - read result file from ONE. Folder: /rn9708/uat/results/*.success,*.error,*.fatal"]		<sftp:listener doc:name="From ONE result files - read result file from ONE. Folder: /rn9708/uat/results/*.success,*.error,*.fatal" doc:id="45245e0c-c77e-4bb5-aaa9-613f1cf90b51" doc:description="SFTP Connector for purchase,requisition and receipts files" config-ref="One_SFTP" directory="${onenetwork.resultspath}" recursive="false" watermarkEnabled="true" timeBetweenSizeCheck="1" timeBetweenSizeCheckUnit="SECONDS" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="${onenetwork.sftp.listener.frequency}" timeUnit="SECONDS" startDelay="${onenetwork.sftp.listener.startDelay}"/>
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern="{${sftp.listener.onoff}success,${sftp.listener.onoff}error,${sftp.listener.onoff}fatal}" regularFiles="REQUIRE" />
+		</sftp:listener> [STUDIO] -->
+<!-- [STUDIO:"INT372, INT3, INT5, INT104, INT2000, INT335"]		<logger level="INFO" doc:name="INT372, INT3, INT5, INT104, INT2000, INT335" doc:id="95bde467-2e1b-4067-b281-b84c4b082008" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Start yyt"]		<logger level="TRACE" doc:name="Start yyt" doc:id="f74864cd-06be-48e8-95a5-2fb511fd2065" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Event on one results file detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.resultspath}, file is &quot; ++ (attributes.fileName default &quot;&quot;) &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"DELME"]		<scheduler doc:name="DELME" doc:id="cb34f6d7-ebe9-4e5f-911d-bcd44407bba2" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="50" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler> [STUDIO] -->
+		<logger level="INFO" doc:name="Logger" doc:id="ed854353-7384-4e2d-819e-41a9c2d8908d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.resultspath}&quot;&#10;}]" />
+<!-- [STUDIO:"Read Global property and set a variable"]		<ee:transform doc:name="Read Global property and set a variable" doc:id="6723c2e9-82e2-40ba-a1fc-fb98886ee127">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+		<sftp:list doc:name="Get files from ONE result files - read result file from ONE. Folder: /rn9708/uat/results/*.success,*.error,*.fatal" doc:id="44e0a7e0-734e-49b7-b256-444ab8af010c" config-ref="One_SFTP" directoryPath="${onenetwork.resultspath}">
+						<sftp:matcher filenamePattern="{${sftp.listener.onoff}success,${sftp.listener.onoff}error,${sftp.listener.onoff}fatal}" />
+					</sftp:list>
+		<ee:transform doc:name="Transform Message" doc:id="4a3a85c2-c7b1-4a9b-8ded-d383f08cd669" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="fileNames" ><![CDATA[%dw 2.0
+output application/java
+---
+payload map $.attributes.name]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="8c4ced4a-7e35-4aeb-9c61-6895dfb06771" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Nb files:&quot; ++ sizeOf(vars.fileNames default []) &#10;}]"/>
+		<choice doc:name="Choice" doc:id="709be410-5192-4245-b4be-4059bd6c796a" >
+			<when expression="#[!isEmpty(vars.fileNames)]">
+				<ee:transform doc:name="Build info to be loged in Azure Table INT372, INT3, INT5, INT104, INT2000, INT335" doc:id="014ff69f-704f-4f36-98da-a31f7966304f">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT372, INT3, INT5, INT104, INT2000, INT335",
+	"action": "From ONE sFTP (result files)",
+	"status": "Files detected on ONE sFTP results folder",
+	"logpayload": false,
+	"file": "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/azurefactory/scheduler.xml",
+	"message": "Start Event on one results file detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.resultspath}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="da6db7d0-8b69-461d-96e6-78ad13310ebf" name="azurestorageFlow" />
+			</when>
+		</choice>
+		<foreach doc:name="For Each" doc:id="30a23dfb-8daa-41d6-b3ed-dedc5fe3b67c" collection="#[vars.fileNames]">
+<!-- [STUDIO:"fileName"]			<set-variable value="#[attributes.fileName]" doc:name="fileName" doc:id="86cfa0bd-8733-47b5-ab05-fed26faa24c3" variableName="fileName" /> [STUDIO] -->
+			<choice doc:name="fileName contains wdseqid?" doc:id="59d5c3e6-a257-4644-9ec1-a8a09b5dbb83" >
+				<when expression='#[!isEmpty((payload splitBy  ("__"))[1])]'>
+					<set-variable value="#[payload]" doc:name="fileName" doc:id="f2fea81d-03ba-4aff-aebf-465a648d8f48" variableName="fileName" />
+					<logger level="INFO" doc:name="Logger" doc:id="b0c5245c-57aa-4a3e-a6cc-f470407182bc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. read file content&quot;&#10;}]" />
+					<sftp:read doc:name="Read" doc:id="346fe3ce-253f-4f1b-8b8c-6ec9ae0bfbca" config-ref="One_SFTP" path='#[Mule::p("onenetwork.resultspath") ++ vars.fileName]' />
+					<set-variable value="#[payload]" doc:name="filecontent" doc:id="db9e497a-311f-4975-a7fd-dbeac8a2591d" variableName="filecontent" />
+					<ee:transform doc:name="Get unique id from file name and extension" doc:id="ab5d7bde-0c7b-459f-9b3f-8dc801738dce">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="wdseqid"><![CDATA[%dw 2.0
+/*
+ * 20242604 - jerome carton - extract the WD sequence ID, file must be FILENAME-WDSEQID-TIMESTAMP.extension
+ */
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (attributes.fileName splitBy  ("__"))
+---
+values[1]]]></ee:set-variable>
+				<ee:set-variable variableName="filenameextension"><![CDATA[%dw 2.0
+/*
+ * 20242604 - jerome carton - extract the WD sequence ID, file must be FILENAME-WDSEQID-TIMESTAMP.extension.success/error/fatal
+ * 20240605 - jerome carton - some action verbs might contain a .: for instance SCC_Item_IBv6.0
+ */
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (attributes.fileName splitBy  ("."))
+---
+//values[2]
+(values[sizeOf(values)-1]) default ""]]></ee:set-variable>
+				<ee:set-variable variableName="filenamewithoutextension"><![CDATA[%dw 2.0
+/*
+ * 20242604 - jerome carton - extract the WD sequence ID, file must be FILENAME-WDSEQID-TIMESTAMP.extension.success/error/fatal
+ * 20240605 - jerome carton - some action verbs might contain a .: for instance SCC_Item_IBv6.0
+ */
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (attributes.fileName splitBy  ("."))
+---
+//values[0] ++ "." ++ values[1]
+(values[0 to sizeOf(values)-2] joinBy ".") default ""]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+					<logger level="INFO" doc:name="Logger" doc:id="65e84749-176e-4844-b499-316f14ac3c43" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;)&#10;}]" />
+					<http:request method="GET" doc:name="Get data from object store" doc:id="3d16cda3-5ea3-4468-ba2b-91c86ee25737" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": vars.wdseqid default uuid(),
+        "objecttype": Mule::p('objecstoretypes.azurefactoryfiles.type')
+    }]]]></http:query-params>
+		</http:request>
+					<ee:transform doc:name="prepare payload for object store ttt" doc:id="0f8a1d90-2d9f-4904-b52c-c3830ee21d19">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240429 - jerome carton - update the status of the file being processed
+ * wdseqid, newobjectproperties
+ * 20240530 - jerome carton - added list of recipients: passing null value from here
+ */
+---
+utilities::manageObjectStore::InitObjectStorebyObject(vars.wdseqid default "unknown", Mule::p('objecstoretypes.azurefactoryfiles.type'), payload[0].objectproperties default {}, {})
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				</when>
+				<otherwise>
+					<logger level="INFO" doc:name="Logger" doc:id="38b4252d-4532-4844-884f-83da8eb758ad" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) File: &quot; ++ (vars.fileName default &quot;&quot;) ++ &quot; wdseqid not present&quot;&#10;}]"/>
+					<ee:transform doc:name="set empty payload" doc:id="ea1b7b68-717a-422a-a775-68e6671d736e" >
+						<ee:message >
+							<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+				</otherwise>
+			</choice>
+			<choice doc:name="Choice" doc:id="0b37eacb-b466-49f1-b4b3-8d244e6f13ab">
+			<when expression='#[((vars.payloadobjectstore.uniquekey default "") == vars.wdseqid) and !isEmpty(payload)]'>
+				<try doc:name="Try" doc:id="6d8f07b2-52e4-473e-af4f-d69e23e0c04f">
+						<!-- [STUDIO:"Found a record in the object store"]				<logger level="INFO" doc:name="Found a record in the object store" doc:id="38c0ed23-77d3-4d9c-b001-3d60e2eea91e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+					<logger level="INFO" doc:name="Logger" doc:id="7e997de0-deec-47f3-a4a5-6a701dc50b91" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot; found in object store&quot; &#10;}]"/>
+						<ee:transform doc:name="search if vars.fileName exists in the payload from objectstore" doc:id="89e14905-e936-43b0-910b-40dd95512e98">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"response": vars.payloadobjectstore.objectproperties.files filter $.name == vars.filenamewithoutextension,
+	"searchfor": vars.fileName
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+						<choice doc:name="Choice" doc:id="91e41bc1-33cc-4b69-8515-14b600c3952d">
+			<when expression="#[(payload.response.status default [{}])[0] == Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.inProcessONE') or true]">
+				<logger level="INFO" doc:name="status = In process ONE, now we re-process all files, we do not care about the status" doc:id="81576d65-60bb-4aa2-a248-9008dbff2731" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;. We process the file independently of the status&quot;&#10;}]" />
+							<choice doc:name="Choice" doc:id="e73f85af-6320-4338-bb5a-207f021a1c06">
+					<when expression='#[vars.filenameextension == "success" or vars.filenameextension == "error" or vars.filenameextension == "fatal"]'>
+						<logger level="INFO" doc:name="filename extension as expected" doc:id="dbcfebdf-7025-44f5-9d06-0bd4e1bc1262" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;. filename extension=&quot; ++ (vars.filenameextension default &quot;&quot;) ++ &quot; as expected&quot; &#10;}]" />
+								<ee:transform doc:name="update status of file from payload for obhject store" doc:id="581364e3-8079-402f-904c-3a3f443a5e37">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus("", Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.fileProcessingCompletedByONE'), vars.filenameextension default "unknown",vars.filenamewithoutextension default "", vars.fileName default "", vars.payloadobjectstore default {}, "", "") 
+
+]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+<!-- [STUDIO:"Send data into object store"]								<http:request method="POST" doc:name="Send data into object store" doc:id="05201cc7-bdec-4caa-9296-12a06b71eda2" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+			<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+		</http:request> [STUDIO] -->
+								<crypto:pgp-decrypt doc:name="Pgp file content decrypt" doc:id="d0b44bed-13d9-4448-a7af-9656cd28811d" config-ref="PgpDecryptFromOne" outputMimeType="application/csv">
+										<crypto:content><![CDATA[#[vars.filecontent]]]></crypto:content>
+									</crypto:pgp-decrypt>
+										<set-payload value="#[payload]" doc:name="Manage quotes and carriage return in data " doc:id="83e212ab-7ad7-44d1-ab8f-eb05bf93a075" mimeType='application/csv; escape="\"\""' />
+								<logger level="INFO" doc:name="Logger" doc:id="9f9e6aa6-1706-4d19-8218-fb7860550f82" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;. Write file to &quot; ++ Mule::p('onenetwork.outputresults') ++ (vars.fileName default &quot;&quot;)&#10;}]"/>
+										<sftp:write doc:name="Write" doc:id="898d50f0-0007-4825-975b-8dbcb81a6218" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.outputresults') ++ vars.fileName]" />
+					
+</when>
+					<otherwise>
+						<logger level="INFO" doc:name="filename extension unknown" doc:id="d900b643-d511-4381-9a27-0a487313b4cc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;. filename extension=&quot; ++ (vars.filenameextension default &quot;&quot;) ++ &quot; unknown&quot; &#10;}]" />
+								<ee:transform doc:name="update status of file from payload for obhject store" doc:id="5ba9f757-672b-463f-bc76-e54970cce1a6">
+										<ee:message />
+										<ee:variables>
+											<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus(Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessONEWithError'),Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.errorProcessingONE'), vars.filenameextension default "unknown",vars.filenamewithoutextension default "", vars.fileName default "", vars.payloadobjectstore default {}, "", Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.errordescription.unknownExtensionFileFromONE')) 
+
+]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+<!-- [STUDIO:"Send data into object store"]								<http:request method="POST" doc:name="Send data into object store" doc:id="9b89ae78-97a6-45bd-83da-ee1b0f4cc33f" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+										<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+										<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+									</http:request> [STUDIO] -->
+					
+</otherwise>
+				</choice>
+			</when>
+			<otherwise>
+							<ee:transform doc:name="update status of file from payload for obhject store" doc:id="0bd525ad-20e3-44b9-83ed-5bc60ecbfc0f">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file
+ * newstatus, newstatusONE, fileName, fileNameONE, myPayload, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus(Mule::p('objecstoretypes.azurefactoryfiles.status.inProcessONEWithError'), Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.errorProcessingONE'), vars.filenameextension default "unknown",vars.filenamewithoutextension default "", vars.fileName default "", vars.payloadobjectstore default {}, "", Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.errordescription.fileWasNotInProcessState'))
+
+]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<!-- [STUDIO:"Send data into object store"]							<http:request method="POST" doc:name="Send data into object store" doc:id="3a96fcdc-54c5-479d-9582-cbd2d3ba5693" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+								<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+								<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+							</http:request> [STUDIO] -->
+			</otherwise>
+		</choice>
+						<logger level="INFO" doc:name="Logger" doc:id="777b4a40-7700-4497-aed8-854c13ce7f3b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;. Rename file to &quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;.processed&quot;&#10;}]"/>
+						<sftp:move doc:name="Rename result file" doc:id="1299af40-641e-442b-9beb-a35f200495e9" config-ref="One_SFTP" sourcePath="#[Mule::p('onenetwork.resultspath') ++ vars.fileName]" targetPath="#[Mule::p('onenetwork.resultspath')]" createParentDirectories="false" overwrite="true" renameTo='#[vars.fileName ++ ".processed"]' />
+					<error-handler>
+							<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="efa768ee-d888-4ffe-a594-a857d04d7486">
+								<logger level="INFO" doc:name="Logger" doc:id="f94cd962-b42e-4b0b-b7a2-f0c3a1914182" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;. Unexpected error&quot;&#10;}]"/>
+								<ee:transform doc:name="update status of file from payload for obhject store" doc:id="cf8098a9-7268-44d5-8e57-40a346faf179">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file in error
+ * newGobalstatus, newstatus, newstatusONE, fileName, fileNameONE, myPayload, globalerror, errorDesc
+ */
+---
+utilities::manageObjectStore::updateObjectStoreStatus("", Mule::p('objecstoretypes.azurefactoryfiles.statusfiles.ErrorProcessingResultsFile'), "", vars.filenamewithoutextension default "", "", vars.payloadobjectstore default {}, "", error.description default "") 
+
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+							</on-error-continue>
+						</error-handler>
+					</try>
+				<http:request method="POST" doc:name="Send data into object store" doc:id="1553003d-eed1-4fa3-96b5-431854584e2e" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+			<reconnect count="3" />
+						<http:body><![CDATA[#[vars.payloadobjectstore]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }]]]></http:headers>
+		</http:request>
+				<flow-ref doc:name="call processAzureFactoryJobsFlowRun" doc:id="262c0ecb-4100-47da-8643-e22d286d519a" name="processAzureFactoryJobsFlowRun" />
+			</when>
+			<otherwise>
+<!-- [STUDIO:"No record"]				<logger level="INFO" doc:name="No record" doc:id="5abd3592-2704-4c43-812d-82cecec05c50" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No record&quot; &#10;}]" /> [STUDIO] -->
+				<logger level="INFO" doc:name="Logger" doc:id="e06542ac-78e7-4883-a637-59c513d56b51" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300) Processing file:&quot; ++ (vars.fileName default &quot;&quot;) ++ &quot;. wdseqid=&quot; ++ (vars.wdseqid default &quot;&quot;) ++ &quot;. Just ignore it.&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+			<logger level="INFO" doc:name="Logger33" doc:id="50ee9c71-9984-43b4-a4af-50b0c7b7690e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Scheduler (1c8e7c7b-abaa-4159-b1f9-1ceb37bd4300): ok, end of flow FromONEResultsFolderFlow&quot; &#10;}]" />
+			<!-- [STUDIO:"fileNamePath"]		<set-variable value="#[Mule::p('onenetwork.directorypathazure') ++ vars.fileName]" doc:name="fileNamePath" doc:id="6070e89e-1595-4e2b-bd75-da436579d9ae" variableName="fileNamePath" /> [STUDIO] -->
+		</foreach>
+	</flow>
+	<!-- [STUDIO:"testSftpFlow"]<flow name="testSftpFlow" doc:id="157d883c-cf93-4def-9f85-b8576c73a786" >
+		<sftp:listener doc:name="From Azure Factory to ONE - read json file created by Azure Factory. Folder: /in/one/*json" doc:id="87a48655-9382-4d4e-82ad-ed98c8b0860c" doc:description="SFTP Connector for purchase,requisition and receipts files" config-ref="Workday_SFTP" directory="${onenetwork.directorypathazure}" recursive="false" watermarkEnabled="true" timeBetweenSizeCheck="1" timeBetweenSizeCheckUnit="SECONDS" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="${onenetwork.sftpazure.listener.frequency}" startDelay="${onenetwork.sftpazure.listener.startDelay}" timeUnit="SECONDS" />
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}json" regularFiles="REQUIRE" />
+		</sftp:listener>
+		<logger level="INFO" doc:name="Logger" doc:id="8ab8a3ea-4b7a-4394-8a12-12bee1567b7a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;The files have been picked up by the test sftp component.&quot;&#10;}&#93;" />
+	</flow> [STUDIO] -->
+
+</mule>

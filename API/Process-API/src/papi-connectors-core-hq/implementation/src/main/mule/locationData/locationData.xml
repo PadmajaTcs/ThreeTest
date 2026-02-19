@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd">
+	<flow name="post-location-data" doc:id="ee8a30e6-d753-4fb5-bdca-b087ae37a647" >
+		<logger level="INFO" doc:name="info logger" doc:id="a68b93e5-520d-48c7-94aa-ac1af6a6c0a5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start post location data papi&quot; &#10;}]"/>
+		<set-variable value="#[output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.locationData.type'),&#10;	&quot;propertyname&quot;: &quot;intId&quot;,&#10;	&quot;propertyvalue&quot;: Mule::p('objecstoretypes.locationData.integrationid')&#10;}]" doc:name="query params objstore" doc:id="3fddcf33-edce-44ec-baa6-44012ec36f79" variableName="objstoreQueryParams"/>
+		<flow-ref doc:name="get data from object store" doc:id="c723910d-685e-48ce-af32-ad56de7068a0" name="request-get-papi-bms-objectstore"/>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="save payload into objectstorecontent" doc:id="2adf29d8-6e46-4742-a838-8a8948c593f3" variableName="objectStoreContent"/>
+		<choice doc:name="check object store contains any batchId's?" doc:id="7c48cca8-5df5-42d5-b81e-1afeb75715fa" >
+			<when expression="#[sizeOf(vars.objectStoreContent) &lt;= (Mule::p('objecstoretypes.locationData.noOfBatchIds') as Number)]">
+				<ee:transform doc:name="query params for obj store and current date time" doc:id="5ebc2673-b4d8-403c-b64d-b5f8b1ca32cf">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="objstoreQueryParams" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": Mule::p('objecstoretypes.locationData.getTime.type'),
+	"action": Mule::p('objecstoretypes.locationData.getTime.action'),
+	"intId": Mule::p('objecstoretypes.locationData.integrationid')
+}]]></ee:set-variable>
+						<ee:set-variable variableName="currentDateTime" ><![CDATA[%dw 2.0
+output application/java
+---
+(now() >> 'UTC')]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="get last run date from object store" doc:id="7cdffad9-66ee-450c-889b-abe1fdd00699" name="request-get-papi-bms-objectstore"/>
+				<set-variable value="#[payload.objectproperties.lastdatetimerun[0] default (now() &gt;&gt; 'UTC')]" doc:name="last run date" doc:id="f3dc3112-e584-4fde-8eff-4691c45128d6" variableName="lastRunDate"/>
+				<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	&quot;intId&quot;: Mule::p('objecstoretypes.locationData.integrationid'),&#10;	&quot;propertyName&quot; : &quot;lastRunDate&quot;,&#10;	&quot;propertyValue&quot; : vars.lastRunDate,&#10;	&quot;transactionName&quot; : &quot;locationData&quot;&#10;}]" doc:name="query params for azure table" doc:id="255626e6-c6f3-4945-b8c3-c4ea2f753172" variableName="queryParams"/>
+				<flow-ref doc:name="location data from azure table" doc:id="ff5ad3df-8b3c-4356-8fec-6b99e9fec88d" name="request-sapi-extsys-azuregenericquery"/>
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;(payload.sourcefilename distinctBy ($))]" doc:name="file names" doc:id="c2d9a0d0-e551-4158-9486-511f46628a10" variableName="fileNames" />
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;valuesOf(payload groupBy ($.sourcefilename))]" doc:name="location data" doc:id="5061e742-176f-4ddb-a4d6-7ecc626196a1" variableName="locationData"/>
+				<foreach doc:name="for each file records" doc:id="783b09a0-41cc-4e75-a09f-9c51867b2ebc" collection="#[vars.locationData]">
+						<try doc:name="Try" doc:id="5b72627c-2701-4081-9911-ef04fc075679">
+						<set-variable value='#[payload[0]."sourcefilename"]' doc:name="save file name" doc:id="09e7f549-6bd2-45aa-981c-7a3dd8bf99ef" variableName="fileName" />
+						<set-variable doc:name="batchId" doc:id="8b089620-398e-44d5-a2cb-8904961348a0" variableName="batchId" value='#[%dw 2.0&#10;var batchSet = (((vars.fileName splitBy("."))[0]) splitBy  ("__")) default[]&#10;output application/json&#10;---&#10;(batchSet[0] ++ "__" ++  batchSet[-2] ++ "__" ++ batchSet[-1]) default vars.fileName]' />
+						<logger level="INFO" doc:name="start processing" doc:id="9c83dbe3-0103-4f21-8a0f-842a34733331" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.fileName, &#10;'message': &quot;Started processing records&quot; &#10;}]" />
+						<ee:transform doc:name="transform payload for GSM" doc:id="c21a70cb-a0da-4d3f-813e-8cd719bd304e">
+						<ee:message>
+								<ee:set-payload resource="dwl/mapping/locationData/prepare-location-data.dwl" />
+						</ee:message>
+						<ee:variables>
+							<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+
+---
+{
+	"batchId" : vars.batchId,
+	"intId": vars.eventQueryParams.intId
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+						<flow-ref doc:name="send records to sapi gsm" doc:id="d3e21e13-5106-4b21-adb1-0d29884acaea" name="request-sapi-gsm-genericinbound" />
+						<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: p('objecstoretypes.locationData.type'),&#10;    &quot;uniquekey&quot;:  (vars.eventQueryParams.intId ++ &quot;-&quot; ++ vars.batchId),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;intId&quot;:  p('objecstoretypes.locationData.integrationid'),&#10;        &quot;batchId&quot;: vars.batchId, &#10;        &quot;fileName&quot; : vars.fileName&#10;    } &#10;}]" doc:name="prepare payload for object store" doc:id="f61cf519-4901-4a93-85e0-8bcb3ab60dee" />
+						<flow-ref doc:name="store batchId in os" doc:id="4b770fbe-ce89-4177-827a-858c0bbcc442" name="request-post-papi-bms-objectstore" />
+						<error-handler >
+							<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="158e6aea-5648-4736-b865-142c22b4f044">
+								<flow-ref doc:name="email trigger" doc:id="c2b575f7-ce01-414a-876e-a759a9b450b6" name="email-trigger-location-data-subflow" />
+						</on-error-continue>
+						</error-handler>
+						</try>
+				</foreach>
+				<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.locationData.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.locationData.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.locationData.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime&#10;    } &#10;}]" doc:name="object store payload to update last run date time" doc:id="940404bc-80b9-4244-8990-f9eddd5cef73" />
+				<flow-ref doc:name="update last run date time to object store" doc:id="9c1d5167-20d7-4de5-85d6-71993820ef48" name="request-post-papi-bms-objectstore" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="info logger" doc:id="1bb58fb9-6b64-4e83-82c6-28159ddc2d9d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Object store contains more than 5 batchIds which needs to be processed&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "status" : "success",&#10;    "fileNames" : vars.fileNames&#10;}]' doc:name="response payload" doc:id="046dc8e1-b83b-4ff3-8568-6d962daaae1c" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="44b0e71c-c305-4c63-b6b3-b66b3a5588d2" >
+				<flow-ref doc:name="email trigger" doc:id="b800976d-2245-4c7a-9428-152a45cdc022" name="email-trigger-location-data-subflow"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="get-location-data-status" doc:id="d20482ba-4a09-4705-8d6c-506abec6a0e9" >
+		<logger level="INFO" doc:name="info logger" doc:id="43f542a8-7b25-46c0-90a0-1bc020cf9aa5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start get location data status papi&quot; &#10;}]"/>
+		<set-variable value="#[output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.locationData.type'),&#10;	&quot;propertyname&quot;: &quot;intId&quot;,&#10;	&quot;propertyvalue&quot;: Mule::p('objecstoretypes.locationData.integrationid')&#10;}]" doc:name="query params objstore" doc:id="cca8948f-71c3-460f-bab7-d41f1d42a4eb" variableName="objstoreQueryParams"/>
+		<flow-ref doc:name="get data from object store" doc:id="132fca7c-0775-4aa0-998a-1e9d5e3718e5" name="request-get-papi-bms-objectstore"/>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="save payload into objectstorecontent" doc:id="392b6c80-8f02-446b-8fc0-a90b714e3179" variableName="objectStoreContent"/>
+		<choice doc:name="check object store contains any batchId's?" doc:id="60c327c2-97c4-4f05-a383-e6ae331673de" >
+			<when expression="#[sizeOf(vars.objectStoreContent)&gt;0]">
+				<foreach doc:name="for each batch id" doc:id="b63c0e0b-04fc-4893-b079-65df64d1a0f5" collection="#[vars.objectStoreContent]">
+					<try doc:name="Try" doc:id="29c1ea35-8cb0-416e-8599-ed14b312bc85">
+						<set-variable value='#[payload.objectproperties.fileName]' doc:name="file name" doc:id="9ab36be3-64fe-4255-bf65-bb784e3df568" variableName="fileName" />
+						<set-variable value="#[payload.objectproperties.batchId]" doc:name="batchId" doc:id="c9486991-54a6-426c-ba45-d78e2bf54fbe" variableName="batchId" />
+						<set-variable value="#[payload.uid]" doc:name="uid" doc:id="16e64e0a-266f-432f-865a-9fe2d861c991" variableName="uid" />
+						<set-variable value='#[output application/java&#10;---&#10;{&#10;	"batchId" : vars.batchId,&#10;	"intId": vars.eventQueryParams.intId&#10;}]' doc:name="query params for sapi gsm" doc:id="7d229dee-3831-4755-903b-50f3b1765468" variableName="queryParams" />
+						<flow-ref doc:name="get status from sapi gsm" doc:id="20c9b97c-bede-4528-8f60-78036e658695" name="request-sapi-gsm-genericinboundstatus" />
+						<choice doc:name="email attachment ?" doc:id="f90caa19-c5d6-4aa0-868c-35dd3f5e4f62">
+						<when expression="#[sizeOf(payload) == 0]">
+								<logger level="INFO" doc:name="no records from staging table" doc:id="655880e3-ceec-4e28-9447-23171875a33c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message': &quot;Did not received records from staging table&quot; &#10;}]"/>
+ </when>
+			<when expression='#[(payload.statusFlag contains  "F")]'>
+								<logger level="INFO" doc:name="received failed records" doc:id="b1bfe521-9125-474a-8b24-81eadae23c43" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message': &quot;Received failed records from staging table&quot; &#10;}]"/>
+								<set-variable value='#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;(payload filter ((item, index) -&gt; item.statusFlag == "F")) map ((item, index) -&gt; &#10;{&#10;    "BATCH_ID" : item.batchId,&#10;    "LOCATION_NAME" : item.locationName,&#10;    "ERROR_MESSAGE" : item.errorMessage&#10;})]' doc:name="email attachment" doc:id="d2cf49ef-97f3-4803-8ac7-1cea9ed4a131" variableName="emailAttachment" />
+								<set-variable value='#[("INT" ++ upper(vars.eventQueryParams.intId) ++ "_" ++ (now() as String {format : "ddMMMYYYYHHmmss"}) ++ ".csv")]' doc:name="attachment name" doc:id="3dd6c353-9856-4e84-af62-00cff15a382c" variableName="attachmentName"/>
+								<flow-ref doc:name="email trigger" doc:id="d9e537c3-d7b1-4213-8ce0-35d0958d71ef" name="email-trigger-location-data-subflow" />
+							<set-variable value="#[output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.locationData.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.locationData.action'),&#10;	&quot;propertyName&quot; : &quot;uid&quot;,&#10;	&quot;propertyvalue&quot;: vars.uid&#10;}]" doc:name="query params for object store" doc:id="1ccf3f98-9e73-4f2f-872f-f165321dba46" variableName="objstoreQueryParams" />
+							<flow-ref doc:name="delete batchId from os" doc:id="43f4e513-8fd9-41b6-a5e2-123a96d0a4d6" name="request-delete-papi-bms-objectstore" />
+			
+</when>
+						<when expression='#[(payload.statusFlag contains  "N")]'>
+							<logger level="INFO" doc:name="status is not updated to staging table" doc:id="c5e2c162-6532-403a-b688-68ff32e66ac6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message': &quot;Status of records not updated to staging table yet&quot; &#10;}]" />
+						</when>
+						<otherwise>
+							<logger level="INFO" doc:name="no email logger" doc:id="3d31f649-18fc-4ae9-9570-ed7dd473d6f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message': &quot;no failures received&quot; &#10;}]" />
+							<set-variable value="#[output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.locationData.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.locationData.action'),&#10;	&quot;propertyName&quot; : &quot;uid&quot;,&#10;	&quot;propertyvalue&quot;: vars.uid&#10;}]" doc:name="query params for object store" doc:id="f2934c28-4621-499a-b0cb-4e6fc34dad36" variableName="objstoreQueryParams" />
+							<flow-ref doc:name="delete batchId from os" doc:id="67a4a326-fcce-4422-9412-5f8cd3981447" name="request-delete-papi-bms-objectstore" />
+					
+</otherwise>
+		</choice>
+						<error-handler>
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="db527f55-89dd-4c6f-8f20-e70d52c009be">
+								<flow-ref doc:name="email trigger" doc:id="27ecfd0d-f457-455d-9ea2-a999a24fa3f1" name="email-trigger-location-data-subflow" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+				</foreach>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="info logger" doc:id="ee50e488-7e16-43c7-b971-a0b71c666329" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Object store does not contain batchIds&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "status" : "success"&#10;}]' doc:name="response payload" doc:id="41c9f03b-1c5a-4bc7-9d5f-b9811eebda91" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d3b4742a-e3f8-4af2-95e6-ff6127247c1c" >
+				<flow-ref doc:name="email trigger" doc:id="92fbb519-fd84-42b3-934d-26725d98d8b4" name="email-trigger-location-data-subflow"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="email-trigger-location-data-subflow" doc:id="16d21f4f-86b8-4c96-a377-5cd6806af56f" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.eventQueryParams.intId ++ &quot;] [Location Data] [ERROR]&quot;]" doc:name="email subject" doc:id="bf918fdb-800e-48bf-83f0-a1b2b9499888" variableName="emailSubject" />
+		<set-variable value='${email.locationData.fromAddress}' doc:name="email from address" doc:id="e1294ab9-4d65-4e69-a98e-be2733b44e6d" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.GSM.locationData default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="1627ba65-d02a-4b1d-bb0e-d0cb4b56a880" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="1c171a58-9f69-4571-8e54-39136d691ae0" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/locationData/prepare_failure_emailbody.dwl" variableName="emailContentDetails" />
+			
+
+</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="190c1c0b-538c-418f-ba47-e7c67e4b5e86" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			
+</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="26143e2c-92ae-44eb-8fab-bd732f13ebf8" name="sendEmail" />
+			
+	</sub-flow>
+</mule>

@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="sync-fx-deals" doc:id="31b06dec-4567-49fb-b205-416170c642f5" >
+		<ee:transform doc:name="Set variables" doc:id="c45f0d3b-0728-47be-aa33-a81fe8490a7e">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="coupaFlowProcessing"><![CDATA[%dw 2.0
+output application/java
+---
+"sync-fx-deals-process"]]></ee:set-variable>
+				<ee:set-variable variableName="action"><![CDATA[%dw 2.0
+output application/java
+---
+p('objecstoretypes.fxDeals.getTime.action')]]></ee:set-variable>
+				<ee:set-variable variableName="objecttype"><![CDATA[%dw 2.0
+output application/java
+---
+p('objecstoretypes.fxDeals.getTime.type')]]></ee:set-variable>
+				<ee:set-variable variableName="uniquekey"><![CDATA[%dw 2.0
+output application/java
+---
+p('objecstoretypes.fxDeals.postTime.uniquekey')]]></ee:set-variable>
+				<ee:set-variable variableName="inetgrationid"><![CDATA[%dw 2.0
+output application/java
+---
+p('objecstoretypes.fxDeals.postTime.integrationid')]]></ee:set-variable>
+				<ee:set-variable variableName="coupaAggregatedData" ><![CDATA[%dw 2.0
+output application/java
+---
+[]]]></ee:set-variable>
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+uuid()]]></ee:set-variable>
+				<ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+p('integrationId.504')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Process Coupa Data" doc:id="1efea5fe-820f-4b5b-b875-4e96308ed1f9" name="get-coupa-data" />
+		<ee:transform doc:name="Email attachment mapping" doc:id="dbcc8265-9108-44f3-bd06-c899ea93d618" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/coupa2gsm/fxdeals/emailAttachmentMapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Success Email" doc:id="75687809-1c49-4205-85c9-6ddc02c6d860" name="coupa-fx-deals-success-emailFlow"/>
+	</sub-flow>
+	<sub-flow name="sync-fx-deals-process" doc:id="ddaf2400-ec5d-4014-abde-350723e8cfa6" >
+		<http:request method="GET" doc:name="Get Fx Deals Coupa" doc:id="9a5589e0-6b56-4cc3-bbaa-3c3852856a76" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.fxdeals.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+					<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[/*
+ * 20251124 - Aurelia Cadar - modifed last run date
+ */
+output application/java
+var updatedDate = (vars.valueRun - |P1M|) as String{format : "yyyy-MM"}  ++ "-01"
+---
+{
+	"valueDate[gt]": updatedDate,
+	"entity[abbreviation]": "WHO",
+	offset: vars.offset
+}]]]></http:query-params>
+				</http:request>
+		<foreach doc:name="For Each" doc:id="95d0246e-9b13-476c-ab4f-a9c88832d127">
+					<set-variable value="#[payload]" doc:name="fxDeal" doc:id="71884f7b-2d00-4949-8ddf-4955d893ef69" variableName="fxDeal" />
+					<set-variable value="#[payload.tradedUser.coreId]" doc:name="userId" doc:id="b822002f-a1e1-45c3-bac1-21010964e393" variableName="userId"/>
+					<flow-ref doc:name="Get Coupa User" doc:id="ef39f4c3-6f64-4d15-b9bf-c089b0a458c8" name="get-coupa-user" target="user" targetValue="#[payload[0]]"/>
+			<http:request method="GET" doc:name="Get Settlement Flow Coupa" doc:id="a4dc75f0-bf5c-4a48-9a90-d7df285c3d44" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.settlementflow.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+						<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+						<http:query-params><![CDATA[#[output application/java
+---
+{
+	dealId: payload.id
+}]]]></http:query-params>
+					</http:request>
+					<choice doc:name="Choice" doc:id="67b625cb-8258-4ec9-bd61-774e6c723510" >
+				<when expression="#[!isEmpty(payload.*settlementId)]">
+					<http:request method="GET" doc:name="Get Settlements Coupa" doc:id="63dcb740-e79a-4980-80a9-adf6e9989d87" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.settlements.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+						<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+						<http:query-params><![CDATA[#[output application/java
+---
+{
+	"id[in]": payload.*settlementId joinBy(",")
+}]]]></http:query-params>
+					</http:request>
+				</when>
+				<otherwise >
+					<set-payload value="#[[]]" doc:name="Set Empty Payload" doc:id="0df61e1c-55fb-4385-9908-e924772b39cb" />
+				</otherwise>
+			</choice>
+					<ee:transform doc:name="Mapping and aggregate response" doc:id="6e6a03ca-3f1b-4954-92b6-f9e6a7a30b80">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+					<ee:set-variable resource="dwl/mapping/coupa2gsm/fxdeals/gsmMapping.dwl" variableName="coupaAggregatedData" />
+					</ee:variables>
+				</ee:transform>
+				</foreach>
+	</sub-flow>
+	<flow name="coupa-fx-deals-success-emailFlow" doc:id="68c48b6e-be15-4e75-8cfa-984f4f5a31ba" >
+		<choice doc:name="Choice" doc:id="0762f8a6-d86b-41e8-9a59-aa48d2831d2e" >
+			<when expression='#[sizeOf(payload filter ($.STATUS == "F" or $.STATUS == "E")) &gt; 0]'>
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [504] [Coupa FX Deals to Oracle eBS] [Warning]&quot;]" doc:name="emailSubject" doc:id="5bafd5f5-8ae6-4de2-9eb2-9d3f7fdd1482" variableName="emailSubject" />
+				<ee:transform doc:name="Prepare email body" doc:id="9779a5b3-34c7-466c-bf35-7ab228bd5a9e" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "504",
+	IntegrationAction: "Coupa FX Deals to Oracle eBS",
+	Messageinfo: vars.storedProcError default  "Job was completed, but some of the records returned error.",
+	MessageDetails: "See attached report.csv for details",
+	OracleInstance: vars.sid default 'n/a',
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Status: Warning <br>
+Batch ID: " ++ (vars.batchId default "") ++ "<br>
+Records Processed: " ++ (sizeOf(payload) as String default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/coupa2gsm/integrations/fxdeals/sync-fxdeals.xml",
+	MessageUniqueId: "cf65d21e-2599-48dd-9ac5-9558d8efd45d"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [504] [Coupa FX Deals to Oracle eBS] [Success]&quot;]" doc:name="emailSubject" doc:id="f9e728ff-27df-43cf-bafe-43dcc62cb575" variableName="emailSubject" />
+				<ee:transform doc:name="Prepare email body" doc:id="af2e5e1f-03d1-496e-bfcb-c79a4609f021">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "504",
+	IntegrationAction: "Coupa FX Deals to Oracle eBS",
+	Messageinfo: "Job was completed successfully",
+	MessageDetails: if(sizeOf(payload) > 0) "See attached report.csv for details" else "No records processed.",
+	OracleInstance: vars.sid default 'n/a',
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Status: Success <br>
+Batch ID: " ++ (vars.batchId default "") ++ "<br>
+Records Processed: " ++ (sizeOf(payload) as String default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/coupa2gsm/integrations/fxdeals/sync-fxdeals.xml",
+	MessageUniqueId: "31f9f108-2127-4305-8e89-04fbe519c62c"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			</otherwise>
+		</choice>
+		<set-variable value="${email.fxdeals.fromaddress}" doc:name="emailFromAddress" doc:id="12d29471-f9a3-407b-932b-6babbd5ba1aa" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.COUPA.FxDealsSuccessToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="2c293d5e-9e52-4606-8b3c-7acf5d791b08" variableName="toAddress" />
+		<choice doc:name="Choice" doc:id="4b45e120-4bbb-4e70-9555-29ba342dd782" >
+			<when expression="#[sizeOf(payload) &gt; 0]">
+				<set-variable value='#["INT504_" ++ (now() as Date {format: "YYYYMMddHHMMSS"}) ++ ".csv"]' doc:name="attachmentName" doc:id="51167b00-9f04-4bf4-93e3-34f1995c1cfe" variableName="attachmentName" />
+				<set-variable value='#[%dw 2.0&#10;output application/csv quoteValues=true,header=true,separator=","&#10;---&#10;payload]' doc:name="emailAttachment" doc:id="91592a1d-e3f0-4f13-8bd0-0ee4784b76f8" variableName="emailAttachment" />
+			</when>
+		</choice>
+		<ee:transform doc:name="Create email body" doc:id="7099bb7d-2ae5-4867-a653-4c17b49aa89d" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="e872f868-916b-4cfe-b2a2-c53e338a4fa5" name="sendEmail" />
+	</flow>
+	<sub-flow name="coupa-fx-deals-error-emailFlow" doc:id="fce24056-0265-4fea-aa21-c9bc64fc0455" >
+	<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [504] [Coupa FX Deals to Oracle eBS] [Error]&quot;]" doc:name="emailSubject" doc:id="8d784a8c-79be-4655-b9d6-a5e95b13ecce" variableName="emailSubject" />
+				<set-variable value="${email.fxdeals.fromaddress}" doc:name="emailFromAddress" doc:id="3952c016-4c2f-4461-9316-54f9d40e2a3c" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.COUPA.FxDealsErrorToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="09905b6f-80fa-4169-b370-f846239e02f8" variableName="toAddress" />
+				<ee:transform doc:name="Prepare email body" doc:id="7c6f4dd1-e210-4ac5-9a55-13293f7be5aa" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "504",
+	IntegrationAction: "Coupa FX Deals to Oracle eBS",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.errorMessage.payload.message default error.description) default "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Status: Error <br>
+Batch ID: " ++ (vars.batchId default "") ++ "<br>
+Records Processed: 0 <br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/coupa2gsm/coupa2gsm-scheduler.xml",
+	MessageUniqueId: "984d094e-b958-4323-8934-af3b388bff3f"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="e962bffb-2924-49e8-bdbc-814d03344837" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="af0a6ad5-0f2b-4551-8bc1-d481c3e97dbf" name="sendEmail" />
+	</sub-flow>
+</mule>

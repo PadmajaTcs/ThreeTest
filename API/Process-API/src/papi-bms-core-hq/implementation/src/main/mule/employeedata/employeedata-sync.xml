@@ -1,0 +1,644 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="employeedata-trigger-pipeline1" doc:id="ef451d48-cb54-42da-ab69-6cc0b91b888e" >
+		<logger level="INFO" doc:name="Start creatingXMLfile step" doc:id="95b6ea67-6786-4d31-8f10-9abadbfa0801" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start triggering pipeline 1 and creatingXMLfile step.&quot;&#10;}]" />
+		<ee:transform doc:name="Create payload for querying the object store" doc:id="e33c2f56-ed09-4b1e-845e-179a8cc4ed41">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": p("objecstoretypes.employeedata.getTime.type"),
+	"action": p("objecstoretypes.employeedata.getTime.action")
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="initialQueryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[uuid()]' doc:name="batchId" doc:id="e5a29b1b-1272-426a-adc7-b1d59b94ed75" variableName="batchId" />
+		<flow-ref doc:name="Retrieve run details from os" doc:id="62ddfab3-52ef-481e-b5d5-a17b2bcf1dbb" name="objectstore_searchiteminqueue_bypayload"/>
+		<set-variable value="#[vars.initialQueryParams]" doc:name="eventQueryParams" doc:id="68390cd8-c9b3-468e-844b-7ca866caf815" variableName="eventQueryParams"/>
+		<remove-variable doc:name="initialQueryParams" doc:id="13462662-12de-4c6c-bb7e-169479939c26" variableName="initialQueryParams"/>
+		<set-variable value="#[payload.uid[0]]" doc:name="uid" doc:id="8bca9217-43da-4cca-a023-5936dbc477f8" variableName="uid" />
+		<ee:transform doc:name="Set ADF queryParams and valueRun" doc:id="ac3fd1f7-b2eb-4291-9356-c0e9e80b8735">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	azADFRunId: payload.objectproperties.lastpipelinerunID1[0],
+	azSubscriptionId: p("adf.pipeline.azSubscriptionId"),
+	azResourceGroupName: p("adf.pipeline.azResourceGroupName"),
+	azDataFactoryName: p("adf.pipeline.azDataFactoryName"),
+	apiVersion: p("adf.pipeline.apiVersion"),
+	azPipelineName: p("adf.pipeline.employeedata.azPipelineName1")
+}]]></ee:set-variable>
+				<ee:set-variable variableName="valueRun" ><![CDATA[%dw 2.0
+/*
+* 20250923 - Aurelia Cadar value run mapping file
+*/
+output application/json
+fun timeRunObj(updateRef, timeRef) = {(if (!isBlank(updateRef)) {
+    data: (updateRef >> "CET") as String {format: "dd-MMM-yyyy HH:mm:ss"} }
+else {
+    data: if (!isBlank(timeRef))
+            (timeRef >> "CET") as String {format: "dd-MMM-yyyy HH:mm:ss"}
+        else
+            (now() >> "CET") as String {format: "dd-MMM-yyyy HH:mm:ss"}
+        }
+    )
+}
+---
+timeRunObj(vars.eventQueryParams.lastupdate, payload.objectproperties.lastdatetimerun[0]).data]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="a1512113-c4f0-4025-a07b-2290e0eef57e" >
+			<when expression="#[!isEmpty(payload.objectproperties.lastpipelinerunID1[0])]">
+				<flow-ref doc:name="Get Pipeline Run" doc:id="b1354549-abaf-41b0-a9cd-7aed60591d02" name="request-sapi-extsys-get-pipelinerun" />
+				<choice doc:name="Choice" doc:id="cfe39238-ab6f-496c-8f07-f6644a6c29b5">
+					<when expression='#[payload.status != "InProgress"]'>
+						<logger level="INFO" doc:name="Failure" doc:id="f1c33aa5-8ce8-4ede-af2b-b57efa1956f9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Current pipeline1 run completed with failure.&quot;&#10;}]" />
+						<ee:transform doc:name="Prepare email body" doc:id="66413f5e-a3a0-457f-95c8-f9d72d649d56">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "1106-2",
+	IntegrationAction: "Employee Data from GSM to Workday",
+	Messageinfo: "Error from ADF Pipeline",
+	MessageDetails: payload.message default "",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>
+Batch ID: " ++ (vars.batchId default "") ++ "<br>
+Step: " ++ (vars.step default "") ++ "<br>
+<br>
+",
+	filename:  "/papi-bms-core-hq/implementation/src/main/mule/employeedata/employeedata-sync.xml",
+	MessageUniqueId: "411a8df0-78b0-4a85-9255-ec2550233084"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value="#[vars.globalconfigvariable.Notifications.WD.employeeDataAdfToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="9bdc1a96-7b9e-4598-ae36-d91d4a7fda52" variableName="toAddress" />
+						<flow-ref doc:name="Send error email" doc:id="be849b13-1ff1-471b-8b83-e2bddc88956c" name="send-error-email-employeedata"/>
+						<ee:transform doc:name="Object store input payload" doc:id="6ed2f3a2-21b1-4a2a-9bac-5845277df466">
+							<ee:message>
+								<ee:set-payload><![CDATA[output application/json
+---
+{
+    typeobject: p('objecstoretypes.employeedata.postTime.typeobject'),
+    uniquekey:  p('objecstoretypes.employeedata.postTime.uniquekey'),
+    objectproperties:
+    {
+        integrationid: p("adf.pipeline.employeedata.integrationId"),
+        lastbatchID: vars.batchId,
+		lastdatetimerun: vars.valueRun >> "UTC",
+		step: "creatingXMLfile",
+		status: "failure"
+    } 
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<flow-ref doc:name="Insert run details in os" doc:id="851df461-a24e-472e-81a0-40931d8d3879" name="objectstore_additeminqueue" />
+					</when>
+					<otherwise>
+						<logger level="INFO" doc:name="In Progress" doc:id="8cf84608-172e-4af1-87f3-7fcb07270790" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Last pipeline run from object store is still in progress.&quot;&#10;}]" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="Create Run Input Payoad" doc:id="db0658a6-989b-41cc-9cee-8f6330bcf7d7">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	MSBatchID: vars.batchId,
+	lastRunTimestamp: vars.valueRun
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<flow-ref doc:name="Create Pipeline Run" doc:id="5534d5ac-aedc-4d08-8cd0-1b6d34231ef6" name="request-sapi-extsys-create-pipelineruns" />
+				<ee:transform doc:name="Object store input payload" doc:id="442028de-8197-4b5d-955f-c8354eac8cf8">
+					<ee:message>
+						<ee:set-payload><![CDATA[output application/json
+---
+{
+    typeobject: p('objecstoretypes.employeedata.postTime.typeobject'),
+    uniquekey:  p('objecstoretypes.employeedata.postTime.uniquekey'),
+    objectproperties:
+    {
+        integrationid: p("adf.pipeline.employeedata.integrationId"),
+        lastbatchID: vars.batchId,
+		lastdatetimerun: now(),
+		lastpipelinerunID1: payload.runId,
+		step: "creatingXMLfile",
+		status: "running"
+    } 
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<flow-ref doc:name="Insert run details in os" doc:id="594cfa6f-bda6-4808-8ca9-86cac51a5860" name="objectstore_additeminqueue" />
+			</otherwise>
+		</choice>
+	</flow>
+	<flow name="employeedata-start-wd-integration" doc:id="4412c88c-c4ed-4f4f-90e3-bc5e845d46cd" >
+		<ee:transform doc:name="workday payload" doc:id="b75c7aba-caf1-4c73-b57d-2c5af8a449a4">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="wdPayload"><![CDATA[%dw 2.0
+var intId = p("adf.pipeline.employeedata.integrationId")
+output application/json
+---
+{
+    "intId": p("$(intId).integrationId"),
+    "transactionName": "employeedata",
+    "action": "startInt"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+		<flow-ref doc:name="Start WD Integration" doc:id="8e8ff536-3df0-40ed-96b1-288d33c1f088" name="request-sapi-workday-eib-integrations" />
+		<ee:transform doc:name="Object store input payload" doc:id="255e2b5a-9824-41db-bf17-8beba6c7427b">
+							<ee:message>
+								<ee:set-payload><![CDATA[output application/json
+---
+{
+    typeobject: p('objecstoretypes.employeedata.postTime.typeobject'),
+    uniquekey:  p('objecstoretypes.employeedata.postTime.uniquekey'),
+    objectproperties:
+    {
+        integrationid: p("adf.pipeline.employeedata.integrationId"),
+        lastbatchID: vars.objectStoreDetails.objectproperties.lastbatchID[0],
+		lastdatetimerun: vars.objectStoreDetails.objectproperties.lastdatetimerun[0],
+		wid: payload.WDID[0],
+		step: "WDCCRunning",
+		status: "running"
+    } 
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+		<flow-ref doc:name="Insert run details in os" doc:id="6b130e01-a576-4564-98b4-0cf96de60817" name="objectstore_additeminqueue" />
+	</flow>
+	<flow name="employeedata-create-result-files" doc:id="7b415d58-f633-46a5-935d-af49bb38bbfd" >
+		<logger level="INFO" doc:name="Start CreatingResultFiles step" doc:id="1c2cc74e-a874-47e3-b5f4-56d63538742d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start CreatingResultFiles step.&quot;&#10;}]" />
+		<ee:transform doc:name="Create payload for querying the object store" doc:id="fdf47cc5-8a94-4ecc-9269-1ce918307b90" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": p("objecstoretypes.employeedata.getTime.type"),
+	"action": p("objecstoretypes.employeedata.getTime.action")
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables />
+		</ee:transform>
+		<flow-ref doc:name="Retrieve run details from os" doc:id="184abe61-f4ed-4338-8399-256e03403cb9" name="objectstore_searchiteminqueue_bypayload" target="objectStoreDetails"/>
+		<choice doc:name="Choice" doc:id="260f3d81-8391-4bf0-91e9-176ad39f90f1" >
+			<when expression="#[!isEmpty(vars.objectStoreDetails.objectproperties.wid[0])]">
+				<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	batchId: vars.objectStoreDetails.objectproperties.lastbatchID[0],&#10;	intId: p("adf.pipeline.employeedata.integrationId"),&#10;	wid: vars.objectStoreDetails.objectproperties.wid[0]&#10;}]' doc:name="eventQueryParams" doc:id="b96d2927-0720-458f-b2cd-4005dc813cc2" variableName="eventQueryParams" />
+				<flow-ref doc:name="Get Integration Result and Audit Files" doc:id="294e7521-2745-40d2-9acd-b188aa984e76" name="generic-get-integration-result-and-audit-files" />
+				<choice doc:name="Choice" doc:id="7a67fbc2-883c-4ccf-b111-dab3ad738a56">
+			<when expression='#[vars.wdIntegrationStatus == "Completed" or vars.wdIntegrationStatus == "CompletedWithWarnings" or vars.wdIntegrationStatus == "CompletedWithErrors"]'>
+				<ee:transform doc:name="Create Run Input Payoad" doc:id="6bf7995d-aae2-4f04-95d5-c33125a432dd">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	MSBatchID: vars.objectStoreDetails.objectproperties.lastbatchID[0],
+	lastRunTimestamp: vars.objectStoreDetails.objectproperties.lastdatetimerun[0]
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	azSubscriptionId: p("adf.pipeline.azSubscriptionId"),
+	azResourceGroupName: p("adf.pipeline.azResourceGroupName"),
+	azDataFactoryName: p("adf.pipeline.azDataFactoryName"),
+	apiVersion: p("adf.pipeline.apiVersion"),
+	azPipelineName: p("adf.pipeline.employeedata.azPipelineName2")
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="Create Pipeline Run" doc:id="675b3bee-64c0-40f2-846d-f6d6290dfd2a" name="request-sapi-extsys-create-pipelineruns" />
+				<ee:transform doc:name="Object store input payload" doc:id="d7b6550e-3ee9-4cc9-95e9-406ae273da1e">
+			<ee:message>
+				<ee:set-payload><![CDATA[output application/json
+---
+{
+    typeobject: p('objecstoretypes.employeedata.postTime.typeobject'),
+    uniquekey:  p('objecstoretypes.employeedata.postTime.uniquekey'),
+    objectproperties:
+    {
+        integrationid: p("adf.pipeline.employeedata.integrationId"),
+        lastbatchID: vars.objectStoreDetails.objectproperties.lastbatchID[0],
+		lastdatetimerun: vars.objectStoreDetails.objectproperties.lastdatetimerun[0],
+		lastpipelinerunID2: payload.runId,
+		step: "CreatingResultFiles",
+		status: "running"
+    } 
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+				<flow-ref doc:name="Insert run details in os" doc:id="40d743b0-49d3-4400-96ba-f7473ca2f0e4" name="objectstore_additeminqueue" />
+			</when>
+		</choice>
+			</when>
+		</choice>
+	</flow>
+	<flow name="employeedata-update-workday" doc:id="878b7610-5751-4dda-97b9-743e5dc9cfa6" >
+						<set-variable value='#[{&#10;	data: "int1106-2",&#10;	batchId: vars.webhookPayload.batchId&#10;}]' doc:name="queryParams" doc:id="a0f7d564-b3c2-404b-ac05-4b853be1b513" variableName="queryParams" />
+		<flow-ref doc:name="Get Employee Data from Azure db" doc:id="be756575-c1e3-46db-a119-7d65115678d5" name="request-sapi-extsys-get-sql" />
+						<flow-ref doc:name="Update Workday Business Titles" doc:id="5f6d9d0d-3837-458a-a0b4-00c3664e627c" name="request-sapi-workday-businesstitles" />
+						<flow-ref doc:name="Update Azure DB" doc:id="36724e6c-3dc4-4ec8-9707-3d3c10e8823c" name="request-sapi-extsys-put-sql" />
+						<ee:transform doc:name="Create Run Input Payoad" doc:id="0c584ece-f8e5-418e-ade0-964430efe6cc">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	MSBatchID: vars.objectStoreDetails.objectproperties.lastbatchID[0],
+	lastRunTimestamp: vars.objectStoreDetails.objectproperties.lastdatetimerun[0]
+}]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	azSubscriptionId: p("adf.pipeline.azSubscriptionId"),
+	azResourceGroupName: p("adf.pipeline.azResourceGroupName"),
+	azDataFactoryName: p("adf.pipeline.azDataFactoryName"),
+	apiVersion: p("adf.pipeline.apiVersion"),
+	azPipelineName: p("adf.pipeline.employeedata.azPipelineName3")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+						<flow-ref doc:name="Create Pipeline Run" doc:id="4c5d856e-5599-41c1-a9d0-5ebc83b10593" name="request-sapi-extsys-create-pipelineruns" />
+						<ee:transform doc:name="Object store input payload" doc:id="fcb12ff1-a5c1-44d1-bf9f-5cef36cd1953">
+							<ee:message>
+								<ee:set-payload><![CDATA[output application/json
+---
+{
+    typeobject: p('objecstoretypes.employeedata.postTime.typeobject'),
+    uniquekey:  p('objecstoretypes.employeedata.postTime.uniquekey'),
+    objectproperties:
+    {
+        integrationid: p("adf.pipeline.employeedata.integrationId"),
+        lastbatchID: vars.objectStoreDetails.objectproperties.lastbatchID[0],
+		lastdatetimerun: vars.objectStoreDetails.objectproperties.lastdatetimerun[0],
+		lastpipelinerunID3: payload.runId,
+		step: "UpdatingBusinessTitles",
+		status: "running"
+    } 
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<flow-ref doc:name="Insert run details in os" doc:id="44628f66-2930-4780-9f56-448d7bea1d7a" name="objectstore_additeminqueue" />
+	</flow>
+	<flow name="employeedata-update-gsm" doc:id="9d5fb466-dfca-4d6b-8c40-942a5273ab25" >
+		<set-variable value='#[{&#10;	data: "int1106-2",&#10;	batchId: vars.webhookPayload.batchId,&#10;	query: "status"&#10;}]' doc:name="queryParams" doc:id="e372f27c-eb40-45d1-8bdd-d791a413a66d" variableName="queryParams" />
+		<flow-ref doc:name="Get Status Data from Azure db" doc:id="bf162e3d-d4c4-42a2-86ec-accc8ae7dfdb" name="request-sapi-extsys-get-sql" />
+		<choice doc:name="Choice" doc:id="bc1c9c17-9405-4fea-99d1-13d87558211f" >
+			<when expression="#[!isEmpty(payload)]">
+				<ee:transform doc:name="gsm query params and input payload" doc:id="06bcbb4f-1e5e-4516-b1ff-76b033a1e7ad">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	items: payload map {
+		staffNumber: $.STAFF_NUMBER,
+		status: $.STATUS_FLAG,
+		errorMessage: $.ERROR_MESSAGE
+	}
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="statusQueryParams"><![CDATA[output application/java
+---
+{
+	"intId" : p("adf.pipeline.employeedata.integrationId"),
+	"batchId":  vars.webhookPayload.batchId
+}]]></ee:set-variable>
+				<ee:set-variable variableName="failedRecords"><![CDATA[%dw 2.0
+output application/json
+---
+payload filter ($.STATUS_FLAG == "F")]]></ee:set-variable>
+						<ee:set-variable variableName="allFailed" ><![CDATA[%dw 2.0
+output application/java
+---
+sizeOf(payload filter ($.STATUS_FLAG == "F")) == sizeOf(payload)]]></ee:set-variable>
+						<ee:set-variable variableName="azureData" ><![CDATA[%dw 2.0
+output application/csv quoteValues=true,header=true,separator=","
+---
+payload]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="Flow generic outbound status" doc:id="df64da5b-a59b-4b7d-a2b9-04706d57275c" name="request-sapi-gsm-genericoutboundstatus" />
+				<choice doc:name="Choice" doc:id="2118a954-7859-4161-be43-711a566eb58d">
+			<when expression="#[sizeOf(vars.failedRecords) &gt; 0]" >
+						<flow-ref doc:name="Partial Success Email" doc:id="7827b0b9-1ea4-48d9-91ed-d40046874287" name="send-partial-success-email-employeedata"/>
+					</when>
+			<otherwise>
+				<flow-ref doc:name="Success Email" doc:id="717b6675-9fc1-472f-b587-14a55c20ac83" name="send-success-email-employeedata" />
+			</otherwise>
+		</choice>
+			</when>
+			<otherwise >
+				<set-variable value="#[false]" doc:name="deltaChanges" doc:id="057cdfc8-5ece-4310-8cdf-41169b8c449e" variableName="deltaChanges"/>
+				<flow-ref doc:name="Success Email" doc:id="c8d06539-e1e9-4c9e-886c-25599d4b2a0d" name="send-success-email-employeedata" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Object store input payload" doc:id="793e6965-a7a9-43c3-9ca7-cf93e7f68b25" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[output application/json
+---
+{
+    typeobject: p('objecstoretypes.employeedata.postTime.typeobject'),
+    uniquekey:  p('objecstoretypes.employeedata.postTime.uniquekey'),
+    objectproperties:
+    {
+        integrationid: p("adf.pipeline.employeedata.integrationId"),
+		lastdatetimerun: vars.objectStoreDetails.objectproperties.lastdatetimerun[0]
+    } 
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Insert run details in os" doc:id="943d9c0b-65d2-4799-bff1-3ec1713d7b56" name="objectstore_additeminqueue" />
+	</flow>
+	<sub-flow name="employeedata-webhook-generic" doc:id="28ea7b4a-c232-483d-8126-a77eeefede48" >
+		<logger level="INFO" doc:name="Webhook Received" doc:id="f82649b3-0ee8-47f8-af1e-b69cb136fa98" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Webhook from ADF &quot; ++ (vars.pipelineName default &quot;&quot;) ++ &quot; received for step &quot; ++ (vars.step default &quot;&quot;)&#10;}]" />
+		<ee:transform doc:name="Set ADF queryParams" doc:id="a20db82f-66f4-45df-87c9-d82da7e0476e" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="queryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	azADFRunId: payload.runId,
+	azSubscriptionId: p("adf.pipeline.azSubscriptionId"),
+	azResourceGroupName: p("adf.pipeline.azResourceGroupName"),
+	azDataFactoryName: p("adf.pipeline.azDataFactoryName"),
+	apiVersion: p("adf.pipeline.apiVersion"),
+	azPipelineName: p("adf.pipeline.employeedata.azPipelineName2")
+}]]></ee:set-variable>
+				<ee:set-variable variableName="webhookPayload" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create payload for querying the object store" doc:id="ac43996c-e1c0-4f1b-a35b-c5c318f2c6c9">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": p("objecstoretypes.employeedata.getTime.type"),
+	"action": p("objecstoretypes.employeedata.getTime.action")
+}]]></ee:set-payload>
+					</ee:message>
+					<ee:variables />
+				</ee:transform>
+		<flow-ref doc:name="Retrieve run details from os" doc:id="85037899-3a1f-4101-9b71-e2ad5c37edfa" name="objectstore_searchiteminqueue_bypayload" target="objectStoreDetails"/>
+		<choice doc:name="Choice" doc:id="d681f44a-4862-4c1a-8dcc-dc6676a5c76c">
+					<when expression="#[vars.webhookPayload.batchId == vars.objectStoreDetails.objectproperties.lastbatchID[0]]">
+						<flow-ref doc:name="Processing Flow" doc:id="d20dcadf-7543-42e4-8b63-42de55806f5c" name="#[vars.processingFlow]" />
+					</when>
+					<otherwise>
+						<logger level="INFO" doc:name="unknown batch id" doc:id="09022e0c-42c5-4c0b-a343-a31e2ed33e6c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Unknown Batch Id&quot; &#10;}]" />
+						<ee:transform doc:name="Prepare email body" doc:id="5bc167bd-7918-47db-8a3a-0dd36615ea99">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "1106-2",
+	IntegrationAction: "Employee Data from GSM to Workday",
+	Messageinfo: "Unknown batch Id:" ++ vars.webhookPayload.batchId ++ " from Azure webhook",
+	MessageDetails: (error.description default ""),
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>
+Batch ID: " ++ (vars.batchId default "") ++ "<br>
+Step: " ++ (vars.step default "") ++ "<br>
+<br>
+",
+	filename:  "/papi-bms-core-hq/implementation/src/main/mule/employeedata/employeedata-sync.xml",
+	MessageUniqueId: "7747c218-cf54-416e-9535-547c9a06b04e"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value="#[vars.globalconfigvariable.Notifications.WD.employeeDataToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="f98ffd77-09e0-442b-823b-bb48a4be2801" variableName="toAddress" />
+				<flow-ref doc:name="Send error email" doc:id="76cc7f8d-f82a-40b4-821f-32d73321320d" name="send-error-email-employeedata" />
+					</otherwise>
+				</choice>
+	</sub-flow>
+	<sub-flow name="employeedata-pipeline-status-check" doc:id="82219018-480f-4799-b5be-778891665dcb" >
+		<ee:transform doc:name="Create payload for querying the object store" doc:id="eec068fd-06ea-4098-be93-59e5f45f01d9" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": p("objecstoretypes.employeedata.getTime.type"),
+	"action": p("objecstoretypes.employeedata.getTime.action")
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables />
+		</ee:transform>
+		<flow-ref doc:name="Retrieve run details from os" doc:id="6f28ab86-5785-4b77-807c-77a4d4a818b0" name="objectstore_searchiteminqueue_bypayload" target="objectStoreDetails"/>
+		<choice doc:name="Choice" doc:id="717857a9-f19f-4f25-b9d7-ee970af6bf03" >
+			<when expression="#[!isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID1[0]) or !isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID2[0]) or !isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID3[0])]">
+				<ee:transform doc:name="Set ADF queryParams" doc:id="fae5ff3f-734e-46bf-8494-eb6d2d586a97" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="queryParams" ><![CDATA[%dw 2.0
+var runId = if(!isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID1[0])) vars.objectStoreDetails.objectproperties.lastpipelinerunID1[0]
+	else if(!isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID2[0])) vars.objectStoreDetails.objectproperties.lastpipelinerunID2[0]
+	else vars.objectStoreDetails.objectproperties.lastpipelinerunID3[0]
+var pipelineName = if(!isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID1[0])) p("adf.pipeline.employeedata.azPipelineName1")
+	else if(!isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID2[0])) p("adf.pipeline.employeedata.azPipelineName2")
+	else p("adf.pipeline.employeedata.azPipelineName3")
+output application/json
+---
+{
+	azADFRunId: runId,
+	azSubscriptionId: p("adf.pipeline.azSubscriptionId"),
+	azResourceGroupName: p("adf.pipeline.azResourceGroupName"),
+	azDataFactoryName: p("adf.pipeline.azDataFactoryName"),
+	apiVersion: p("adf.pipeline.apiVersion"),
+	azPipelineName: pipelineName
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Get Pipeline Run" doc:id="a549f2d9-8ece-4bba-8284-b97dea72000f" name="request-sapi-extsys-get-pipelinerun" />
+				<choice doc:name="Choice" doc:id="327f7f02-7fa4-48fb-81b0-ce49e11f71c9" >
+					<when expression='#[payload.status != "Succeeded" and payload.status != "InProgress"]'>
+						<logger level="INFO" doc:name="Failure" doc:id="722a7541-2e39-429a-afe6-75d9b67c2628" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Current pipeline run completed with failure.&quot;&#10;}]" />
+						<ee:transform doc:name="Prepare email body" doc:id="548baa1c-6c70-4d10-a060-867531c4ef61" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "1106-2",
+	IntegrationAction: "Employee Data from GSM to Workday",
+	Messageinfo: "Error from ADF Pipeline",
+	MessageDetails: payload.message default "",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>
+Batch ID: " ++ (vars.objectStoreDetails.objectproperties.lastbatchID[0] default "") ++ "<br>
+Step: " ++ (vars.objectStoreDetails.objectproperties.step[0] default "") ++ "<br>
+<br>
+",
+	filename:  "/papi-bms-core-hq/implementation/src/main/mule/employeedata/employeedata-sync.xml",
+	MessageUniqueId: "086e923e-bf14-4e13-9b35-7b87e77c1ccb"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value="#[vars.globalconfigvariable.Notifications.WD.employeeDataAdfToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="902d0221-5952-4982-b7a9-dc4fa0711514" variableName="toAddress" />
+						<flow-ref doc:name="Send error email" doc:id="8b67441c-75b0-4515-8ddf-2f8ef0aec835" name="send-error-email-employeedata" />
+						<ee:transform doc:name="Object store input payload" doc:id="dfd5407f-618b-4b90-9a43-e4b5c5562623" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[output application/json
+---
+{
+    typeobject: p('objecstoretypes.employeedata.postTime.typeobject'),
+    uniquekey:  p('objecstoretypes.employeedata.postTime.uniquekey'),
+    objectproperties:
+    {
+        integrationid: p("adf.pipeline.employeedata.integrationId"),
+        lastbatchID: vars.objectStoreDetails.objectproperties.lastbatchID[0],
+		lastdatetimerun: vars.objectStoreDetails.objectproperties.lastdatetimerun[0],
+		step: vars.objectStoreDetails.objectproperties.step[0],
+		status: "failure"
+    } 
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<flow-ref doc:name="Insert run details in os" doc:id="a31cd4ec-5f6f-4d34-9e92-87bd8a852256" name="objectstore_additeminqueue" />
+					</when>
+				</choice>
+			</when>
+		</choice>
+	</sub-flow>
+	<sub-flow name="send-error-email-employeedata" doc:id="68c27364-cb2d-4f7b-bbd0-6a1749e748d1" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1106-2] [Sync employee data from GSM to Workday] [Error]&quot;]" doc:name="emailSubject" doc:id="508ece1a-4983-48b7-9bcd-409d245dc0cc" variableName="emailSubject" />
+		<set-variable value="${email.employeedata.fromAddress}" doc:name="emailFromAddress" doc:id="7f22a31a-9d44-44f5-926d-58082e6099e8" variableName="fromAddress" />
+		<ee:transform doc:name="Create email body" doc:id="b7a72abe-795d-47cc-a2bf-8ed59b35178f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="331dd0bd-55f8-40aa-bc32-ace208d2296d" name="sendEmail" />
+		<ee:transform doc:name="Object store input payload" doc:id="54491c3f-d06e-4f94-8286-32351a268c5d" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[output application/json
+---
+{
+    typeobject: p('objecstoretypes.employeedata.postTime.typeobject'),
+    uniquekey:  p('objecstoretypes.employeedata.postTime.uniquekey'),
+    objectproperties:
+    {
+        integrationid: p("adf.pipeline.employeedata.integrationId"),
+        lastbatchID: vars.objectStoreDetails.objectproperties.lastbatchID[0],
+		lastdatetimerun: vars.objectStoreDetails.objectproperties.lastdatetimerun[0],
+		(wid: vars.objectStoreDetails.objectproperties.wid[0]) if(!isEmpty(vars.objectStoreDetails.objectproperties.wid[0])),
+		(lastpipelinerunID1: vars.objectStoreDetails.objectproperties.lastpipelinerunID1[0]) if(!isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID1[0])),
+		(lastpipelinerunID2: vars.objectStoreDetails.objectproperties.lastpipelinerunID2[0]) if(!isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID2[0])),
+		(lastpipelinerunID3: vars.objectStoreDetails.objectproperties.lastpipelinerunID3[0]) if(!isEmpty(vars.objectStoreDetails.objectproperties.lastpipelinerunID3[0])),
+		step: vars.step,
+		status: "failure"
+    } 
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Insert run details in os" doc:id="c322f42a-881b-41c5-a38a-9b316ec0529a" name="objectstore_additeminqueue" />
+	</sub-flow>
+	<sub-flow name="send-success-email-employeedata" doc:id="12ef3181-bc60-4923-bfe3-ee56c7004046" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1106-2] [Sync employee data from GSM to Workday] [Success]&quot;]" doc:name="emailSubject" doc:id="cf41f24f-a750-435e-96b4-593fd2ec4b20" variableName="emailSubject" />
+		<set-variable value="${email.employeedata.fromAddress}" doc:name="emailFromAddress" doc:id="e4ecd148-a66f-4b65-8cb0-f883af7b78c9" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.employeeDataToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="63f50c74-824f-4b5a-a13f-da3085761736" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="5cbd7351-7c84-4ee4-a2ac-9d248a7beb82">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Success",
+	IntegrationID:  "1106-2",
+	IntegrationAction: "Employee Data from GSM to Workday",
+	Messageinfo: if(vars.deltaChanges == false) "No delta changes detected since the last run" else "Process completed successfully.",
+	MessageDetails: "",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>
+Batch ID: " ++ (vars.objectStoreDetails.objectproperties.lastbatchID[0] default "") ++ "<br>
+<br>
+",
+	filename:  "/papi-bms-core-hq/implementation/src/main/mule/employeedata/employeedata-sync.xml",
+	MessageUniqueId: "31157396-8a84-4220-9c44-ff73a52b986e"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="66520143-1f86-4f46-bf5d-cf7ff13b68ae" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="a26bf0b4-f0e8-4e9f-8b33-86594dfc971e" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="send-partial-success-email-employeedata" doc:id="b6f3991f-7c53-4e65-b84d-efdff624b949" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1106-2] [Sync employee data from GSM to Workday] [&quot; ++ if(vars.allFailed == true) &quot;Error&quot; else &quot;Partial Success&quot; ++ &quot;]&quot;]" doc:name="emailSubject" doc:id="b10a0a33-572f-4d3d-8dd1-dd2e7c1f8408" variableName="emailSubject" />
+		<set-variable value="${email.employeedata.fromAddress}" doc:name="emailFromAddress" doc:id="9eb0a964-c634-4791-a4cf-f032829df772" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.employeeDataToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="b5ba3513-7896-4c7c-98ac-855d540957ed" variableName="toAddress" />
+		<set-variable value='#["1106-2-report.csv"]' doc:name="attachmentName" doc:id="28c5b46b-c764-49dc-80e8-7eb70baeb0bf" variableName="attachmentName" />
+		<set-variable value='#[%dw 2.0&#10;output application/csv quoteValues=true,header=true,separator=","&#10;---&#10;vars.azureData]' doc:name="emailAttachment" doc:id="ea1cb714-9d05-429b-8211-c3def81c4ba7" variableName="emailAttachment" />
+		<ee:transform doc:name="Prepare email body" doc:id="70842691-fc93-4110-900b-9efaa89ad47a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: if(vars.allFailed == true) "Error" else "Partial Success",
+	IntegrationID:  "1106-2",
+	IntegrationAction: "Employee Data from GSM to Workday",
+	Messageinfo: if(vars.allFailed == true) "Process completed, but all the records failed." else "Process completed, but some of the records failed.",
+	MessageDetails: "Check the report attachment for more details.",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>
+Batch ID: " ++ (vars.objectStoreDetails.objectproperties.lastbatchID[0] default "") ++ "<br>
+<br>
+",
+	filename:  "/papi-bms-core-hq/implementation/src/main/mule/employeedata/employeedata-sync.xml",
+	MessageUniqueId: "7edc78e4-f189-495b-bf29-b7d8d0902e35"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="740e87b5-4f9c-420d-9885-ce35bcdad3e8" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="bf7abbb8-4b48-4e5f-b802-b8985115d68a" name="sendEmail" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd   http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="process-one-outbound-generic" doc:id="e89e229e-3aa9-4f77-aabf-93d2f2db1592">
+    <logger level="INFO" doc:name="info logger" doc:id="4f697377-aeaf-4b90-a193-488097af26c2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start generic flow for One Outbound&quot; &#10;}]"/>
+    <sftp:list doc:name="Get files from ONE outbox files - read outbox file from ONE. Folder: /rn9708/uat/outbox/*.csv" doc:id="2319f72a-cb74-49d1-8d5a-4a3722a92130" config-ref="One_SFTP" directoryPath="${onenetwork.outboxpath}">
+      <sftp:matcher timeUnit="SECONDS" filenamePattern="{${sftp.listener.onoff}csv,${sftp.listener.onoff}pgp}"/>
+    </sftp:list>
+    <ee:transform doc:name="filter expected files for this integration" doc:id="d37a9f64-6fb6-4d8c-802b-25034509d560">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/oneOutboundGeneric/filter_filenames_to_process.dwl" variableName="fileNames"/>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="#[[]]" doc:name="set process result" doc:id="7a310f91-360a-46d1-9587-cd6acff0aa10" variableName="processResult"/>
+    <foreach doc:name="For Each" doc:id="2aa592a3-bf89-499b-bc52-9a62071082a3" collection="#[vars.fileNames]">
+      <try doc:name="Try" doc:id="51ca9e58-c7ef-4c43-9bdc-5e450122568d">
+        <set-variable value="#[payload]" doc:name="fileName" doc:id="103c63ef-67fb-4a5f-8cba-f0822f86f527" variableName="fileName"/>
+        <logger level="INFO" doc:name="log filename" doc:id="9461e92e-d212-4929-8c17-7267008d3a4c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.fileName default &quot;&quot;, &#10;'message': &quot;Copying file from one SFTP to who sftp&quot; &#10;}]"/>
+        <sftp:read doc:name="read file from one sftp" doc:id="4c9f9d90-3d05-4399-bb26-8930d825c948" config-ref="One_SFTP" path="#[Mule::p(&quot;onenetwork.outboxpath&quot;) ++ vars.fileName]"/>
+        <set-variable value="#[payload]" doc:name="filecontent" doc:id="5fa5ac5e-3198-43f8-85dc-bb5e0bbecd31" variableName="fileContent"/>
+        <crypto:pgp-decrypt doc:name="Pgp file content decrypt" doc:id="8610bf8d-f9e8-4f30-8f61-73d17ef3fde4" config-ref="PgpDecryptFromOne" outputMimeType="application/csv">
+          <crypto:content><![CDATA[#[vars.fileContent]]]></crypto:content>
+        </crypto:pgp-decrypt>
+        <set-payload value="#[payload]" doc:name="Manage quotes and carriage return in data " doc:id="2a57898d-4b1d-4d63-a2f6-c17089e516e8" mimeType="application/csv; escape=&quot;\&quot;\&quot;&quot;"/>
+        <sftp:write doc:name="wtire file to who sftp" doc:id="6f689128-4b70-4b8c-9b74-06f3e88f2ec0" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.outputoutbox') ++ (vars.fileName replace &quot;.csv.pgp&quot; with &quot;.csv&quot;)]"/>
+        <sftp:move doc:name="Rename output file" doc:id="39528671-6ef2-4dcf-8198-540d2e84ccdb" config-ref="One_SFTP" sourcePath="#[Mule::p('onenetwork.outboxpath') ++ vars.fileName]" targetPath="#[Mule::p('onenetwork.outboxpath')]" createParentDirectories="false" overwrite="true" renameTo="#[vars.fileName ++ &quot;.processed&quot;]"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;p(&quot;genericOneOutbound.processFlowName.&quot; ++  (vars.fileName splitBy  &quot;_&quot;)[0]) default null]" doc:name="set flow name" doc:id="fbd20029-5d63-4704-aafd-265315b33354" variableName="processFlowName"/>
+        <async doc:name="Async" doc:id="89f87612-de22-45d2-9f75-4df54477d49c">
+          <set-payload value="#[vars.processResult]" doc:name="set source payload" doc:id="e983cf55-0f0a-478e-b8e4-5aa8162d3211"/>
+          <flow-ref doc:name="call dyanmic flow for processing file" doc:id="3a8cb492-e16f-4cfa-a1d1-dbb17a788e93" name="#[vars.processFlowName]" targetValue="#[flowResult]"/>
+        </async>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.processResult ++ [{&quot;fileName&quot; : vars.fileName,&quot;subFlowName&quot; : vars.processFlowName ,&quot;status&quot; : &quot;success&quot;}]]" doc:name="set process result success" doc:id="570842ee-a165-42fa-b87d-cea87ae5148d" variableName="processResult"/>
+        <error-handler>
+          <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="f951adc3-ec2b-4c14-9b64-4860f0c06b65">
+            <flow-ref doc:name="email" doc:id="cfdc163c-0fad-424a-b7e9-a0cf3c8812e3" name="email-trigger-one-outbound"/>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.processResult ++ [{&quot;fileName&quot; : vars.fileName,&quot;subFlowName&quot; : &quot;&quot;, &quot;status&quot; : &quot;failed&quot;}]]" doc:name="set process result fail" doc:id="9cc77cbe-9496-435e-bf38-a428206e94c7" variableName="processResult"/>
+          </on-error-continue>
+        </error-handler>
+      </try>
+    </foreach>
+    <set-payload value="#[vars.processResult]" doc:name="response payload" doc:id="0bc5bb5b-7fa3-474a-a60d-132169a09ba0"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="a0945756-5a30-47ee-afec-d287668e19f3">
+        <flow-ref doc:name="email" doc:id="4386bc82-2730-4c7b-b416-5ddec5f90738" name="email-trigger-one-outbound"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="email-trigger-one-outbound" doc:id="89e5e24d-ecb6-4dcc-9814-074a1660a2d8">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ Mule::p('genericOneOutbound.integrationId') ++ &quot;] [One Outbound Generic] [ERROR]&quot;]" doc:name="email subject" doc:id="7719c6db-fc42-48d4-afa6-ac5cf739a5a6" variableName="emailSubject"/>
+    <set-variable value="${email.azurefactory.fromaddress}" doc:name="email from address" doc:id="09d9e285-9eae-4a26-83be-c95f347e13c1" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.ONE.outboundGeneric default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="775d9675-3ea5-41f7-8cfb-c80d197e9464" variableName="toAddress"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;Error&quot;,&#10; integrationId: p('genericOneOutbound.integrationId'),&#10; integrationAction: &quot;One Outbound Generic&quot;,&#10; messageInfo: &quot;Job has been failed with errors&quot;,&#10; messageDetails: (error.description default &quot;&quot;),&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-connectors-core-hq/src/main/mule/oneGenericOutbound/oneGenericOutbound.xml&quot;,&#10; messageUniqueId: &quot;41d40abd-5f35-4570-b44e-99989620cff7&quot;,&#10; &quot;filePath&quot;: (if ( vars.fileName != null ) vars.fileName&#10;       else&#10;                 &quot;Error occurred before file processing started&quot;)&#10;}]" doc:name="email content details" doc:id="2b950c43-0d56-475e-b228-cebbfc0c7a38" variableName="emailContentDetails"/>
+    <ee:transform doc:name="create email body" doc:id="40fb388d-c216-457b-b784-2d9258a92024">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="0c845984-260a-430e-8f04-cbca9cc79904" name="sendEmail"/>
+  </sub-flow>
+</mule>

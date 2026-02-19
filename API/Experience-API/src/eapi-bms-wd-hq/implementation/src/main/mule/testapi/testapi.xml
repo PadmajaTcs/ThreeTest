@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<flow name="testapiFlow_GET" doc:id="5ac7b6f3-8ec1-42d6-90f8-88098fa23f3d" >
+		<!-- [STUDIO:"jwtFlow"]<flow-ref doc:name="jwtFlow" doc:id="2abf6a26-9fb1-426c-b3b8-e24ab535f5dd" name="jwtFlow"/> [STUDIO] -->
+		<ee:transform doc:name="response" doc:id="fe84d4a2-c8b6-4008-8606-04067700c76c" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+{
+  message: "Hello world, thank you for testing GET",
+  yourinputparameter: (attributes.queryParams.yourparameter default ""),
+  appid: vars.jwtpayload.body.appid 
+} ++
+if (contains(attributes.requestPath, "testOAuthcc"))
+{
+	roles: vars.jwtpayload.body.roles joinBy (",")
+}
+else 
+{
+	scp: vars.jwtpayload.body.scp,
+	upn: vars.jwtpayload.body.upn
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="982bd07b-12de-47c0-bec5-1bde1644c15a" >
+				<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  message: "Hello world, thank you for testing GET",&#10;  yourinputparameter: "We were having issues reading your parameter, please check again"&#10;}]' doc:name="Set Payload" doc:id="ca6b8352-0cac-4a55-abfb-10c9047bb0b1" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="testapiFlow_POST" doc:id="120bad6c-eca5-4a79-bfdd-95a123b318a0" >
+		<!-- [STUDIO:"jwtFlow"]<flow-ref doc:name="jwtFlow" doc:id="8ed38868-38ac-4945-b785-6a72a7200ff3" name="jwtFlow"/> [STUDIO] -->
+		<ee:transform doc:name="response" doc:id="75a55176-2c73-46ac-a4ce-bf8a01c3b7f6" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+{
+  message: "Hello world, thank you for testing POST",
+  yourpayload: payload,
+  appid: vars.jwtpayload.body.appid 
+} ++
+if (contains(attributes.requestPath, "testOAuthcc"))
+{
+	roles: vars.jwtpayload.body.roles joinBy (",")
+}
+else 
+{
+	scp: vars.jwtpayload.body.scp,
+	upn: vars.jwtpayload.body.upn
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="cfe74247-cda1-4b99-863b-7826309a3e5a" >
+				<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  message: "Hello world, thank you for testing POST",&#10;  yourpayload: "We were having issue decoding your payload, maybe it is not properly set. Please check again"&#10;}]' doc:name="Set Payload" doc:id="de00a044-eaa1-466b-a4ad-6fcf9070ef07" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<!-- [STUDIO:"jwtFlow"]<sub-flow name="jwtFlow" doc:id="7539ae68-fcb3-45c5-84bd-83f6a3cda395" >
+		<choice doc:name="Choice" doc:id="b9e2a0d2-3564-427f-8ea5-7e66efd32fa1" >
+			<when expression='#[contains(attributes.requestPath, "testOAuth")&#93;' >
+				<logger level="INFO" doc:name="Log vars.eventHeaders.Authorization" doc:id="5dd42c21-9766-4633-8e7b-432c17a0a853" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Authorization&quot; ++ (vars.eventHeaders.&quot;Authorization&quot; default &quot;&quot;) &#10;}&#93;" />
+				<ee:transform doc:name="Transform Message" doc:id="152c8835-a76d-48bd-bf23-015cd72e57f3" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="jwtpayload" ><![CDATA[%dw 2.0
+/*
+ * 2023-05-03: Jerome Carton : Decrypt jwt token
+ * 2024-07-18: Jerome Carton : use a default valid token
+ */
+import fromBase64 from dw::core::Binaries
+import * from dw::core::Strings
+output application/json
+var authorization = (vars.eventHeaders.'Authorization' default "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c")
+var token = authorization[7 to sizeOf(authorization)-8&#93;
+var splitPayload = (token splitBy ".")
+&#45;&#45;-
+{
+    header:read(fromBase64(splitPayload[0&#93;),"application/json"),
+    body:read(fromBase64(splitPayload[1&#93;),"application/json")
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<logger level="INFO" doc:name="Log jwt details" doc:id="7623e983-8f63-4777-91e1-1dc536f9e3f3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;jwt: appid=&quot; ++ (vars.jwtpayload.body.appid default &quot;&quot;) ++ &quot;, upn=&quot; ++ (vars.jwtpayload.body.upn default &quot;&quot;) ++ &quot;, unique_name=&quot; ++ (vars.jwtpayload.body.unique_name default &quot;&quot;) ++ &quot;, email=&quot; ++ (vars.jwtpayload.body.email default &quot;&quot;) ++ &quot;, scp=&quot; ++ (vars.jwtpayload.body.scp default &quot;&quot;) &#10;}&#93;" />
+				<validation:is-false doc:name="Validate header" doc:id="2c59a94e-5fd3-4ba3-8cb7-41d832a9d688" expression='#[((attributes.requestPath endsWith "testOAuthcc") and isEmpty(vars.jwtpayload.body.roles)) or ((attributes.requestPath endsWith "testOAuth") and isEmpty(vars.jwtpayload.body.scp))&#93;' message="JWT is not valid"/>
+			</when>
+		</choice>
+	</sub-flow> [STUDIO] -->
+</mule>

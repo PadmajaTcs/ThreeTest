@@ -1,0 +1,1 @@
+{call apps.XXWHO_GOODS_REG_ONE_INT_PKG.xxwho_canceled_po_info_pop_tab(:p_run_id)}

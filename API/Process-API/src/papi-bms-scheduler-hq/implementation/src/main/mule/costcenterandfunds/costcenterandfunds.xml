@@ -1,0 +1,698 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+  <flow name="costcenterandfunds-scheduler" doc:id="5541d9a2-4f43-4170-a5f9-238d8fe3c253" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="f8036196-3a7a-47dd-83f6-fd41dba3130d">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2sap.costcenterandfunds}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="f497592b-af3c-4bf6-9d03-e00fe44f4344">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="51b9e783-248c-4c44-b10f-1fe46edb0c89">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.costcenterandfunds as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled cost center and funds sap concur" doc:id="30d58d72-accf-4b0c-83a8-fc7ebb6443a7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start scheduled cost center and funds sap concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT3" doc:id="2f213cea-396f-4a83-af5a-681db15001ca">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT328",
+	"action": "Fetch Cost Center, Project, Task, Grant details from WD to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/costcenterandfunds/costcenterandfunds.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="6c75b1c5-6f44-4948-b6f2-6b5f22a8884b" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="de4ec724-7d19-4450-a519-8194cf0df8ee" name="azurestorageFlow"/>
+        <flow-ref doc:name="Cost Center And Funds" doc:id="c21cebd7-7632-4a16-a846-493e6fcb9afd" name="costcenterandfunds-flow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled workday to sap concur" doc:id="11cd3c4c-542b-4a55-b122-8787b2e717c8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;scheduled cost center and funds workday to sap concur&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="12ed27ac-dacd-4142-a63a-813686e0953e">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [CostCenterAndFunds] [Int# 328] [Error]&quot;]" doc:name="emailSubject" doc:id="64d030e8-5b1e-4657-b4b7-7f4e5cb156db" variableName="emailSubject"/>
+        <set-variable value="${email.costcenterandfunds.fromaddress}" doc:name="emailFromAddress" doc:id="40135304-c57e-4dfb-b241-196932c73aaf" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.CostCenterAndFundsNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="dbcf24a9-a7f9-44fa-b4ba-9f5891a25683" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="4ff79717-14dd-4665-9b2c-26ba24059469">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "328",
+	IntegrationAction: "n/a",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/costcenterandfunds/costcenterandfunds.xml",
+	MessageUniqueId: "d26e5fab-1f94-4e77-8372-01d43e484d9b"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="0b367892-6d8a-4486-a731-51b6684844f4">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="514e73df-7f73-47d7-9da6-ea835ab7aa8f" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="costcenterandfunds-flow" doc:id="1989f5fb-5410-4749-bb03-daa2a727dbb3">
+    <logger level="INFO" doc:name="Start Sap Insert Flow" doc:id="724e5587-ebd3-4601-aa09-e3ec25e38bbd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start sap bulk insert flow&quot;&#10;}]"/>
+    <set-variable value="#[now() as String {format: &quot;yyyyMMdd24HHMM&quot;}]" doc:name="timestamp" doc:id="e24506bd-dd0f-4167-b47f-012570b8eadc" variableName="timestamp"/>
+    <flow-ref doc:name="Sap Bulk Insert Flow" doc:id="944c76e9-0fb9-4d28-859e-69b7fad01d5d" name="costcenterandfunds-insert-subflow"/>
+    <logger level="INFO" doc:name="End Sap Insert Flow" doc:id="42b96b71-ff6a-426b-8442-90ba02a92f23" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End sap bulk insert flow&quot;&#10;}]"/>
+    <logger level="INFO" doc:name="Start Sap Update Flow" doc:id="dd2f9ace-64b5-4bdf-883a-f4cf33ef78b3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start sap bulk update flow&quot;&#10;}]"/>
+    <flow-ref doc:name="Sap Bulk Update Flow" doc:id="0a6d192b-da98-4bc3-a811-f1aa1aafe12e" name="costcenterandfunds-update-subflow"/>
+    <logger level="INFO" doc:name="End Sap Update Flow" doc:id="df518962-ce0d-4633-a2c4-3c5d1a8b6a1c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End sap bulk update flow&quot;&#10;}]"/>
+    <logger level="INFO" doc:name="Start Sap Delete Flow" doc:id="8bef8f85-0ebd-4249-b083-4fb4916063e8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start sap bulk delete flow&quot;&#10;}]"/>
+    <!-- [STUDIO:"Sap Bulk Delete Flow"]		<flow-ref doc:name="Sap Bulk Delete Flow" doc:id="91096fa9-cc2b-4522-898d-001b27d44ca3" name="costcenterandfunds-delete-subflow"/> [STUDIO] -->
+    <logger level="INFO" doc:name="End Sap Delete Flow" doc:id="a7836fef-f434-4dd5-b5e5-a2e12fadf21b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End sap bulk delete flow&quot;&#10;}]"/>
+  </flow>
+  <sub-flow name="costcenterandfunds-insert-subflow" doc:id="2ffcb706-3e5e-430c-b6ec-410c26896b49">
+    <set-variable value="1" doc:name="page" doc:id="3fbf1112-70ce-4b73-aab6-c02ce062a31e" variableName="page"/>
+    <ee:transform doc:name="Set sql params" doc:id="3cff8158-e103-442a-bb65-e4a485900f16">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="params"><![CDATA[{
+    data: "int328",
+    page: vars.page,
+    pageSize: p("costcenterandfunds.sql.pageSize"),
+    projectStatusOfProjectEvent: "APPROVED",
+    grantInactive: 0,
+    workplanTaskActive: 1
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <logger level="INFO" doc:name="Before first sql call" doc:id="7cd28b4a-914e-4e88-aef8-606747c39158" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before first get sql call&quot;&#10;}]"/>
+    <flow-ref doc:name="Get Sql" doc:id="3a2d78c1-cae4-46e9-9550-412f07fb03fb" name="get-sql-call" target="sqlData"/>
+    <set-variable value="#[vars.sqlData.totalPages as Number]" doc:name="np" doc:id="fda1163b-5be2-468f-a4f6-9c4921ae6a29" variableName="np"/>
+    <logger level="INFO" doc:name="After first sql call" doc:id="431e97cf-9d07-45a7-8b69-edb75e824923" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After first get sql call&quot;&#10;}]"/>
+    <try doc:name="Try" doc:id="3a8730d1-fada-4616-8dbf-14a2e8b5930b">
+      <flow-ref doc:name="Sap Bulk Insert" doc:id="813ea3f4-2615-4668-9674-34fb7d24a940" name="sap-bulk-insert-call"/>
+      <ee:transform doc:name="Sap Partial Error Response" doc:id="b2249c39-4338-4fa9-8c40-10d300754445">
+        <ee:message>
+				</ee:message>
+        <ee:variables>
+          <ee:set-variable variableName="sapErrorResponse"><![CDATA[%dw 2.0
+output application/json
+---
+if(payload.status == "PARTIAL_SUCCESS") payload.errors else []]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <error-handler>
+        <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="dfe67f9c-0ff8-4817-8d23-8c56bb5cd325" when="#[(error.errorMessage.payload.previousErrors.status default &quot;&quot;) == &quot;FAILURE&quot;]">
+          <ee:transform doc:name="Sap Error Response" doc:id="eb4e51ca-b0ed-45eb-a265-f728fde843f4">
+            <ee:message>
+						</ee:message>
+            <ee:variables>
+              <ee:set-variable variableName="sapErrorResponse"><![CDATA[output application/json
+---
+error.errorMessage.payload.previousErrors.errors default []]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <flow-ref doc:name="Write Sftp File" doc:id="40f034e5-efd8-48f1-a1b5-7b777c584a1d" name="sftp-write-sap-insert-notification-file"/>
+    <foreach doc:name="For Each" doc:id="3846f8b9-433a-4d4f-9130-8d7c07accceb" collection="#[if (vars.np - 1 &gt; 0) (1 to (vars.np - 1)) else []]">
+      <set-variable value="#[(vars.page as Number) + 1]" doc:name="page" doc:id="3b4e662a-f91c-4082-8215-50ba89f630b2" variableName="page"/>
+      <ee:transform doc:name="Set sql params" doc:id="8fba0a5c-3c82-4fb3-bc0d-03e8f951be21">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="params"><![CDATA[{
+    data: "int328",
+    page: vars.page,
+    pageSize: p("costcenterandfunds.sql.pageSize"),
+    projectStatusOfProjectEvent: "APPROVED",
+    grantInactive: 0,
+    workplanTaskActive: 1
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <flow-ref doc:name="Get Sql" doc:id="8fdc7233-1ea5-414d-8961-e7dd257627bf" name="get-sql-call" target="sqlData"/>
+      <try doc:name="Try" doc:id="172e44f1-ad08-4a4f-abff-9cbea837bdd0">
+        <flow-ref doc:name="Sap Bulk Insert" doc:id="38d29eb6-238f-4742-92d1-43be92665e84" name="sap-bulk-insert-call"/>
+        <ee:transform doc:name="Sap Partial Error Response" doc:id="71701caa-21b8-417e-a87c-c928dee21320">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="sapErrorResponse"><![CDATA[%dw 2.0
+output application/json
+---
+if(payload.status == "PARTIAL_SUCCESS") payload.errors else []]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <error-handler>
+          <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="8f12930a-66be-407a-a4e0-f0e30014fe20" when="#[(error.errorMessage.payload.previousErrors.status default &quot;&quot;) == &quot;FAILURE&quot;]">
+            <ee:transform doc:name="Sap Error Response" doc:id="4597d2b5-0aed-4a4f-931e-00aeffaac703">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="sapErrorResponse"><![CDATA[output application/json
+---
+error.errorMessage.payload.previousErrors.errors default []]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+          </on-error-continue>
+        </error-handler>
+      </try>
+      <flow-ref doc:name="Write Sftp File" doc:id="19d65101-512c-40f2-b000-5b01070dc29d" name="sftp-write-sap-insert-notification-file"/>
+    </foreach>
+  </sub-flow>
+  <sub-flow name="costcenterandfunds-update-subflow" doc:id="ad6984f9-52d5-47be-9e18-e7cbe23ed4bd">
+    <set-variable value="1" doc:name="page" doc:id="0c85a57c-9d76-4f0b-82ec-ea2ffa8c1b13" variableName="page"/>
+    <ee:transform doc:name="Set sql params" doc:id="0d0a4832-112e-4ec1-ae8d-f9f5af0b1dbf">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="params"><![CDATA[{
+    data: "int328",
+    page: vars.page,
+    pageSize: p("costcenterandfunds.sql.pageSize"),
+    projectStatusOfProjectEvent: "APPROVED",
+    grantInactive: 0,
+    workplanTaskActive: 1
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <logger level="INFO" doc:name="Before first sql call" doc:id="7eb4e757-2c45-4184-bcfa-487d53d7e9bb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before first get sql call&quot;&#10;}]"/>
+    <flow-ref doc:name="Get Sql" doc:id="5838aa46-11d1-4e38-8f8a-985dc6f62e0e" name="get-sql-call" target="sqlData"/>
+    <set-variable value="#[vars.sqlData.totalPages as Number]" doc:name="np" doc:id="484799f4-e59e-4fab-9fae-75a12f12ca3c" variableName="np"/>
+    <logger level="INFO" doc:name="After first sql call" doc:id="81e76868-f3f9-420d-8ca9-72a3a6e37ad7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After first get sql call&quot;&#10;}]"/>
+    <try doc:name="Try" doc:id="f860c16c-e00d-41c0-8b92-29c3cc91fd09">
+      <flow-ref doc:name="Sap Bulk Update" doc:id="a494b0af-a3b8-42e2-95ac-dc396c278167" name="sap-bulk-update-call"/>
+      <ee:transform doc:name="Sap Partial Error Response" doc:id="0f24573b-a374-4ba8-80ed-d7fd27450fee">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="sapErrorResponse"><![CDATA[%dw 2.0
+output application/json
+---
+if(payload.status == "PARTIAL_SUCCESS") payload.errors else []]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <error-handler>
+        <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ad5ed35d-fb62-46ab-8cfa-5837163453e7" when="#[(error.errorMessage.payload.previousErrors.status default &quot;&quot;) == &quot;FAILURE&quot;]">
+          <ee:transform doc:name="Sap Error Response" doc:id="487051b1-5176-4bb4-947c-a823b6b72f9c">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable variableName="sapErrorResponse"><![CDATA[output application/json
+---
+error.errorMessage.payload.previousErrors.errors default []]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <flow-ref doc:name="Write Sftp File" doc:id="802d2b95-e318-4940-bef7-311d44f4fab4" name="sftp-write-sap-update-notification-file"/>
+    <foreach doc:name="For Each" doc:id="aaf57a24-df04-499e-aa7d-ca9e99793b68" collection="#[if (vars.np - 1 &gt; 0) (1 to (vars.np - 1)) else []]">
+      <set-variable value="#[(vars.page as Number) + 1]" doc:name="page" doc:id="a1bb04d3-635c-4b23-b41e-2ec798e2cd74" variableName="page"/>
+      <ee:transform doc:name="Set sql params" doc:id="7ac994a2-3d59-407a-80a2-130fc3902d98">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="params"><![CDATA[{
+    data: "int328",
+    page: vars.page,
+    pageSize: p("costcenterandfunds.sql.pageSize"),
+    projectStatusOfProjectEvent: "APPROVED",
+    grantInactive: 0,
+    workplanTaskActive: 1
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <flow-ref doc:name="Get Sql" doc:id="999c9a9c-49a2-4263-9562-d70376eab7f1" name="get-sql-call" target="sqlData"/>
+      <try doc:name="Try" doc:id="49b55239-0049-42ce-bab4-d8d92b950e01">
+        <flow-ref doc:name="Sap Bulk Update" doc:id="28936593-29b7-4fd6-addd-b3971c0765bb" name="sap-bulk-update-call"/>
+        <ee:transform doc:name="Sap Partial Error Response" doc:id="8de2565e-f6c2-48ca-b4fd-54a919f2a467">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="sapErrorResponse"><![CDATA[%dw 2.0
+output application/json
+---
+if(payload.status == "PARTIAL_SUCCESS") payload.errors else []]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <error-handler>
+          <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="7f562874-612c-4702-9e22-c4de817f9286" when="#[(error.errorMessage.payload.previousErrors.status default &quot;&quot;) == &quot;FAILURE&quot;]">
+            <ee:transform doc:name="Sap Error Response" doc:id="028a85f0-4fda-4a3e-b8f0-6015e27c3ed1">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="sapErrorResponse"><![CDATA[output application/json
+---
+error.errorMessage.payload.previousErrors.errors default []]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+          </on-error-continue>
+        </error-handler>
+      </try>
+      <flow-ref doc:name="Write Sftp File" doc:id="5418f38d-87d1-4767-a5c5-24fab8e88c45" name="sftp-write-sap-update-notification-file"/>
+    </foreach>
+  </sub-flow>
+  <sub-flow name="costcenterandfunds-delete-subflow" doc:id="c064bfd9-977e-4f20-b08f-7ed02c0c0b21">
+    <set-variable value="1" doc:name="page" doc:id="e93cfaba-3201-4a60-a925-7d1c6197711d" variableName="page"/>
+    <ee:transform doc:name="Set sql params" doc:id="a9559443-fd4c-46c9-8f08-c719508cfb47">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="params"><![CDATA[{
+    data: "int328",
+    page: vars.page,
+    pageSize: p("costcenterandfunds.sql.pageSize"),
+    projectStatusOfProjectEvent: "APPROVED",
+    grantInactive: 0,
+    workplanTaskActive: 1,
+    notEqualAll: true,
+    orClauseAll: true
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <logger level="INFO" doc:name="Before first sql call" doc:id="0f7be94e-fab0-4c88-ba28-732aca5c4b02" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before first get sql call&quot;&#10;}]"/>
+    <flow-ref doc:name="Get Sql" doc:id="124d2c02-ab84-4493-817a-1b3fbaa6130a" name="get-sql-call" target="sqlData"/>
+    <ee:transform doc:name="Filter project,task and grant data" doc:id="a42fa428-2a5a-4c03-8523-a7488b8bba0d">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="projectData"><![CDATA[%dw 2.0
+output application/json
+---
+vars.sqlData.data filter $.projectStatusOfProjectEvent != "APPROVED" and (($.projectEndDate + ("P$(vars.eventQueryParams.projectDays)D" as Period)) as Date == now() as Date)]]></ee:set-variable>
+        <ee:set-variable variableName="taskData"><![CDATA[%dw 2.0
+output application/json
+---
+vars.sqlData.data filter $.projectStatusOfProjectEvent == "APPROVED" and $.workplanTaskActive != "1" and (($.workplanTaskLastFunctionallyUpdated + ("P$(vars.eventQueryParams.taskDays)D" as Period)) as Date == now() as Date)]]></ee:set-variable>
+        <ee:set-variable variableName="grantData"><![CDATA[%dw 2.0
+output application/json
+---
+vars.sqlData.data filter $.projectStatusOfProjectEvent == "APPROVED" and $.workplanTaskActive == "1" and $.grantInactive != "0" and (($.grantLastFunctionallyUpdated + ("P$(vars.eventQueryParams.grantDays)D" as Period)) as Date == now() as Date)]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="#[vars.sqlData.totalPages as Number]" doc:name="np" doc:id="86fdaa7d-70aa-4a25-89f0-ed772a7a93a2" variableName="np"/>
+    <logger level="INFO" doc:name="After first sql call" doc:id="9801a8f5-08ef-4ffa-a3ee-4a1bdd9b7ac2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After first get sql call&quot;&#10;}]"/>
+    <try doc:name="Try" doc:id="30bb4bc7-d57f-40f0-9fe9-ecad5ed8d712">
+      <flow-ref doc:name="Sap Bulk Delete" doc:id="2665d264-d78f-44f8-addd-d51ae6f4a4da" name="sap-bulk-delete-call"/>
+      <ee:transform doc:name="Sap Partial Error Response" doc:id="48bd4fa0-6019-4993-928e-d697a094ad15">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="sapErrorResponse"><![CDATA[%dw 2.0
+output application/json
+---
+if(payload.status == "PARTIAL_SUCCESS") payload.errors else []]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <error-handler>
+        <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="c97fb955-617b-4720-ab92-a389d03ccaf5" when="#[(error.errorMessage.payload.previousErrors.status default &quot;&quot;) == &quot;FAILURE&quot;]">
+          <ee:transform doc:name="Sap Error Response" doc:id="70b980dc-4036-440b-8c9d-748dae0cfb84">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable variableName="sapErrorResponse"><![CDATA[output application/json
+---
+error.errorMessage.payload.previousErrors.errors default []]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </on-error-continue>
+      </error-handler>
+    </try>
+    <flow-ref doc:name="Write sftp file" doc:id="260fdc23-5534-41b5-bbec-4bce97346cde" name="sftp-write-sap-delete-notification-file"/>
+    <foreach doc:name="For Each" doc:id="76e9cd8b-e433-47d0-b807-b85e7b7c9822" collection="#[if (vars.np - 1 &gt; 0) (1 to (vars.np - 1)) else []]">
+      <set-variable value="#[(vars.page as Number) + 1]" doc:name="page" doc:id="529663b4-476d-46be-88c5-bbb5b3a0ad24" variableName="page"/>
+      <ee:transform doc:name="Set sql params" doc:id="dd768ff8-7619-46f4-82f7-609e4d347774">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="params"><![CDATA[{
+    data: "int328",
+    page: vars.page,
+    pageSize: p("costcenterandfunds.sql.pageSize"),
+    projectStatusOfProjectEvent: "APPROVED",
+    grantInactive: 0,
+    workplanTaskActive: 1,
+    notEqualAll: true,
+    orClauseAll: true
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <flow-ref doc:name="Get Sql" doc:id="31ba9844-99cc-4262-9d6b-f78897b8ab48" name="get-sql-call" target="sqlData"/>
+      <ee:transform doc:name="Filter project,task and grant data" doc:id="e50dea19-a712-42df-bafa-1eb2a96ac707">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="taskData"><![CDATA[%dw 2.0
+output application/json
+---
+vars.sqlData.data filter $.projectStatusOfProjectEvent == "APPROVED" and $.workplanTaskActive != "1" and (($.workplanTaskLastFunctionallyUpdated + ("P$(vars.eventQueryParams.taskDays)D" as Period)) as Date == now() as Date)]]></ee:set-variable>
+          <ee:set-variable variableName="projectData"><![CDATA[%dw 2.0
+output application/json
+---
+vars.sqlData.data filter $.projectStatusOfProjectEvent != "APPROVED" and (($.projectEndDate + ("P$(vars.eventQueryParams.projectDays)D" as Period)) as Date == now() as Date)]]></ee:set-variable>
+          <ee:set-variable variableName="grantData"><![CDATA[%dw 2.0
+output application/json
+---
+vars.sqlData.data filter $.projectStatusOfProjectEvent == "APPROVED" and $.workplanTaskActive == "1" and $.grantInactive != "0" and (($.grantLastFunctionallyUpdated + ("P$(vars.eventQueryParams.grantDays)D" as Period)) as Date == now() as Date)]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <try doc:name="Try" doc:id="d7a48a24-3814-45b5-b8f6-e04b6b4c87c5">
+        <flow-ref doc:name="Sap Bulk Delete" doc:id="b3197bbf-7fc7-49eb-8719-334e449b46b8" name="sap-bulk-delete-call"/>
+        <ee:transform doc:name="Sap Partial Error Response" doc:id="ad39e904-e445-4be0-86aa-18a33ce8d470">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="sapErrorResponse"><![CDATA[%dw 2.0
+output application/json
+---
+if(payload.status == "PARTIAL_SUCCESS") payload.errors else []]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <error-handler>
+          <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="078336c6-4fa0-42f9-b517-314bed6ea0b4" when="#[(error.errorMessage.payload.previousErrors.status default &quot;&quot;) == &quot;FAILURE&quot;]">
+            <ee:transform doc:name="Sap Error Response" doc:id="b4eee92f-e29c-46af-b750-7d42223dad13">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="sapErrorResponse"><![CDATA[output application/json
+---
+error.errorMessage.payload.previousErrors.errors default []]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+          </on-error-continue>
+        </error-handler>
+      </try>
+      <flow-ref doc:name="Write sftp file" doc:id="4541055a-3458-4df4-a90b-c2478fd0c435" name="sftp-write-sap-delete-notification-file"/>
+    </foreach>
+  </sub-flow>
+  <sub-flow name="sap-bulk-insert-call" doc:id="969d430f-3fc3-412b-b2cc-15a35d74fb7b">
+    <ee:transform doc:name="Bulk Insert Mapping" doc:id="78077636-3ed1-4de3-805a-f504bd50e2ef">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	 "requests": flatten(vars.sqlData.data map ([{
+		    "shortCode": $.costCenterCode,
+		    "value": $.costCenterName
+		}, 
+		{
+		    "shortCode": $.projectReferenceId,
+		    "value": $.projectName,
+		    "parentCode": $.costCenterCode
+		},{
+		    "shortCode": $.workplanTaskNumber,
+		    "value": $.workplanTaskName,
+		    "parentCode": $.costCenterCode ++ "-" ++ $.projectReferenceId
+		},{
+		    "shortCode": $.grantReferenceId,
+		    "value": $.grantName,
+		    "parentCode": $.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber
+		}
+		])) distinctBy (value) -> { "unique" : value }
+}]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+			</ee:variables>
+    </ee:transform>
+    <http:request method="POST" doc:name="Sap Bulk Insert" doc:id="3ea27abd-297d-4501-91a6-619a2b821565" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.itemsbulk.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"listId" : p("costcenterandfunds.listId")
+}]]]></http:query-params>
+    </http:request>
+  </sub-flow>
+  <sub-flow name="sap-bulk-update-call" doc:id="501bc27b-6236-47ce-a8de-e67ba068e83d">
+    <ee:transform doc:name="Bulk Update Mapping" doc:id="41a2e373-3a4d-4109-85b0-4070f4bd63ad">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	 "requests": flatten(vars.sqlData.data map ([{
+		    "code": $.costCenterCode,
+		    "value": $.costCenterName
+		}, 
+		{
+		    "code": $.costCenterCode ++ "-" ++ $.projectReferenceId,
+		    "value": $.projectName
+		},{
+		    "code": $.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber,
+		    "value": $.workplanTaskName
+		},{
+		    "code": $.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId,
+		    "value": $.grantName
+		}
+		])) distinctBy (value) -> { "unique" : value }
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <http:request method="PATCH" doc:name="Sap Bulk Update" doc:id="554b46fd-2246-4707-ba46-f9d2c5b0e1e8" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.itemsbulk.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"listId" : p("costcenterandfunds.listId")
+}]]]></http:query-params>
+    </http:request>
+  </sub-flow>
+  <sub-flow name="sap-bulk-delete-call" doc:id="072fb966-0df1-423b-9467-6d7b7d871dd5">
+    <ee:transform doc:name="Bulk Delete Mapping" doc:id="53a7bdc8-49d8-4e11-84fc-8c08408dacae">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	 "requests": ((flatten(vars.projectData map ([
+		{
+		    "code": $.costCenterCode ++ "-" ++ $.projectReferenceId,
+		    "deleted": true
+		}]))) ++
+		(flatten(vars.taskData map ([
+		{
+		    "code": $.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber,
+		    "deleted": true
+		}])))  ++
+		(flatten(vars.grantData map ([
+		{
+		    "code": $.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId,
+		    "deleted": true
+		}
+		])))) distinctBy (value) -> { "unique" : value }   
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <http:request method="DELETE" doc:name="Sap Bulk Delete" doc:id="9431a32a-7cd7-4407-9586-f0536a8d9f38" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.itemsbulk.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"listId" : p("costcenterandfunds.listId")
+}]]]></http:query-params>
+    </http:request>
+  </sub-flow>
+  <sub-flow name="sftp-write-sap-insert-notification-file" doc:id="e3e99268-e026-45df-ad18-6633ed7f4eed">
+    <choice doc:name="Choice" doc:id="0d59a7f0-ffca-45b8-9731-04bb5f9e4dc3">
+      <when expression="#[vars.page == &quot;1&quot;]">
+        <ee:transform doc:name="Inserted records mapping" doc:id="1be5fdfa-659a-4649-b1fd-45623d699384">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+vars.sqlData.data map {
+    "costCenterCode": $.costCenterCode,
+    "status": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == $.costCenterCode)) "already exists" else "inserted",
+    "projectReferenceID": $.projectReferenceId,
+    "status": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == $.projectReferenceId)) "already exists" else "inserted",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "status": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode ==  $.workplanTaskNumber)) "already exists" else "inserted",
+    "grantReferenceId": $.grantReferenceId,
+    "status": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == $.grantReferenceId)) "already exists" else "inserted"
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <sftp:write doc:name="Write results" doc:id="c52f461e-34c7-4f63-954f-8fff98bd5496" config-ref="CostCenterAndFunds_SFTP_Config" path="#[p(&quot;costcenterandfunds.sftp.outputPath&quot;) ++ &quot;/&quot; ++ &quot;INT328_Insert_Results_&quot; ++ vars.timestamp ++ &quot;.csv&quot;]" mode="CREATE_NEW"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Inserted records mapping" doc:id="3e00a5bc-3f62-47cc-9d82-4be23798bb92">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/csv header=false
+---
+vars.sqlData.data map {
+    "costCenterCode": $.costCenterCode,
+    "status": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == $.costCenterCode)) "already exists" else "inserted",
+    "projectReferenceID": $.projectReferenceId,
+    "status": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == $.projectReferenceId)) "already exists" else "inserted",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "status": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode ==  $.workplanTaskNumber)) "already exists" else "inserted",
+    "grantReferenceId": $.grantReferenceId,
+    "status": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == $.grantReferenceId)) "already exists" else "inserted"
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <sftp:write doc:name="Write results" doc:id="d3946bd9-c8b9-4af8-8a33-1944c199fbf9" config-ref="CostCenterAndFunds_SFTP_Config" path="#[p(&quot;costcenterandfunds.sftp.outputPath&quot;) ++ &quot;/&quot; ++ &quot;INT328_Insert_Results_&quot; ++ &quot;20250116240501&quot; ++ &quot;.csv&quot;]" mode="APPEND"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+  <sub-flow name="sftp-write-sap-update-notification-file" doc:id="6e1fc575-acda-4e61-bd68-559e149faff7">
+    <choice doc:name="Choice" doc:id="932be289-5ac8-4f04-b657-20b7855ddfbb">
+      <when expression="#[vars.page == &quot;1&quot;]">
+        <ee:transform doc:name="Updated records mapping" doc:id="b864861f-0824-40c1-9646-15678e706d76">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+vars.sqlData.data map {
+    "costCenterCode": $.costCenterCode,
+    "cccStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == $.costCenterCode)) "not found" else "updated",
+    "projectReferenceID": $.projectReferenceId,
+    "projectStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == ($.costCenterCode ++ "-" ++ $.projectReferenceId))) "not found" else "updated",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "workplanStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber))) "not found" else "updated",
+    "grantReferenceId": $.grantReferenceId,
+    "grantStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId))) "not found" else "updated"
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <sftp:write doc:name="Write results" doc:id="80100468-7a46-4ca0-813f-c35be3ea61bf" config-ref="CostCenterAndFunds_SFTP_Config" path="#[p(&quot;costcenterandfunds.sftp.outputPath&quot;) ++ &quot;/&quot; ++ &quot;INT328_Update_Results_&quot; ++ vars.timestamp ++ &quot;.csv&quot;]" mode="CREATE_NEW"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Updated records mapping" doc:id="b23b3f24-bc0c-4219-9cf3-fa3091681515">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/csv header=false
+---
+vars.sqlData.data map {
+    "costCenterCode": $.costCenterCode,
+    "cccStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == $.costCenterCode)) "not found" else "updated",
+    "projectReferenceID": $.projectReferenceId,
+    "projectStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == ($.costCenterCode ++ "-" ++ $.projectReferenceId))) "not found" else "updated",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "workplanStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber))) "not found" else "updated",
+    "grantReferenceId": $.grantReferenceId,
+    "grantStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.shortCode == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId))) "not found" else "updated"
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <sftp:write doc:name="Write results" doc:id="c878c388-c006-4426-b112-a07f79a0a60b" config-ref="CostCenterAndFunds_SFTP_Config" path="#[p(&quot;costcenterandfunds.sftp.outputPath&quot;) ++ &quot;/&quot; ++ &quot;INT328_Update_Results_&quot; ++ vars.timestamp ++ &quot;.csv&quot;]" mode="APPEND"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+  <sub-flow name="sftp-write-sap-delete-notification-file" doc:id="ded17e1f-6c6e-4d73-8fc6-ee73cb3f7b90">
+    <choice doc:name="Choice" doc:id="3c28b16e-65fc-4fd3-99ea-b27ec50e2b85">
+      <when expression="#[vars.page == &quot;1&quot;]">
+        <ee:transform doc:name="Deleted records mapping" doc:id="83fc5c5b-5110-4cc2-bf63-e111bf3b29aa">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+((vars.projectData map {
+    "projectReferenceID": $.projectReferenceId,
+    "projectStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId))) "not found" else "deleted",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "workplanStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber))) "not found" else "deleted",
+    "grantReferenceId": $.grantReferenceId,
+    "grantStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId))) "not found" else "deleted"
+}) default [] ++
+(vars.taskData map {
+    "PK": $.pk,
+    "projectReferenceID": $.projectReferenceId,
+    "projectStatus": "no action",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "workplanStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber))) "not found" else "deleted",
+    "grantReferenceId": $.grantReferenceId,
+    "grantStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId))) "not found" else "deleted"
+}) default [] ++
+vars.grantData map {
+    "PK": $.pk,
+    "projectReferenceID": $.projectReferenceId,
+    "projectStatus": "no action",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "workplanStatus": "no action",
+    "grantReferenceId": $.grantReferenceId,
+    "grantStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId))) "not found" else "deleted"
+}) orderBy $.PK]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <sftp:write doc:name="Write results" doc:id="8bfc3b72-c8a9-4a39-bd54-49eaaa7770c9" config-ref="CostCenterAndFunds_SFTP_Config" path="#[p(&quot;costcenterandfunds.sftp.outputPath&quot;) ++ &quot;/&quot; ++ &quot;INT328_Delete_Results_&quot; ++ vars.timestamp ++ &quot;.csv&quot;]" mode="CREATE_NEW"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Deleted records mapping" doc:id="b8dad4e5-cbcb-4465-8b4f-64b340dc77cb">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/csv header=false
+---
+((vars.projectData map {
+    "projectReferenceID": $.projectReferenceId,
+    "projectStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId))) "not found" else "deleted",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "workplanStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber))) "not found" else "deleted",
+    "grantReferenceId": $.grantReferenceId,
+    "grantStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId))) "not found" else "deleted"
+}) default [] ++
+(vars.taskData map {
+    "PK": $.pk,
+    "projectReferenceID": $.projectReferenceId,
+    "projectStatus": "no action",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "workplanStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber))) "not found" else "deleted",
+    "grantReferenceId": $.grantReferenceId,
+    "grantStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId))) "not found" else "deleted"
+}) default [] ++
+vars.grantData map {
+    "PK": $.pk,
+    "projectReferenceID": $.projectReferenceId,
+    "projectStatus": "no action",
+    "workplanTaskNumber": $.workplanTaskNumber,
+    "workplanStatus": "no action",
+    "grantReferenceId": $.grantReferenceId,
+    "grantStatus": if (!isEmpty(vars.sapErrorResponse filter (item) -> item.listItem.code == ($.costCenterCode ++ "-" ++ $.projectReferenceId ++ "-" ++ $.workplanTaskNumber ++ "-" ++ $.grantReferenceId))) "not found" else "deleted"
+}) orderBy $.PK]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <sftp:write doc:name="Write results" doc:id="0569e8e1-de6f-4311-9441-596b1337215d" config-ref="CostCenterAndFunds_SFTP_Config" path="#[p(&quot;costcenterandfunds.sftp.outputPath&quot;) ++ &quot;/&quot; ++ &quot;INT328_Delete_Results_&quot; ++ vars.timestamp ++ &quot;.csv&quot;]" mode="APPEND"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+</mule>

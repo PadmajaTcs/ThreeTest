@@ -1,0 +1,5 @@
+{call apps.XXTRL_TRAVEL_CLAIM_IB_PKG.XXCREATE_TC_PROC (:P_BATCH_ID, :P_STATUS, :P_ERR_MESG)}		
+		
+		
+		
+		

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="sync-unexchangeRatesToSAP" doc:id="47216a51-a9bd-4552-81f3-4dbaa2dc116b" >
+		<logger level="INFO" doc:name="Start Of Sync UNexchangeRates To SAP" doc:id="2cc1a0b4-31ef-4a80-8e61-a012343d39ff" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Of Sync UNexchangeRates To SAP&quot; &#10;}]" />
+		<ee:transform doc:name="Store Payload" doc:id="f33d59eb-ef3c-4751-b2eb-8d0f4612c1ee" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="sapPayload" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<http:request method="GET" doc:name="papi-bms-core-hq Call To Get Token" doc:id="bcada185-a54f-42d7-b71c-763d7e256822" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" correlationId="#[correlationId]" sendCorrelationId="ALWAYS">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.sap.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.sap.config.clientId"),
+"original_client_id" : (vars.eventHeaders.'original_client_id' default "")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"objecttype": p("objecstoretypes.sapconcur.type"),
+	"action": p("objecstoretypes.sapconcur.targetsystem")
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="Store Access token &amp; Output Variable" doc:id="12406ab6-c366-4b62-aea2-9b4a99e5fdda" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/wd2sap/unExchangeRatesToSAP/accessToken.dwl" variableName="accessToken" />
+				<ee:set-variable resource="dwl/wd2sap/unExchangeRatesToSAP/outPutPayloadVariable.dwl" variableName="outputPayload" />
+				<ee:set-variable variableName="failedRecords" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Before SAPConcur call" doc:id="2918d561-9420-4197-b459-c97773451240" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Calling SAP Concur to post UNexchange rates. https://${sap.concur.host}:${sap.concur.port}${sap.exchangeRatesPath}&quot; &#10;}]" />
+		<ee:transform doc:name="Payload" doc:id="acb2086d-41bd-4ce2-98a5-d030756f769c">
+				<ee:message>
+				<ee:set-payload resource="dwl/wd2sap/unExchangeRatesToSAP/forEachPayload.dwl" />
+				</ee:message>
+			</ee:transform>
+		<set-variable value="#[now()]" doc:name="calculateduration_startTime" doc:id="5875887d-8503-466c-b969-ead7a87896c9" variableName="calculateduration_startTime"/>
+		<foreach doc:name="For Each" doc:id="d2992728-cd31-4730-a934-16b8381f656e" batchSize="50">
+			<try doc:name="Try" doc:id="00b9236c-3eea-4378-81f1-818f5d466239" >
+				<ee:transform doc:name="Convert To SAP Paylaod" doc:id="59b40c04-1a50-4a0f-a20e-8b0891ff4b1c">
+				<ee:message>
+					<ee:set-payload resource="dwl/wd2sap/unExchangeRatesToSAP/trasformToSAPPaylaod.dwl" />
+				</ee:message>
+			</ee:transform>
+				<http:request method="POST" doc:name="Sap Call To Post UNExchangeRates" doc:id="7de1837b-217f-42d2-a948-4956ef45829d" path="${sap.exchangeRatesPath}" config-ref="HTTP_Request_SAP_CONCUR">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/json
+---
+{
+	Authorization : "Bearer " ++ vars.accessToken
+}]]]></http:headers>
+		</http:request>
+				<ee:transform doc:name="OutputPayload Variable" doc:id="755b74e4-b9c9-4508-8f2b-4a622d406bb9">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable resource="dwl/wd2sap/unExchangeRatesToSAP/ouputVariableFinalResponse.dwl" variableName="outputPayload" />
+				</ee:variables>
+			</ee:transform>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="2f49521d-a42f-4332-b4ee-c98aca9bc29e" >
+						<ee:transform doc:name="Transform Message" doc:id="23e796b5-b99b-45ae-8d85-852df356f6aa" >
+							<ee:message >
+							</ee:message>
+							<ee:variables >
+								<ee:set-variable variableName="failedRecords" ><![CDATA[%dw 2.0
+output application/json
+---
+payload.currency_sets ++ vars.failedRecords]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</foreach>
+		<set-variable value="#[now()]" doc:name="calculateduration_endTime" doc:id="f68456a4-5a49-43d8-8783-ba4ed6928a12" variableName="calculateduration_endTime"/>
+		<ee:transform doc:name="Payload Capture" doc:id="6ac7bb63-9f30-45bf-b9c0-42ab443db309" >
+			<ee:message >
+				<ee:set-payload resource="dwl/wd2sap/unExchangeRatesToSAP/outputVariableAsPayload.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Prepare FInal Payload" doc:id="0c0b8370-af83-412f-9190-582e07bdf340" >
+			<ee:message >
+				<ee:set-payload resource="dwl/wd2sap/unExchangeRatesToSAP/workday-unExchangeRatesResponse.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Of Sync UNexchangeRates To SAP" doc:id="26fdd9e4-42cb-4d32-b30d-cf5f57c9e094" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Of Sync UNexchangeRates To SAP&quot; &#10;}]" />
+	</flow>
+</mule>

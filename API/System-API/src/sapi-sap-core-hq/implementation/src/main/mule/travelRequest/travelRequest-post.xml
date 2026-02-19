@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="travelRequest-postSub_Flow" doc:id="e9465213-1e03-4659-b4d0-305ed41e27ed" >
+		<set-variable value="#[attributes.uriParams.'id']" doc:name="Save request id uri param" doc:id="4d69a49f-1a3c-4e30-a24e-71da27e314fd" variableName="requestId" />
+		<http:request method="GET" doc:name="papi-bms-core-hq Call To Get Token" doc:id="25027b90-82ad-496b-8690-3d5dc42d1f63" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" correlationId="#[correlationId]" sendCorrelationId="ALWAYS">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.sap.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.sap.config.clientId"),
+"original_client_id" : (vars.eventHeaders.'original_client_id' default "")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"objecttype": p("objecstoretypes.sapconcur.type"),
+	"action": p("objecstoretypes.sapconcur.targetsystem")
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="Store Access token &amp; Output Variable" doc:id="7c916fc3-7aa6-4a32-a4d3-b36708f398c4" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/wd2sap/unExchangeRatesToSAP/accessToken.dwl" variableName="accessToken" />
+				<ee:set-variable resource="dwl/wd2sap/unExchangeRatesToSAP/outPutPayloadVariable.dwl" variableName="outputPayload" />
+				<ee:set-variable variableName="failedRecords" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="Sap Call To Update Travel Request Status" doc:id="fb47e50b-1972-448d-8c01-c40a588e2727" config-ref="HTTP_Request_SAP_CONCUR" path="#[p('sap.travelRequestPath') ++ &quot;/&quot; ++ vars.eventQueryParams.requestUuid ++ &quot;/&quot; ++ vars.eventQueryParams.action]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+{}]]]></http:body>
+			<http:headers ><![CDATA[#[output application/json
+---
+{
+	Authorization : "Bearer " ++ vars.accessToken
+}]]]></http:headers>
+		</http:request>
+	</sub-flow>
+</mule>

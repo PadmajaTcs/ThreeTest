@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="guest-accounts" doc:id="f99e85ec-2a69-4c36-92d4-46bfe4f7f3e8">
+    <logger level="INFO" doc:name="start calling Entra ID" doc:id="1538a550-f976-4601-b2b7-f83e4faa48fb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start calling Entra ID&quot; &#10;}]"/>
+    <ee:transform doc:name="input params" doc:id="8ec5c519-c7a4-4eb2-9248-2bbebb0df496">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="inputParams"><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: payload.customSecurityAttributes.BMS.status,
+  email: payload.invitedUserEmailAddress
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <http:request method="GET" doc:name="get guest user from Entra ID" doc:id="802fd062-ba90-4fed-b0a1-95c2ebb7da82" config-ref="Entra_ID_guest_accounts" path="${entraid.config.getUser.path}" target="getGuestUser">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventHeaders.Authorization
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"\$filter" : "mail eq '" ++ payload.invitedUserEmailAddress ++ "'"
+}]]]></http:query-params>
+    </http:request>
+    <ee:transform doc:name="userExists" doc:id="fa4f1a35-f221-48dd-b10b-3b3d7c4cc989">
+      <ee:message>
+					</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="inputParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.inputParams ++ 
+{
+	userExists: !isEmpty(vars.getGuestUser.value)
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="activate/deactivate/noAction" doc:id="ecede855-8f49-47ae-b2ff-ec76374915a2">
+      <when expression="#[(isEmpty(vars.getGuestUser.value) and payload.customSecurityAttributes.BMS.status == &quot;Supplier Approved&quot;) or (!isEmpty(vars.getGuestUser.value) and payload.customSecurityAttributes.BMS.status == &quot;Supplier Deactivated&quot;)]">
+        <choice doc:name="activate/deactivate" doc:id="8fe440c5-fdec-4de5-a2b6-dc936729173a">
+          <when expression="#[payload.customSecurityAttributes.BMS.status == &quot;Supplier Approved&quot;]">
+            <ee:transform doc:name="invite request" doc:id="a0be4866-a606-402c-8501-bd5ea2adaeb0">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	invitedUserDisplayName: payload.invitedUserDisplayName,
+	invitedUserEmailAddress: payload.invitedUserEmailAddress,
+	invitedUserMessageInfo: {
+		ccRecipients: [{
+			emailAddress: {
+				name: "",
+				address: vars.globalconfigvariable.EntraID.inviteUserccRecipients default ""
+			}
+		}],
+		customizedMessageBody: "${entraid.config.inviteUser.message}",
+		messageLanguage: "en-US"
+	},
+	invitedUserType: "Guest",
+	inviteRedirectUrl: "${entraid.config.inviteUser.inviteRedirectUrl}",
+	sendInvitationMessage: true
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <http:request method="POST" doc:name="send invite for user Entra ID" doc:id="d28eca5f-9045-4af9-88b8-5208b4ddc817" config-ref="Entra_ID_guest_accounts" path="${entraid.config.inviteUser.path}" target="userId" targetValue="#[payload.invitedUser.id]">
+              <reconnect count="3"/>
+              <http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventHeaders.Authorization
+}]]]></http:headers>
+            </http:request>
+          </when>
+        </choice>
+        <choice doc:name="Choice" doc:id="39dd29dc-1202-4297-92f5-21b326a449e3">
+          <when expression="#[(vars.globalconfigvariable.EntraID.useCustomSecurityAttributes default &quot;&quot;) == &quot;On&quot;]">
+            <ee:transform doc:name="activate/deactivate request" doc:id="d55984b9-afaa-407e-a875-2141fffd9504">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * Original file was created by Alex
+ * 20250917 - Jerome Carton - We have updated the custom attributes as follows
+ * 		BMS --> BMSaccountstatus
+ * 		status --> cventaccountstatus: active or inactive
+ * 		New attriute: createdbycventtest (pending to be added): "createdbycventtest": "true",
+ * 20251016 - Alex Stan - added createdby
+ */
+---
+{
+	customSecurityAttributes: {
+		("${entraid.config.customSecurityAttributes}"): {
+			"@odata.type": '#Microsoft.DirectoryServices.CustomSecurityAttributeValue',	
+			"cventaccountstatus": vars.inputParams.status match {
+				case "Supplier Approved" -> if ("${mule.env}" == "pro") ["active"] else "active"
+            	case "Supplier Deactivated" -> if ("${mule.env}" == "pro") ["inactive"] else "inactive"
+			},
+			"createdby": "cvent"			
+		}
+	}
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <http:request method="PATCH" doc:name="activate/deactivate user Entra ID" doc:id="1965b0f4-0640-4332-b8d2-446440fc00b5" config-ref="Entra_ID_guest_accounts" path="${entraid.config.getUser.path}/{userId}">
+              <reconnect count="3"/>
+              <http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventHeaders.Authorization
+}]]]></http:headers>
+              <http:uri-params><![CDATA[#[output application/java
+---
+{
+	"userId" : vars.userId default vars.getGuestUser.value[0].id
+}]]]></http:uri-params>
+            </http:request>
+          </when>
+        </choice>
+      </when>
+    </choice>
+    <logger level="INFO" doc:name="end calling Entra ID" doc:id="381e29b8-516d-4f85-956b-08fb850ef161" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end calling Entra ID&quot; &#10;}]"/>
+    <ee:transform doc:name="response" doc:id="ac99628b-fe41-4043-8ec0-897cc8176a46">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.inputParams]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <error-handler>
+      <on-error-continue enableNotifications="false" logException="false" doc:name="On Error Continue" doc:id="2088b0f3-5c60-42a4-949b-5fda05d3389b">
+        <ee:transform doc:name="response" doc:id="75dbbc7e-19f0-4945-bc09-e901f8893ddb">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.inputParams ++
+{
+  errorMessage: error.errorMessage.payload..message[0] default error.description
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

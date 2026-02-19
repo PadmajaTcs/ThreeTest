@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:tracking="http://www.mulesoft.org/schema/mule/ee/tracking"
+	xmlns:file="http://www.mulesoft.org/schema/mule/file"
+	 xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+	xmlns:batch="http://www.mulesoft.org/schema/mule/batch"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+http://www.mulesoft.org/schema/mule/ee/tracking http://www.mulesoft.org/schema/mule/ee/tracking/current/mule-tracking-ee.xsd">
+	<flow name="generic-gsm-to-spm-batch-process" doc:id="3b1301d6-bfa6-472c-9996-8f28819ef662">
+		<flow-ref doc:name="generic-batch-get-and-process-gsm-data" doc:id="eb6e9c22-1d49-48d2-a7ff-133ccec3c562" name="get-and-process-gsm-data"/>
+		<batch:job jobName="gsm-to-spm-generic-batch-job" doc:id="ee496018-44ae-4b69-b2f1-ad0f8547813d" maxFailedRecords="-1">
+			<batch:history >
+				<batch:expiration maxAge="1" ageUnit="DAYS" />
+			</batch:history>
+			<batch:process-records >
+				<batch:step name="Batch_Step_1_Mapping_and_Writting" doc:id="35619699-53e3-4e29-b533-5fa6715b31ff" acceptPolicy="ALL">
+					<batch:aggregator doc:name="Bulk Processing &amp; Writting to Salesforce" doc:id="6097dd3a-469f-458d-90c0-3bd5fbe520ba" size="50">
+						<flow-ref doc:name="generic-salesforce-bulk-processing-and-writting" doc:id="f10283f6-2e5c-4cba-8d17-582c5dc8d6eb" name="salesforce-bulk-processing-and-writting-gsm-data"/>
+					</batch:aggregator>
+					<flow-ref doc:name="generic-batch-mapping-and-writting" doc:id="ff1c3df3-4d6b-40e0-ae69-9b9a5248c88b" name="gsm-spm-mapping-and-writting" />
+				
+</batch:step>
+				<batch:step name="Batch_Step_Updated_Records" doc:id="c0c008a3-22c5-4892-891e-487d39aca710">
+					<batch:aggregator doc:name="Batch Aggregator" doc:id="48c56ffc-0e2b-4a28-8359-f5d3cde2f750" size="100" preserveMimeTypes="true">
+						<ee:transform doc:name="AggregatedSuccessMessage" doc:id="1e1bd54f-f971-41e5-b7b3-704ab51c8960" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+							</ee:message>
+							<ee:variables >
+								<ee:set-variable variableName="successAzureData" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+<!-- 						<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="68e91ac4-a56d-4707-ae98-dadcd7ed1ae7" variableName="emailAttachment" /> -->
+<!-- 						<set-variable value='#["Payload"]' doc:name="attachmentName" doc:id="e1ea1886-fe9a-4616-b5bc-fd93d69adc99" variableName="attachmentName" /> -->
+						<flow-ref doc:name="Flow generic outbound status" doc:id="3d9288e7-9ae5-4eec-a58f-ac8180cfe7bc" name="request-sapi-gsm-genericoutboundstatus"/>
+						<!-- [STUDIO:"Flow azure update status"]<flow-ref doc:name="Flow azure update status" doc:id="37be084b-11b3-428b-94cb-eed651a52f08" name="azure-db-update-status"/> [STUDIO] -->
+					</batch:aggregator>
+<!-- 					<set-variable value="#[Batch::getStepExceptions()[0].message]" doc:name="Get Step Exceptions Variable" doc:id="3f578b35-3aab-4846-b55e-cedfe99ff345" variableName="err"/> -->
+					<ee:transform doc:name="CreateSuccessMessage" doc:id="ce1586d1-5b4c-4f53-b002-e15563578e93">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload
+
+]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+<!-- 					<set-payload value="#[Batch::getStepExceptions()[0].message ++ payload]" doc:name="Failed Records and Exceptions" doc:id="19c7fc49-804a-4f63-970f-bdbf0b8bf705"/> -->
+				</batch:step>
+				<batch:step name="Batch_Step_Failed_Records" doc:id="0b5ecfe9-71ea-48be-b477-ef9cd5542d9a" acceptPolicy="ONLY_FAILURES" >
+					<ee:transform doc:name="CreateErrorMessage" doc:id="eb015e16-facd-4aa6-81f3-3a04dc1397f4" >
+						<ee:message >
+							<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	error:Batch::getStepExceptions()[0].message, 
+	payload:payload
+}
+]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+					<batch:aggregator doc:name="Batch Aggregator" doc:id="51876a5b-0d9d-4c01-8868-449e5b662b81" size="100" preserveMimeTypes="true">
+						<ee:transform doc:name="AggregatedErrorMessage" doc:id="cdac8bff-ab13-4ae9-89f2-47fcc4356ae0" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+							</ee:message>
+							<ee:variables >
+								<ee:set-variable variableName="failedAzureData" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<ee:dynamic-evaluate doc:name="Error Mapping Data" doc:id="e963fb52-569b-40f3-b6ff-80073ff5d500" expression="#[vars.mappingLogicErr]" />
+						<ee:dynamic-evaluate doc:name="Attachment Mapping" doc:id="326ebcc9-fa7c-452f-b0f5-646804ab1a1d" expression="#[vars.mappingAttachment]" target="emailAttachment"/>
+						<flow-ref doc:name="Flow generic outbound status" doc:id="981c64ca-3daa-4587-9537-6564b5ccc908" name="request-sapi-gsm-genericoutboundstatus" />
+						<flow-ref doc:name="end-of-flow-with-errors" doc:id="f801b5f0-0a2d-495f-a4de-f02eae88a0e1" name="gsm-to-spm-end-of-flow-with-errors" />
+						<!-- [STUDIO:"Flow azure update status"]<flow-ref doc:name="Flow azure update status" doc:id="e51d9899-4f08-4686-8c62-9129d15097b8" name="azure-db-update-status" /> [STUDIO] -->
+					</batch:aggregator>
+				</batch:step>
+			
+</batch:process-records>
+			<batch:on-complete >
+				<flow-ref doc:name="generic-batch-on-complete" doc:id="c7ed2f9f-aacf-47db-acb4-6a7f97385890" name="generic-gsm-to-spm-batch-on-complete"/>
+			</batch:on-complete>
+		</batch:job>
+	</flow>
+	<sub-flow name="get-and-process-gsm-data" doc:id="7a47f9df-d607-4a7f-9a57-4e4adeba5fa2" >
+<!-- 		<logger level="INFO" doc:name="Logging Parameters Received" doc:id="3d0df77f-e20f-41d2-a53f-b03ac96636db" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Are parameters received in the flow null? gsmDbQuery: &quot; ++ isEmpty(vars.gsmDbQuery) ++ &quot;, pathToMappingFile: &quot; ++ isEmpty(vars.mappingLogic) ++ &quot;, spmObjectType: &quot; ++ isEmpty(vars.spmObjectType) ++ &quot;, spmExternalId: &quot; ++ isEmpty(vars.spmExternalId) ++ &quot;, vars.furtherBulkProcessingReferenceFlow: &quot; ++ isEmpty(vars.furtherBulkProcessingReferenceFlow) &#10;}]" /> -->
+		<flow-ref doc:name="gsm-call" doc:id="5f525f84-9184-48dd-b426-1517fd286b6e" name="#[vars.gsmFlow]" />
+<!-- 		<logger level="INFO" doc:name="Destination object in Salesforce" doc:id="fe15e79a-0d28-4a8d-856e-501d05f44d70" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Destination object in Salesforce - spmObjectType: &quot; ++ vars.spmObjectType &#10;}]" /> -->
+	</sub-flow>
+	<sub-flow name="gsm-spm-mapping-and-writting" doc:id="ab53b034-564c-4178-822d-77c8b16b8762">
+		<ee:dynamic-evaluate doc:name="GSM-&gt;SPM Mapping" doc:id="7870dd62-bb55-44c9-b7bf-b65880cda79f" expression="#[vars.mappingLogic]" />
+	</sub-flow>
+	<sub-flow name="salesforce-bulk-processing-and-writting-gsm-data" doc:id="e3e6e3e8-333d-4ee8-b0d9-5df41a539d46">
+ 		<logger level="INFO" doc:name="Start of upsert to SF" doc:id="2106fe6f-c868-4011-9d10-b965f936c47e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Upserting 25 records to SF&quot; &#10;}]" />
+<!-- 		<logger level="DEBUG" doc:name="Logging payload" doc:id="da212c3f-ee4a-4b45-9f2d-21c5e8db0cf7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Messages to be processed&quot; &#10;}]" /> -->
+		<salesforce:upsert doc:name="Bulk Upsert" doc:id="c212ca44-6493-4f7d-a914-f14fbe51f178" config-ref="Salesforce_Generic_Config" objectType="#[vars.spmObjectType]" externalIdFieldName="#[vars.spmExternalId]">
+			<salesforce:records ><![CDATA[#[flatten(payload)]]]></salesforce:records>
+		</salesforce:upsert>
+<logger level="INFO" doc:name="End of upsert to SF" doc:id="2dd25e62-4e4c-4396-92d7-6ed78d819a7e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Result of upsert to SF&quot; &#10;}]" />
+	</sub-flow>
+	<!-- [STUDIO:"azure-db-update-status"]<sub-flow name="azure-db-update-status" doc:id="172ab612-06b1-436e-bac8-57f6caf5c359" >
+		<set-variable value='#[(vars.intId default "na") ++ ".azure"&#93;' doc:name="pattern variable" doc:id="76e03213-0ee5-43c1-bcc3-f3be7d7662c9" variableName="pattern" />
+		<choice doc:name="realtime status ?" doc:id="22a44008-a85a-4165-b78a-8ffd78240574" >
+			<when expression='#[p(vars.pattern) == "Y"&#93;' >
+				<ee:dynamic-evaluate doc:name="Mapping Data" doc:id="840b9114-107b-4b61-a67c-15f73d979439" expression="#[vars.azureMappingLogicErr&#93;" />
+				<flow-ref doc:name="Update Azure Sql" doc:id="106f7220-deae-4d53-b20d-09bd2e37616a" name="request-sapi-extsys-update-sql" />
+			</when>
+		</choice>
+	</sub-flow> [STUDIO] -->
+	<sub-flow name="generic-gsm-to-spm-batch-on-complete" doc:id="eec68068-2362-49b7-b025-ba952caeb104" >
+		<ee:transform doc:name="Payload to JSON" doc:id="a0e9bb70-6497-433f-8577-a6114cdba663">
+
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+<!-- 		<logger level="INFO" doc:name="On Complete" doc:id="7a32ef51-ca54-476d-9cd8-7ac18219a49f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;List of job profiles from Workday &quot; ++  payload.processedRecords ++ &quot;. List of profiles added/updated in SF &quot; ++ payload.successfulRecords ++ &quot;. Failed records: &quot; ++ payload.failedRecords &#10;}]" /> -->
+		<choice doc:name="Choice" doc:id="0241cbf9-c397-4724-bf1f-598cea08bd55">
+			<when expression="#[vars.objectStoreUpdateFlow != null]">
+				<flow-ref doc:name="OS Update" doc:id="e69919b8-272f-45c9-aadd-7a911dea5712" name="#[vars.objectStoreUpdateFlow]" target="responseOs"/>
+			</when>
+		</choice>
+		<flow-ref doc:name="Post Processing" doc:id="3b41004b-7df7-4d4a-94d1-e1397cefcc29" name="gsm-to-spm-successful-end-of-flow" />
+		<choice doc:name="Choice" doc:id="bbbeeba4-552e-4bfb-b449-db3060530350">
+			<when expression="#[vars.additionalOnCompleteFlow != null]">
+				<flow-ref doc:name="Additional On Complete Process" doc:id="c10e883c-006b-47f1-8bc6-cfa5d7f37cf4" name="#[vars.additionalOnCompleteFlow]"/>
+			</when>
+		</choice>
+	</sub-flow>
+	<flow name="gsm-to-spm-successful-end-of-flow" doc:id="5ad5cd71-cc4a-4824-8edf-735bf818170b" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;] [Success]&quot;]" doc:name="emailSubject" doc:id="4759b2e4-6ba5-4c25-8d2d-0e9129ef4f4c" variableName="emailSubject" />
+		<set-variable value='#["noreply-int"++ vars.intId ++ "@bms.who.int"]' doc:name="emailFromAddress" doc:id="6fca9489-3d49-461a-917d-93d4e2e0cf6f" variableName="fromAddress" />
+		<ee:transform doc:name="emailToAddress" doc:id="adb811a7-9df4-453d-88f8-ef45df1d6df8" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/workday2spm/emailToAddress.dwl" variableName="toAddress" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Prepare email body" doc:id="e8e79e86-4741-40b1-800d-b14eb4e2ae2c">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Info",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Process completed",
+	MessageDetails: "Number of processed records: " ++ payload.totalRecords ++ " " ++ "Successful Records: " ++ payload.successfulRecords,
+	TransactionDetails: "",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2spm/commons/genericprocesses/generic-batch-process.xml",
+	MessageUniqueId: "d720866a-f050-46ac-8260-f13fd6b0260b"
+	                  
+}]]></ee:set-variable>
+				<ee:set-variable variableName="batchSuccessfulRecords" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.successfulRecords]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="c3aa3484-652f-4cc3-ae5c-9c2d1c90583b">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="957d4f44-029d-470f-8219-406fa6dc1e35" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended successfully" doc:id="cab8d4d3-9e61-4825-83f7-34d7838c82ae" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended successfully&quot; &#10;}]" />
+	</flow>
+	<flow name="gsm-to-spm-end-of-flow-with-errors" doc:id="bbee9945-6730-48ad-b092-eaec14356b18" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="538ca396-92aa-4ac9-b2d2-b1b39570fc5a" variableName="emailSubject" />
+		<set-variable value='#["noreply-int"++ vars.intId ++ "@bms.who.int"]' doc:name="emailFromAddress" doc:id="5d943a15-f011-4613-a427-918b71a89a2d" variableName="fromAddress" />
+		<set-variable value="#[(vars.intId default '') ++ &quot;-report.csv&quot;]" doc:name="attachmentName" doc:id="0d81bb76-8397-46f9-b2d6-0deebaab8177" variableName="attachmentName" />
+		<ee:transform doc:name="emailToAddress" doc:id="e3af373d-a620-4918-a31d-cb450657c250">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/workday2spm/emailToAddress.dwl" variableName="toAddress" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Prepare email body" doc:id="5cae2752-ee94-43f5-9044-016ee30cd49f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+/*
+ * 20250922 - Aurelia Cadar - Added default error message in the details section
+ */
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Process completed with errors",
+	MessageDetails: "Please check the report attachment to see more details",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2spm/commons/genericprocesses/generic-batch-process.xml",
+	MessageUniqueId: "c52e9fe4-f13a-4e53-91eb-5151041673dc"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="1e306123-f13d-46b2-ab17-b1ab41c39223" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="b66fc068-02c2-414d-ab04-78b01a92ca89" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="2cd3b771-d57c-41fc-b429-d01212375566" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	</flow>
+</mule>

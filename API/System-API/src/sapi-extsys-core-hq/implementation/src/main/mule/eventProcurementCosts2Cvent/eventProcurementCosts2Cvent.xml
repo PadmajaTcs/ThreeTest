@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="event-procurement-costs2-cvent-flow" doc:id="76c5ae47-b7f4-4f7c-a979-a33507ba7e52" >
+		<logger level="INFO" doc:name="start event procurement service cost retrieval update to cvent" doc:id="a045abfb-c0d5-4cf4-8807-fd827da9075f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start posting Event Procurement Service Cost Retrieval Status to CVENT&quot;&#10;}]"/>
+		<set-variable value='${integrationIds.1058}' doc:name="int id" doc:id="d52bfb99-f2a7-4624-a6b6-a9ae52f977f5" variableName="intId" />
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;action&quot;: Mule::p('objecstoretypes.cvent.targetSystem'),&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.cvent.type')&#10;}]" doc:name="query params to invoke object store" doc:id="772c57b3-56e9-4817-ad76-7ee63778f179" variableName="queryParams" />
+		<flow-ref doc:name="fetch access token " doc:id="ead9d46c-ad38-4c1f-a97d-c80cc24146ac" name="get-token-from-object-store" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]" />
+		<flow-ref doc:name="invoke bulk job" doc:id="c437f0fc-c028-4680-872f-e310b5d220b1" name="invoke-cvent-bulk-job" />
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Success",&#10;	"message": "Event Procurement Service Cost Retrieval update statuses were posted to CVENT"&#10;}]' doc:name="success response" doc:id="24d91f2b-0d9c-454e-b4ef-e84ee5938197" />
+		<logger level="INFO" doc:name="end posting procurement service cost retrieval to cvent" doc:id="f842a7fd-6c42-4d1e-a89a-f2d8e4068ab3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End posting Procurement Service Cost Retrieval to CVENT&quot;&#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="92e7c2b0-96ea-49b7-8f00-95abe7215d2f" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1058] [Event Procurement Service Cost Retrieval] ERROR&quot;]" doc:name="email subject" doc:id="6b8e437d-7034-4dca-a339-b8e446d7e03b" variableName="emailSubject" />
+				<set-variable value="${email.eventProcurementServiceCostRetrieval.fromAddress}" doc:name="from address" doc:id="d9e21474-3b2c-4edc-8bdb-477470a6362a" variableName="fromAddress" />
+				<choice doc:name="partial success?" doc:id="3baabd3c-b17a-4006-bb8c-4a2f3d714df3" >
+					<when expression='#[((error.errorType.namespace) ++ ":" ++ (error.errorType.identifier default "")) == "CVENT_CUSTOM:PARTIAL_FAILURE"]' >
+						<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "1058",&#10;	integrationAction: "Event Procurement Service Cost Retrieval status update to CVENT",&#10;	messageInfo: (error.description default ""),&#10;	messageDetails: "Partial failure occurred while updating the statuses to Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default "") ++&#10;	"&lt;br&gt;Job Ids: " ++ ((vars.errorBulkJobIds joinBy ", ") default ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/eventProcurementCosts2Cvent/eventProcurementCosts2Cvent.xml",&#10;	messageUniqueId: "3abf0b6f-be25-47af-be73-8329a8ed6ddb"&#10;}]' doc:name="email content details" doc:id="afe02820-c5aa-413a-88f5-72547a2828b8" variableName="emailContentDetails" />
+						<set-variable value='#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.eventProcurementServiceCostRetrievalMuleToAddress splitBy ";") ++&#10;(vars.globalconfigvariable.Notifications.CVENT.eventProcurementServiceCostRetrievalCventToAddress splitBy ";")&#10;) distinctBy $]' doc:name="to address" doc:id="a60d8f93-e3b8-4b48-a9ad-9e2ae3047390" variableName="toAddress" />
+					</when>
+					<otherwise >
+						<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "1058",&#10;	integrationAction: "Event Procurement Service Cost Retrieval status update to CVENT",&#10;	messageInfo: if(!isEmpty(vars.actualError)) vars.actualError.description else (error.description default ""),&#10;	messageDetails: "Error occurred while updating the statuses to Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default "") ++&#10;	(if(!isEmpty(vars.errorBulkJobIds))("&lt;br&gt;Job Ids: " ++ (vars.errorBulkJobIds joinBy ", ")) else ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/eventProcurementCosts2Cvent/eventProcurementCosts2Cvent.xml",&#10;	messageUniqueId: "0c9db1a3-2e9e-48c7-bcbb-3eae7d19875e"&#10;	}]' doc:name="email content details" doc:id="30159d27-7d7e-49d8-abf7-3fb88b417625" variableName="emailContentdetails" />
+						<set-variable value='#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.eventProcurementServiceCostRetrievalMuleToAddress splitBy ";") ++&#10;(vars.globalconfigvariable.Notifications.CVENT.eventProcurementServiceCostRetrievalCventToAddress splitBy ";")&#10;) distinctBy $]' doc:name="to address" doc:id="0daf0eae-5df0-47e1-9cd0-3f452d90793c" variableName="toAddress" />
+					</otherwise>
+				</choice>
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Failure",&#10;	"message": "Procurement Service Cost Retrieval update statuses were not posted to CVENT."&#10;}]' doc:name="failure response" doc:id="6b197f33-3191-4346-bbf3-51b0aeebe26f" />
+				<ee:transform doc:name="email body" doc:id="b905726d-1418-4b7b-959b-21cb8a45afd6" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="e19fd8f3-0332-4ffc-b244-c0f886530fa2" name="sendEmail" target="emailResponse" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

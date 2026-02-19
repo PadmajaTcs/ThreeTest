@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+  <validation:config name="Validation_Config" doc:name="Validation Config" doc:id="1d05e2c8-f47a-47eb-aa19-7d0fc093d131"/>
+  <flow name="sqlFlow" doc:id="d7debc08-6fbe-46d9-857a-d8bd486b3b1f">
+    <!-- [STUDIO:"Scheduler"]		<scheduler doc:name="Scheduler" doc:id="cf95eeeb-a067-489a-a470-100af72e7654" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="50" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler> [STUDIO] -->
+    <logger level="INFO" doc:name="Logger" doc:id="bda207d4-4f48-45c5-88bc-c622c4b14dac" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;sqlFlow starts, vars.eventQueryParams.system==&quot; ++ vars.eventQueryParams.system default &quot;&quot; &#10;}]"/>
+    <choice doc:name="Choice" doc:id="f4be9e67-5c8a-4e0e-9e83-cff02704a1f0">
+      <when expression="#[(vars.eventQueryParams.data default &quot;&quot;) == &quot;int126&quot;]">
+        <!-- [STUDIO:"INT126"]				<logger level="INFO" doc:name="INT126" doc:id="480826df-333c-4fc1-b0c8-3ba2d02481c0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+        <validation:is-true doc:name="check workerData dailyData params" doc:id="39a6cd59-b157-4725-af84-0566ab963f43" config-ref="Validation_Config" expression="#[output application/java --- (vars.eventQueryParams.workerData == 'dailyData' and ( (vars.eventQueryParams.lastUpdateDate != null or vars.eventQueryParams.effectiveDate != null) and vars.eventQueryParams.equalOrSinceFlag != null )) or (vars.eventQueryParams.workerData == 'fullData')]" message="error workerData lastUpdateDate, effectiveDate and/or equalOrSinceFlag is missing"/>
+        <flow-ref doc:name="Set call to asOf" doc:id="a1443c6f-7232-4735-930a-2b5385a68bd1" name="generic-asOf"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.eventQueryParams ++ {email: vars.eventQueryParams.emailAddress}]" doc:name="transform eventQueryParams" doc:id="a4be5973-53b2-4c34-bc1f-9fc268975eba" variableName="eventQueryParams"/>
+        <ee:transform doc:name="Prepare SQL query and paramaters" doc:id="13e7671d-2b4c-4dfd-af7e-2d9bc8320095">
+          <ee:message>
+            <ee:set-payload resource="dwl/mapping/sqlquery/126c/126c_select_query.dwl"/>
+          </ee:message>
+        </ee:transform>
+        <logger level="INFO" doc:name="Logger3" doc:id="b165660d-23d6-41a9-b078-31b268f6cc5b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;before call SQL, check payload for query&quot; &#10;}]"/>
+        <set-variable value="#[now()]" doc:name="Set Variable calculateduration_startTime" doc:id="4f6c7c2d-778b-4ce4-9bb8-a455447c3eb2" variableName="calculateduration_startTime"/>
+        <db:select doc:name="Run SQL query" doc:id="987e7ee2-d963-4536-a826-d685bbba7ca1" config-ref="AzureDB_Config">
+          <db:sql><![CDATA[#[payload.query]]]></db:sql>
+          <db:input-parameters><![CDATA[#[payload.params]]]></db:input-parameters>
+        </db:select>
+        <set-variable value="#[now()]" doc:name="Set Variable calculateduration_endTime" doc:id="d9dca605-ea5d-4b81-ab31-122161462bd0" variableName="calculateduration_endTime"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;totalRecords: payload.TOTAL_EMPLOYEES_WITHFILTER[0],&#10;totalOnPage: payload.TOTAL_EMPLOYEES[0]&#10;&#10;}]" doc:name="Set totalRecords" doc:id="edb32306-a7f0-402e-9ee2-4bbc8c49b054" variableName="totalRecords"/>
+        <logger level="INFO" doc:name="after sql call" doc:id="2ade8664-c32f-4be2-a568-e841fabaf7b2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;after call SQL&quot; &#10;}]"/>
+        <flow-ref doc:name="DataMasking" doc:id="63d87583-043d-4e29-b390-08c6de717af5" name="workerdata_DataMasking"/>
+        <ee:transform doc:name="Final payload (NOT streaming anymore)" doc:id="a5feb6ef-91b7-4d14-af2e-ff954520f392">
+          <ee:message>
+            <ee:set-payload resource="dwl/mapping/sqlquery/126c/126c_response_mapping.dwl"/>
+          </ee:message>
+        </ee:transform>
+      </when>
+      <when expression="#[(vars.eventQueryParams.data default &quot;&quot;) == &quot;int38&quot;]">
+        <!-- [STUDIO:"INT38"]				<logger level="INFO" doc:name="INT38" doc:id="6de82b30-78a0-4a10-b767-fa346fb015be" /> [STUDIO] -->
+        <flow-ref doc:name="Set call to asOf" doc:id="39c79b3e-71ef-4836-8e2d-162a39a5153c" name="generic-asOf"/>
+        <ee:transform doc:name="set event variables" doc:id="a7b5c54c-0948-4b83-a50f-deab6f5b9ef1">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/java
+---
+substringAfter(vars.eventQueryParams.data, "int")]]></ee:set-variable>
+            <ee:set-variable variableName="transactionName"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default ""]]></ee:set-variable>
+            <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/java
+---
+vars.eventQueryParams -- {
+	data: vars.eventQueryParams.data
+} ++ {
+	intId: substringAfter(vars.eventQueryParams.data, "int")
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[lower((vars.eventHeaders[&quot;original_client_id&quot;] default &quot;&quot;))]" doc:name="Get client id from header" doc:id="bf188177-a360-4025-8e67-09723aa72093" variableName="clientidvalue"/>
+        <choice doc:name="Choice" doc:id="b20516df-ad7a-42a9-8135-e832b9053940">
+          <when expression="#[vars.eventQueryParams.leaveType == &quot;absence&quot;]">
+            <ee:transform doc:name="Prepare SQL query and parameters" doc:id="e8057948-43d6-46e2-881b-e828d50179cc">
+              <ee:message>
+                <ee:set-payload resource="dwl/mapping/sqlquery/38/38_absence_select_query.dwl"/>
+              </ee:message>
+            </ee:transform>
+          </when>
+          <otherwise>
+            <ee:transform doc:name="Prepare SQL query and parameters" doc:id="97507c22-c3f8-4ad9-aeef-a4ffbbcaa610">
+              <ee:message>
+                <ee:set-payload resource="dwl/mapping/sqlquery/38/38_timeoff_select_query.dwl"/>
+              </ee:message>
+            </ee:transform>
+          </otherwise>
+        </choice>
+        <logger level="INFO" doc:name="Logger before call sql" doc:id="34612513-19e9-4ec1-b957-42712fd9be43" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Before call Sql and check payload&quot; &#10;}]"/>
+        <set-variable value="#[now()]" doc:name="Set Variable calculateduration_startTime" doc:id="bcb77d96-59b7-4bb4-94c5-22be5b8b8c95" variableName="calculateduration_startTime"/>
+        <ee:transform doc:name="config details" doc:id="3c5b4213-09af-4eda-83fa-fe9ff5ae513f">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azureUsername"><![CDATA[%dw 2.0
+output application/json
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.username')) ) Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.username')
+		else 
+		Mule::p('azure.config.' ++ vars.intId ++ '.username')]]></ee:set-variable>
+            <ee:set-variable variableName="azureDatabase"><![CDATA[%dw 2.0
+output application/java
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.database')) ) Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.database')
+		else 
+		Mule::p('azure.config.' ++ vars.intId ++ '.database')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <db:select doc:name="Run SQL query Azure" doc:id="c6cc744d-598f-4694-a22c-6750c383d155" config-ref="AzureDB_Generic_Config">
+          <db:sql><![CDATA[#[payload.query]]]></db:sql>
+          <db:input-parameters><![CDATA[#[payload.params]]]></db:input-parameters>
+        </db:select>
+        <set-variable value="#[now()]" doc:name="Set Variable calculateduration_endTime" doc:id="51424ba4-f5a9-4990-bb76-a59b72b7b8dc" variableName="calculateduration_endTime"/>
+        <logger level="INFO" doc:name="Logger after call sql" doc:id="a5fe5d2f-4645-4d59-986d-63c5710ff876" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After call Sql&quot; &#10;}]"/>
+        <choice doc:name="Choice" doc:id="12960f94-c2f6-4d86-a2d2-612dfd31aa67">
+          <when expression="#[vars.eventQueryParams.leaveType == &quot;absence&quot;]">
+            <ee:transform doc:name="SQL results to json" doc:id="325ed95a-1f4f-48fc-a044-fb10ee771ff5">
+              <ee:message>
+                <ee:set-payload resource="dwl/mapping/sqlquery/38/38_absence_response_mapping.dwl"/>
+              </ee:message>
+            </ee:transform>
+          </when>
+          <otherwise>
+            <ee:transform doc:name="SQL results to json" doc:id="c32e032b-1560-44fa-beab-ea594a145b05">
+              <ee:message>
+                <ee:set-payload resource="dwl/mapping/sqlquery/38/38_timeoff_response_mapping.dwl"/>
+              </ee:message>
+            </ee:transform>
+          </otherwise>
+        </choice>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="set event variables" doc:id="3a946add-4ba7-46da-8bba-dad2ede7a6c1">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/java
+---
+substringAfter(vars.eventQueryParams.data, "int")]]></ee:set-variable>
+            <ee:set-variable variableName="batchId"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.batchId default ""]]></ee:set-variable>
+            <ee:set-variable variableName="propertyName"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyName default ""]]></ee:set-variable>
+            <ee:set-variable variableName="propertyValue"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyValue default ""]]></ee:set-variable>
+            <ee:set-variable variableName="transactionName"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default ""]]></ee:set-variable>
+            <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/java
+---
+vars.eventQueryParams -- {
+	data: vars.eventQueryParams.data
+} ++ {
+	intId: substringAfter(vars.eventQueryParams.data, "int")
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[if(!isEmpty(vars.transactionName)) vars.intId ++ &quot;.&quot; ++ vars.transactionName ++ &quot;.asOf&quot; &#10;else vars.intId ++ &quot;.asOf&quot;]" doc:name="pattern variable" doc:id="2227a249-b150-4633-97f7-2055d6441d61" variableName="pattern"/>
+        <choice doc:name="Choice" doc:id="3f217889-f29d-4a51-885b-132dda2d65db">
+          <when expression="#[p(vars.pattern) == &quot;Y&quot;]">
+            <flow-ref doc:name="Set call to asOf" doc:id="e8c43774-2483-4390-a88c-dc0e98c32bdb" name="generic-asOf"/>
+          </when>
+        </choice>
+        <ee:transform doc:name="config details" doc:id="6d06b0c5-c71f-4564-87fe-9fc26b5ca012">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azureUsername"><![CDATA[%dw 2.0
+output application/json
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.username')) ) Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.username')
+		else 
+		Mule::p('azure.config.' ++ vars.intId ++ '.username')]]></ee:set-variable>
+            <ee:set-variable variableName="azureDatabase"><![CDATA[%dw 2.0
+output application/java
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.database')) ) Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.database')
+		else 
+		Mule::p('azure.config.' ++ vars.intId ++ '.database')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;if(!isEmpty(vars.transactionName)) readUrl(&quot;classpath://dwl/mapping/sqlquery/&quot; ++ vars.intId ++ &quot;/&quot; ++ vars.intId ++ &quot;_&quot; ++ vars.transactionName ++ &quot;_select_query.dwl&quot;, &quot;text/plain&quot;)&#10;else readUrl(&quot;classpath://dwl/mapping/sqlquery/&quot; ++ vars.intId ++ &quot;/&quot; ++ vars.intId ++ &quot;_select_query.dwl&quot;, &quot;text/plain&quot;)]" doc:name="set select query" doc:id="04d02099-47b2-46e1-9914-39908827ec35" variableName="queryScript"/>
+        <ee:dynamic-evaluate doc:name="Dynamic Evaluate" doc:id="5c79aaae-1e21-431b-a9e8-148c488ae462" expression="#[vars.queryScript]"/>
+        <logger level="INFO" doc:name="logger before call sql" doc:id="cdfa0d2b-c608-4e81-a163-a635c00f686c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Before Sql call, azureDatabase=&quot; ++ (vars.azureDatabase default &quot;&quot;) ++ &quot;, azureUsername=&quot; ++ (vars.azureUsername default &quot;&quot;)&#10;}]"/>
+        <set-variable value="#[now()]" doc:name="Set Variable calculateduration_startTime" doc:id="737515a6-a0cd-4bfb-bc0b-c10ea72441bb" variableName="calculateduration_startTime"/>
+        <db:select doc:name="query azure db" doc:id="b3b8e2c0-e2c7-4a6f-89ca-33ac98599ce2" config-ref="AzureDB_Generic_Config">
+          <db:sql><![CDATA[#[payload.query]]]></db:sql>
+          <db:input-parameters><![CDATA[#[payload.params]]]></db:input-parameters>
+        </db:select>
+        <set-variable value="#[now()]" doc:name="Set Variable calculateduration_endTime" doc:id="7af3288f-39cb-45b2-9547-4afbd0a14411" variableName="calculateduration_endTime"/>
+        <logger level="INFO" doc:name="logger after call sql" doc:id="89814084-f93a-4216-8291-efec37547520" message="#[%dw 2.0&#10;output application/json&#10;var startTime = vars.calculateduration_startTime default now()&#10;var endTime   = vars.calculateduration_endTime   default now()&#10;var duration = ((endTime - startTime) as Number {unit: &quot;milliseconds&quot;}) / 1000&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Sql call. duration=&quot; ++ (duration as String) ++ &quot; seconds&quot; &#10;}]"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;if(!isEmpty(vars.transactionName)) readUrl(&quot;classpath://dwl/mapping/sqlquery/&quot; ++ vars.intId ++ &quot;/&quot; ++ vars.intId ++ &quot;_&quot; ++ vars.transactionName ++ &quot;_response_mapping.dwl&quot;, &quot;text/plain&quot;)&#10;else readUrl(&quot;classpath://dwl/mapping/sqlquery/&quot; ++ vars.intId ++ &quot;/&quot; ++ vars.intId ++ &quot;_response_mapping.dwl&quot;, &quot;text/plain&quot;)]" doc:name="set response mapping" doc:id="b4bc59ef-5ea0-4f23-bd0d-f306822b871a" variableName="responseMapping"/>
+        <ee:dynamic-evaluate doc:name="Dynamic Evaluate" doc:id="4e217982-24ca-4130-b5ff-07464f7c92aa" expression="#[vars.responseMapping]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

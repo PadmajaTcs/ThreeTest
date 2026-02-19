@@ -1,0 +1,409 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd ">
+    <apikit:config name="sapi-workday-core-hq-config" api="resource::3f50a308-b636-4db8-84be-c62ad0c4dd31:sapi-workday-core-hq:1.0.122:raml:zip:sapi-workday-core-hq.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <flow name="sapi-workday-core-hq-main">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="${api.path}">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="21023d8a-c843-46ea-9604-c50dedeb7bd4" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': payload default &quot;&quot;, &#xA;'message': &quot;ENTRY POINT: sapi-workday-core main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (bbfd349c-2c9d-47cc-b272-a87440ebed3f)&quot;&#xA;}]" />
+        <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="5a9f681d-d5bc-49f0-bbc8-0ee872e09fd7" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="7d3b77c4-c2d9-4efa-b7a6-cd5a2ddda952" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="0ed560c6-54d7-42b0-a302-e095c72b17dc">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <apikit:router config-ref="sapi-workday-core-hq-config" />
+    </flow>
+    <flow name="sapi-workday-core-hq-console">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="sapi-workday-core-hq-config" />
+        <error-handler>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform>
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Resource not found"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="get:\person:sapi-workday-core-hq-config">
+        <!-- [STUDIO:"Get Person"]        <flow-ref doc:name="Get Person" doc:id="b29f5435-0d65-4395-8072-27f4b10f3e60" name="workday-worker-get" /> [STUDIO] -->
+        <ee:transform doc:name="deprecated, please use /workerdata" doc:id="c49ce6b9-c1f3-4b1f-a198-cd662e126182">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "deprecated, please use /workerdata",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\bmscheck:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Person" doc:id="838ac05e-08cc-4c31-b01e-b8a19f0934eb" name="bmscheckFlow" />
+    </flow>
+    <flow name="post:\integrationsws:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="90a4de39-4bae-4e02-b3ae-266c5910b79a" name="integrationswsFlow" />
+    </flow>
+    <flow name="post:\assessmentResults:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Post Assessment Results" doc:id="b164d439-b123-49f1-b8a5-1b573367e36c" name="assessmentResultsSub_Flow" />
+        <ee:transform doc:name="Transform Message" doc:id="7835fffd-497f-45f8-aa70-36b022642957" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240119 - jerome carton - updated payload output
+ */
+output application/json writeAttributes=true
+ns env http://schemas.xmlsoap.org/soap/envelope 
+ns wd urn:com.workday/bsvc
+var data =Mule::p('workday.assessmentResults.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+---
+{
+  WDIRecruitingAssessmentID: payload.Envelope.Body.Assess_Candidate_Response.Candidate_Assessment_Reference.*ID[?($.@"type" == "Recruiting_Assessment_ID")] joinBy (""),
+  tenant: (result default[])[0]
+}
+/*{
+  Applicant: "",
+  AssessmentName: payload.Envelope.Body.Assess_Candidate_Response.Candidate_Assessment_Reference.*ID[?($.@"type" == "Recruiting_Assessment_ID")] joinBy (""),
+  ElapsedTime: "",
+  SessionEnd: "",
+  OverallScore: "",
+  KnowledgeLevel: ""
+}*/]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\compensationgrades:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Compensation Grades" doc:id="9adabdc1-cbae-4733-ac74-bcda002092ac" name="compensationgradesFlow" />
+    </flow>
+    <flow name="get:\worker:sapi-workday-core-hq-config">
+        <!-- [STUDIO:"Flow Reference"]        <flow-ref doc:name="Flow Reference" doc:id="fb52d12c-9367-428c-8408-a66e11b2cdfb" name="workday-worker-get-int126" /> [STUDIO] -->
+        <ee:transform doc:name="deprecated, please use /workerdata" doc:id="948fccf4-ccd0-4641-aadb-9b6e4c24870d">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "deprecated, please use /workerdata",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\genericworktag:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Generic Worktag" doc:id="9ae89331-949e-466b-9b3e-f6f5935653fa" name="genericworktagFlow" />
+    </flow>
+    <flow name="get:\organization:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Organization" doc:id="eae6ebaf-2cb6-4194-8da3-ec74401b856e" name="organization" />
+    </flow>
+    <!-- [STUDIO:"post:\journals:application\json:sapi-workday-core-hq-config"]<flow name="post:\journals:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="journals" doc:id="f76641d9-01b2-4fb1-926a-f2768e6eac0d" name="Journal_Flow_Manual" />
+    </flow> [STUDIO] -->
+    <flow name="get:\relatedworktag:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Related Worktag" doc:id="8cae53f3-b35c-431f-b04c-869f0b6c13fd" name="relatedworktagFlow" />
+    </flow>
+    <flow name="get:\locations:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Locations" doc:id="b92fe4f9-6ab7-45c1-bf54-19508182e6fb" name="locations" />
+    </flow>
+    <!--  
+    <flow name="get:\UNexchangerates:sapi-workday-core-hq-config">
+        <flow-ref doc:name="unexchangeRates" doc:id="13a13c32-6651-43ea-ae4f-2e00828c8993" name="unexchangeRates_Flow" />
+    </flow>
+-->
+    <flow name="get:\genericpositions:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Generic Positions" doc:id="e2b1b7f8-d334-4017-91fd-bf07506feda3" name="genericpositionsFlow" />
+    </flow>
+    <flow name="get:\bankbranches:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Bank Branches" doc:id="2f812ec6-6e55-4be4-8000-03b7bc904bb0" name="get-bank-branches-data" />
+    </flow>
+    <flow name="get:\orghierarchy:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Org Hierarchy" doc:id="529a5557-e541-4fa4-ae9b-2259f73b3d6b" name="get-orgHierarchy-data" />
+    </flow>
+    <!-- [STUDIO:"get:\miscpayment:sapi-workday-core-hq-config"]<flow name="get:\miscpayment:sapi-workday-core-hq-config">
+        <flow-ref doc:name="get-miscpaymentSub_Flow" doc:id="e7c7acae-60d4-43ea-8396-629dfa54df04" name="get-miscpaymentSub_Flow" />
+    </flow> [STUDIO] -->
+    <flow name="post:\onehr:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Background check flow reference" doc:id="61bbd6b9-51e3-41ed-8bc2-eb7679e9036f" name="backgroundCheckSub_Flow" />
+    </flow>
+    <flow name="post:\payee:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Generic Miscellaneous Payee" doc:id="5249e676-c0f1-4276-9289-09875ec4b89c" name="genericmiscellaneouspayeeFlow" />
+    </flow>
+    <flow name="get:\genericcountrycc:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Generic country &amp; country currencies flow reference" doc:id="26431eb2-d3b7-475d-b645-7aad7e2d68f5" name="genericcountrycurrenciesSub_Flow" />
+        <ee:transform doc:name="Final payload" doc:id="7f683b71-4d39-4274-bd96-00b07fe69484">
+            <ee:message>
+                <ee:set-payload resource="dwl/mapping/genericcountrycurrencies/genericCountryCurrenciesAggregatedResponse.dwl" />
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\clearcheck:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="087e84d8-ec8c-4446-8136-3ce0046d0baf" name="clearcheckSub_Flow" />
+    </flow>
+    <flow name="get:\payee:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Generic Miscellaneous Payee Details" doc:id="2ee73263-5ca3-4c02-aa32-7499032418ad" name="genericmiscellaneouspayeedetailsFlow" />
+    </flow>
+    <flow name="get:\miscpayee:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Miscellaneous Payee" doc:id="b45a5af4-3108-4f07-9608-a01240fcb21d" name="miscpayee-get" />
+    </flow>
+    <!-- [STUDIO:"post:\miscpayment:application\json:sapi-workday-core-hq-config"]<flow name="post:\miscpayment:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="post-miscpaymentSub_Flow" doc:id="e6454440-2950-4a38-8298-6f2da2d1954e" name="post-miscpaymentSub_Flow" />
+    </flow> [STUDIO] -->
+    <flow name="get:\dutystation:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Duty Station" doc:id="0b06146f-5be6-4e49-bdad-6f1a06bb8281" name="dutystation-get" />
+    </flow>
+    <flow name="post:\budgetcheck:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="post-budget-check" doc:id="8d299d6a-f6cf-40a2-8b04-b1dbcac85e0a" name="budget-check" />
+    </flow>
+    <!-- [STUDIO:"get:\miscpayeestatus:sapi-workday-core-hq-config"]<flow name="get:\miscpayeestatus:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get MPR Status" doc:id="6dc3f177-5e0b-4e75-9e06-40fac09311bd" name="miscpayeestatus-get" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"get:\financialinstitutions:sapi-workday-core-hq-config"]    <flow name="get:\financialinstitutions:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Financial Institution" doc:id="ddc7f9f9-70d7-46c2-a2a7-857aeea322ea" name="get-financial-institutions-data" />
+    </flow> [STUDIO] -->
+    <flow name="get:\paymenttypes:sapi-workday-core-hq-config" doc:id="bce77419-f8ac-40fc-911d-a6c6706eaa6d">
+        <flow-ref doc:name="get paymentTypes" doc:id="2e6088d2-1292-472e-8aa1-68e67bf2f21d" name="paymentTypesFlow" />
+    </flow>
+    <!-- <flow name="get:\workerdata:sapi-workday-core-hq-config">
+        <choice doc:name="Choice" doc:id="14be2a0a-46ab-4f7b-8da3-8b6ad95c98a9">
+            <when expression="#[(vars.eventQueryParams.oldImplementation default &quot;&quot;) == 'false']">
+                <flow-ref doc:name="workerdataSub_Flow" doc:id="9f9884bd-875a-4fd6-a053-429abc3b6da6" name="workerdataSub_Flow" />
+            </when>
+            <otherwise>
+                <flow-ref doc:name="Flow Reference Old Implementation" doc:id="dfd6a1ab-d6d3-4896-8c13-2cbc1d169b74" name="workerdataFlow" />
+            </otherwise>
+        </choice>
+    </flow>
+    <flow name="get:\workerdatabyjobid:sapi-workday-core-hq-config">
+        <flow-ref doc:name="workerdataByJobIdFlow" doc:id="ee033e2c-4df2-4611-b0c0-cf6d75a2efcc" name="workerdataByJobIdFlow" />
+    </flow>
+    <flow name="get:\workerdatajobid:sapi-workday-core-hq-config">
+        <flow-ref doc:name="workerdataJobIdFlow" doc:id="3e49b024-6c7b-4a67-8773-458ddfccfcb5" name="workerdataJobIdFlow" />
+    </flow> -->
+    <!-- [STUDIO:"get:\genericsupplier:sapi-workday-core-hq-config"]<flow name="get:\genericsupplier:sapi-workday-core-hq-config" doc:id="dc8c1986-0ede-4ca4-b737-f9ff5eb4a535">
+        <flow-ref doc:name="Get Generic Supplier" doc:id="27a12605-41ee-43ab-b9a1-e6f01a22df23" name="genericsupplier-get" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\supplierinvoice:application\json:sapi-workday-core-hq-config"]    <flow name="post:\supplierinvoice:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="supplier invoice flow" doc:id="e45a4c79-44a7-40eb-88c4-01d382ae6234" name="supplier-invoices" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\adhocpayment:application\json:sapi-workday-core-hq-config"]    <flow name="post:\adhocpayment:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Post Adhoc Payment" doc:id="fcc378d5-419d-46bf-aa19-cbfbc5b5d4f8" name="adhocpayment-post" />
+    </flow> [STUDIO] -->
+    <flow name="post:\adhocbanktransaction:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Post Adhoc Payment" doc:id="4eb791c4-d609-45c2-8585-cb84e8e2e932" name="adhocbanktransaction-post" />
+    </flow>
+    <flow name="put:\purchaseorder:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Change Purchase Order" doc:id="bf48e03e-375c-4870-9ee6-8d6c601aec80" name="purchaseorder-submitSub_Flow" />
+    </flow>
+    <flow name="delete:\purchaseorder:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Cancel Purchase Order" doc:id="e0424ed8-8ef5-412f-9fab-4884a6fa15fc" name="purchaseorder-cancelSub_Flow" />
+    </flow>
+    <flow name="get:\purchaseorder:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Purchase Order" doc:id="e48ba8a2-edc4-46b3-9c2e-4f64e5fe9dd4" name="purchaseorder-getSub_Flow" />
+    </flow>
+    <flow name="post:\purchaseorder:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Create New Purchase Order" doc:id="883ed5bf-bef3-4616-82ef-a43e80131f04" name="purchaseorder-submitSub_Flow" />
+    </flow>
+    <flow name="get:\payrollinputs:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Payroll Inputs" doc:id="73e81c48-ce6c-4f42-bf13-f67de6088d73" name="payrollinputsSubflow" />
+    </flow>
+    <flow name="get:\topTask:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Top Task" doc:id="04c7b9c7-cb9c-45e0-b52a-d4ff7b22fee0" name="toptaskSubFlow" />
+    </flow>
+    <!-- [STUDIO:"post:\budget:application\json:sapi-workday-core-hq-config"]<flow name="post:\budget:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Financial Budget " doc:id="c284b9a8-0436-44ae-a3e7-9c1e57141e90" name="financial-budget-flow" />
+    </flow> [STUDIO] -->
+    <flow name="get:\absence:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Absence Leave" doc:id="3488ae20-dac7-47e2-98b6-1290fcd3d494" name="absence-get" />
+    </flow>
+    <flow name="get:\timeoff:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Time off" doc:id="4cd8f1fd-ac6a-4f88-ae7f-fa571dff00de" name="timeoff-get" />
+    </flow>
+    <flow name="post:\supplierConnections:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Supplier Connection" doc:id="c1240c5d-80b0-4414-bffa-156d81c4841e" name="supplierConnection-flow" />
+    </flow>
+    <!-- [STUDIO:"post:\createProject:application\xml:sapi-workday-core-hq-config"]<flow name="post:\createProject:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Create/Inactive Project" doc:id="2927ae43-d4be-4805-8ca8-2dd5afd18236" name="create-inactive-projectSub_Flow" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\assignUnassignRole:application\xml:sapi-workday-core-hq-config"]<flow name="post:\assignUnassignRole:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Assign/Unassign Role" doc:id="2c384fd2-578d-4802-9206-df3d9c8e5d24" name="assign-unassign-roleSub_Flow" />
+    </flow> [STUDIO] -->
+    <flow name="post:\editRestriction:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference Edit Restriction" doc:id="56d0adf7-1468-480b-901e-5c4428f5f0c4" name="editRestriction-flow" />
+    </flow>
+    <flow name="post:\getPositions:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference Get Positions" doc:id="5565f8e4-9eb5-4f51-b5f4-287bb9928dee" name="getPosition-flow" />
+    </flow>
+    <flow name="post:\moveWorker:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference Move Worker" doc:id="a5c08cdb-b4fe-4c25-992a-e8340a24ec9d" name="moveWorker-flow" />
+    </flow>
+    <flow name="post:\orgAssignments:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference Org Assignments" doc:id="d643a540-7957-468c-ab2a-b3f3c8cd2ba8" name="orgAssign-flow" />
+    </flow>
+    <flow name="post:\addUpdateTaskInOrg:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Add/Update Workplan/Top/Hierarchy Task" doc:id="c53eb71a-48a6-438b-aff5-62176431e9ff" name="workplan-top-hierarchy-taskSub_Flow" />
+    </flow>
+    <flow name="post:\putRelatedWorktags:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Put Related Worktags for Workplan/Top Task" doc:id="1e1aec69-7153-438a-8266-0bb4410c9210" name="put-related-worktagsSub_Flow" />
+    </flow>
+    <flow name="post:\createPosition:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Create Position" doc:id="d53afe35-50bf-4070-8ae8-e3f757b9f1cd" name="create-positionSub_Flow" />
+    </flow>
+    <flow name="post:\findOrg:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Call find org" doc:id="86907a4c-ea42-46a7-b610-afba90de01c8" name="find-orgSub_Flow" />
+    </flow>
+    <!--   <flow name="get:\supplierwithworkers:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get Supplier with Worker details" doc:id="d6557dcd-997f-4591-b3eb-548797aa83a1" name="supplierwithworkerFlow" />
+    </flow> -->
+    <flow name="get:\award:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference Awards" doc:id="dc78d16c-e992-4bbd-b5f7-76b28ca7352d" name="getAwards-flow" />
+    </flow>
+    <flow name="get:\awardSchedule:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference Award Schedules" doc:id="bd63d70c-e223-4762-b140-930709a04eb9" name="getAwardSchedules-flow" />
+    </flow>
+    <flow name="get:\grant:sapi-workday-core-hq-config">
+		<ee:transform doc:name="Decommissioned" doc:id="59791e7f-6373-4a35-a1f7-09ea391aae49" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "decommissioned"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+    </flow>
+    <flow name="get:\sponsor:sapi-workday-core-hq-config">
+		<ee:transform doc:name="Decommissioned" doc:id="8fb32e5d-36d2-48b0-bf52-1cef4e3f6bbf" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "decommissioned"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+    </flow>
+    <flow name="post:\award:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference Award" doc:id="2b5456ca-9e0d-4908-aaf0-eebc097aa47a" name="putAward-flow" />
+    </flow>
+    <flow name="post:\awardSchedule:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Flow Reference Award Schedule" doc:id="dbbc009c-bf8b-4267-a1bf-2a59f9ac8084" name="putAwardSchedule-flow" />
+    </flow>
+    <flow name="post:\grant:application\json:sapi-workday-core-hq-config">
+        <ee:transform doc:name="Decommissioned" doc:id="fc9942df-2380-44e3-983e-0e5352e1240d" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "decommissioned"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+    </flow>
+    <flow name="post:\sponsor:application\json:sapi-workday-core-hq-config">
+        <ee:transform doc:name="Decommissioned" doc:id="2720ecdf-34af-4688-a1de-a98cecd65047" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "decommissioned"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+    </flow>
+    <flow name="post:\billingSchedule:application\json:sapi-workday-core-hq-config">
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "Resquets made incorrectly",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\organizationDaily:application\json:sapi-workday-core-hq-config">
+        <logger level="INFO" doc:name="Logger" doc:id="9b11459f-273b-4575-b173-c1ba8e903760" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;post:\organizationDaily:application\json:sapi-workday-core-hq-config&quot;&#xA;}]" />
+    </flow>
+    <flow name="post:\semidetail:application\xml:sapi-workday-core-hq-config">
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "Resquets made incorrectly",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\closePosition:application\xml:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Close Position" doc:id="5ad96759-cfd2-4285-ba97-998d9a3bb0ff" name="close-positionSub_Flow" />
+    </flow>
+    <flow name="post:\popaymentsandinvoices:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="po payments and invoices" doc:id="f47917e4-0872-4304-bd42-6129f7196931" name="po-payments-and-invoices-flow" />
+    </flow>
+    <flow name="post:\updatewdbpstepgeneric:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="update workday business process step " doc:id="293b6c8c-eb93-4463-beb0-595b5c77b7ba" name="update-wd-bp-step-generic-flow" />
+    </flow>
+    <flow name="post:\poclosure:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="flow reference po closure flow" doc:id="2ba6ebde-e934-4aad-bebd-d1b1866fd5da" name="po-closure-flow" />
+    </flow>
+    <flow name="post:\suppliers:application\json:sapi-workday-core-hq-config">
+        <flow-ref doc:name="gsm workday suppliers flow" doc:id="568d9153-fefc-4830-9a2f-e4f0c7f2a857" name="gsm-workday-suppliers" />
+    </flow>
+    <flow name="post:\attachmenttopo:application\json:sapi-workday-core-hq-config" doc:id="713d8e4b-607f-46db-b32c-17e30f12374d">
+        <flow-ref doc:name="Attachment to PO" doc:id="1cb51044-0795-470d-82f1-020fe6b5b681" name="attachmenttopo" />
+    </flow>
+    <flow name="get:\wdblobitory:sapi-workday-core-hq-config">
+        <flow-ref doc:name="Get wdblobitory" doc:id="34409f32-d17f-4ae1-8d0e-b0eb2e9f122c" name="wdblobitory" />
+    </flow>
+    <flow name="post:\businesstitles:application\json:sapi-workday-core-hq-config">
+		<flow-ref doc:name="Update Business Titles" doc:id="e64e44cc-62f2-495f-8b11-d6bffc7d919b" name="update-business-titles"/>
+    </flow>
+    <flow name="post:\updatewdtodostepapi:application\json:sapi-workday-core-hq-config">
+		<flow-ref doc:name="update workday todo and custom object api step " doc:id="4eba457d-5c55-4f8a-8f6b-89f2cc7019ca" name="updatewdtodostepapi-flow"/>
+    </flow>
+</mule>

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<flow name="azuretable-generic-insert" doc:id="2c2ce920-7f6c-43ee-9a29-2f5acb596d1d" >
+		<logger level="INFO" doc:name="start azure insert logger" doc:id="a3670997-45c1-47a7-89dd-85c8112d9d98" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start AzureDB generic insert flow&quot; &#10;}]"/>
+		<ee:transform doc:name="set query params" doc:id="53f21f62-7deb-4bf1-827c-22c0a606972c" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.intId]]></ee:set-variable>
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.batchId default ""]]></ee:set-variable>
+				<ee:set-variable variableName="propertyName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyName default ""]]></ee:set-variable>
+				<ee:set-variable variableName="propertyValue" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyValue default ""]]></ee:set-variable>
+				<ee:set-variable variableName="transactionName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default ""]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="config details" doc:id="29656519-42db-4abc-abf1-4cd7be17ca1d">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="azureUsername" ><![CDATA[%dw 2.0
+output application/json
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.username')) ) Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.username')
+		else 
+		Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.username')]]></ee:set-variable>
+				<ee:set-variable variableName="azureDatabase" ><![CDATA[%dw 2.0
+output application/java
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.database')) ) Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.' ++ vars.eventQueryParams.transactionName ++ '.database')
+		else 
+		Mule::p('azure.config.' ++ vars.eventQueryParams.intId ++ '.database')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable doc:name="insert query" doc:id="f7fd1ec7-0ef4-4503-af34-3d74488db81e" variableName="queryScript" value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/azuregenericinsert/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_insert_query.sql", "text/plain")&#10;else readUrl("classpath://queries/azuregenericinsert/" ++ vars.intId ++ "/" ++ vars.intId ++ "_insert_query.sql", "text/plain")]'/>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/azuregenericinsert/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_insert_input.dwl", "text/plain") &#10;else readUrl("classpath://dwl/mapping/azuregenericinsert/" ++ vars.intId ++ "/" ++ vars.intId ++ "_insert_input.dwl", "text/plain")]' doc:name="input params path" doc:id="da783113-6cd2-4571-93ea-5b2377fa2b1c" variableName="inputParamsPath" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate storedproc inputparams" doc:id="67389338-3564-4d37-8ae3-67a982be7bb1" expression="#[vars.inputParamsPath]" target="inputParams" />
+		<db:bulk-insert doc:name="bulk insert to azure db " doc:id="f9b597a5-c83f-4931-ad87-765d4acc29bb" config-ref="AzureDB_Generic_Config">
+			<db:bulk-input-parameters><![CDATA[#[vars.inputParams]]]></db:bulk-input-parameters>
+			<db:sql><![CDATA[#[vars.queryScript]]]></db:sql>
+		</db:bulk-insert>
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="set response payload" doc:id="7d076fac-9a02-455b-b8e3-08bb759f936e" />
+		<logger level="INFO" doc:name="end azure insert logger" doc:id="400fa6be-f9bb-4b05-aa8f-16fb83725b6f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End AzureDB generic insert flow&quot; &#10;}]" />
+	</flow>
+</mule>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule 
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ ">
+	<sub-flow name="sync-unexchangeratesToOne" doc:id="df8592aa-18d7-487a-b215-d4c32d5f311e" >
+		<flow-ref doc:name="Flow gsm exchange rates" doc:id="5ba955dc-d266-4a0f-b6dc-a54913d15021" name="exchangerates-gsm" />
+		<http:request method="POST" doc:name="Call exchanges in papi-connector" doc:id="37e06477-f7fc-4bdf-980a-8b5c14a7446d" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.syncunexchangerates.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+			<http:headers ><![CDATA[#[/*
+* INT 90 - Mapping Sync exchange rates to one
+* 20250401 - Marius Paraschiv + Add the parameter original client id
+*/
+output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+	</sub-flow>
+</mule>

@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="create-purchase-items-schedular" doc:id="e8b5f720-3ac7-4a7f-92aa-70310b7e1bf6" maxConcurrency="1">
+    <scheduler doc:name="every 1 hr" doc:id="d6e8c925-3c58-4157-8ed5-d7e71e69e4b2">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2gsm.purchaseItem}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="7c18280a-e07f-4107-95bf-d77ada9dc0b0">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="a08ffbef-505d-4d51-9299-ae1736f005b7">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.purchaseItem as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler create purchase items" doc:id="54259bb9-bd95-499a-aa80-dec7e637cf3b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled create to Purchase Items&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1086" doc:id="a8049890-1b51-4542-817c-5c362a2baecc">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1086",
+	"action": "Sync purchase items from Workday to GSM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/purchaseItem/purchaseItem.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="3d63d313-d722-4d07-bd02-52cbda8f4c9f" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="3034c08a-61c1-469b-b428-f2b744370101" name="azurestorageFlow"/>
+        <flow-ref doc:name="request create purchase items" doc:id="3073e6d3-ce8f-46af-9f7e-2a88aefdab87" name="request-create-purchase-items"/>
+        <logger level="INFO" doc:name="end scheduler create purchase items" doc:id="9262afd9-8819-4444-ae37-9bce4b2c9677" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled create Purchase Items&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler create purchase items" doc:id="7e3b4f9c-3a7a-4c15-ba67-e637c90a2063" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled create Purchase Items because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="get-purchase-items-status-schedular" doc:id="c2bf0c8b-5f6b-453a-93b0-20f686262d36" maxConcurrency="1">
+    <scheduler doc:name="every 1 hr" doc:id="c3291f87-8468-4bcc-a90c-c5ae364a84d7">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2gsm.purchaseItemStatus}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="adcd06e8-8bce-4756-808a-17732aa145ad">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="af9b6ee3-c8f1-4fc6-bb04-2cbae7fcf90e">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.purchaseItemStatus as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler get purchase items status" doc:id="c6b2e33c-a214-4c90-8a3f-5eaaadeac089" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled get Purchase Items status&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1086" doc:id="3a4df216-fd61-44cf-bf23-f86c6c793de9">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1086",
+	"action": "Update purchase items status from GSM to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/purchaseItem/purchaseItem.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="27ed87ad-4ab7-42d1-a3c7-d20b51ee28bf" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="589e8fc1-cd8a-47be-878a-c6f4ab6bbaf0" name="azurestorageFlow"/>
+        <flow-ref doc:name="request get purchase items status" doc:id="488c3b35-c137-47d2-8b84-3770564d1d18" name="request-get-purchase-items-status"/>
+        <logger level="INFO" doc:name="end scheduler get purchase items status" doc:id="9e70e37e-4896-4b44-8f9e-205d287e17aa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled get Purchase Items status&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler get purchase items status" doc:id="6880b357-985a-4127-8597-6f34351964cb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled get Purchase Items status because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="request-create-purchase-items" doc:id="98294e72-bc91-4fc9-b165-c28ecc3b75ba">
+    <set-variable value="${integrationId.1086}" doc:name="integration id" doc:id="6a9caf53-6a6f-43bc-a61f-1f1d896205e4" variableName="intId"/>
+    <logger level="INFO" doc:name="call to create purchase items" doc:id="be79260f-2683-4cbe-a2ad-76c63eef1ab0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call post purchase items of PAPI https://&quot; ++ p('papi.connectors.config.host') ++ &quot;:&quot; ++ p('papi.connectors.config.port') ++ p('papi.connectors.config.basePath') ++ p('papi.connectors.resources.purchaseItem.path') &#10;}]"/>
+    <http:request method="POST" doc:name="post purchase items" doc:id="a7ee4f93-b487-4230-9423-46e9c8bd1bc1" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.purchaseItem.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end call to create purchase items" doc:id="478ab434-92ea-454b-a47b-d46f2f93a51e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End call to create purchase items&quot;&#10;}]"/>
+  </sub-flow>
+  <sub-flow name="request-get-purchase-items-status" doc:id="4bc8a617-4767-41ef-8ba6-aa2f0e817acf">
+    <set-variable value="${integrationId.1086}" doc:name="integration id" doc:id="3d0733b6-0e9c-47ce-a32a-17c6a3df21e9" variableName="intId"/>
+    <logger level="INFO" doc:name="call get purchase items status" doc:id="b3105ad5-e2cd-4a4d-be6b-06aa27d467c5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call to get status of purchase items from PAPI https://&quot; ++ p('papi.connectors.config.host') ++ &quot;:&quot; ++ p('papi.connectors.config.port') ++ p('papi.connectors.config.basePath') ++ p('papi.connectors.resources.purchaseItem.path') &#10;}]"/>
+    <http:request method="GET" doc:name="get purchase items status" doc:id="f806d8cf-2050-4729-aed2-e360e40cb5b5" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.purchaseItem.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end call get purchase items status" doc:id="e5d7f17f-ed02-42d9-b879-59845456abbb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End call to get status of purchase items&quot;&#10;}]"/>
+  </sub-flow>
+</mule>

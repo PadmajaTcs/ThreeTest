@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <flow name="cvent-concur-syncnsmptravelerprofiles-scheduler-flow" doc:id="3369cecf-d15b-4a34-86ab-6f56cb243bd4" maxConcurrency="1">
+    <scheduler doc:name="every 15 mins" doc:id="0a452d2f-f40f-4b89-a899-60b4f737842f">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.cvent2concur.nsmpTravelerProfiles}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global properties" doc:id="470ce1f7-0462-4309-8852-2db60ae41d25">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler status check" doc:id="4d1c8de0-8758-4af8-9a12-7a47a6be8a71">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.nsmpTravelerProfiles as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="started scheduled sync of nsmp traveler profiles from cvent to concur" doc:id="22a1361c-e0fc-41cb-97f1-91c7b4914356" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Started Scheduled Sync of NSMP Traveler Profiles from cvent to concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be logged in Azure Table INT1050" doc:id="06d9c922-fa41-45d6-983a-0685bfac6495">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1050",
+	"action": "Sync nsmp Traveler Profiles from CVENT to Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nsmpTravelerProfiles/nsmpTravelerProfiles.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="0917eb04-4445-4311-8ca7-a327bd509e6e" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="f4955e41-4559-4d9e-b58c-832a844545d8" name="azurestorageFlow"/>
+        <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;intId&quot; : p(&quot;integrationId.1050&quot;),&#10; &quot;intName&quot;: &quot;nsmpTravelerProfiles&quot;,&#10; &quot;batchId&quot;: uuid()&#10;}]" doc:name="event queryparams" doc:id="b65474ca-daae-4ef2-8695-7a2db013926a" variableName="eventQueryParams"/>
+        <flow-ref doc:name="call cvent concur synctravelerprofiles flow" doc:id="d786ff1a-f98f-48f4-83ac-15fa8e0ff2f4" name="cvent-concur-synctravelerprofiles-flow"/>
+        <logger level="INFO" doc:name="end scheduled sync nsmp traveler profiles from cvent to concur" doc:id="f904ec58-00ab-41ab-afb7-d18a0938237b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled Sync of NSMP Traveler Profiles from cvent to concur&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled sync cvent to sap is off" doc:id="2325ed1e-78eb-4720-87f2-66dddad8ecdb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduler to sync NSMP Traveler Profiles because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

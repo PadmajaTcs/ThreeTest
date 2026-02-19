@@ -1,0 +1,1030 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:tracking="http://www.mulesoft.org/schema/mule/ee/tracking" xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd http://www.mulesoft.org/schema/mule/ee/tracking http://www.mulesoft.org/schema/mule/ee/tracking/current/mule-tracking-ee.xsd">
+  <flow name="salesforce-event-listener-workplan-workforce" doc:id="727ef503-281f-4398-9d1a-e17b24f80d04">
+    <azure-service-bus-messaging:message-listener ackMode="MANUAL" destinationName="${azureServiceBusQueues.24aa.workplan}" doc:name="Message workplan workforce" doc:id="d4c5350d-0214-47f1-a834-79f5624081c9" config-ref="Azure_Service_Bus_Messaging_Connector_Config" prefetchCount="${azureServiceBusQueues.24aa.prefetchCount}" numberOfConsumers="${azureServiceBusQueues.24aa.consumerCount}" bufferedMode="false">
+      <reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}"/>
+      <azure-service-bus-messaging:response sendCorrelationStrategy="ALWAYS" correlationId="#[correlationId]">
+        <azure-service-bus-messaging:body><![CDATA[#[%dw 2.0
+output application/json
+---
+read(payload as String {encoding: "UTF-8"}, "application/json") default payload]]]></azure-service-bus-messaging:body>
+      </azure-service-bus-messaging:response>
+    </azure-service-bus-messaging:message-listener>
+    <logger level="INFO" doc:name="Start listener workplan workforce" doc:id="9a2b305f-e271-4209-8570-c5f85e784096" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;Start listener workplan workforce for int24aa (workplan)&quot; &#10;}]"/>
+    <ee:transform doc:name="Read global property" doc:id="cb7cbef3-ea3d-4202-8276-b0622e3fb25c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Set data parameters" doc:id="f92c2774-34cb-4713-856f-b492acfe65c9">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+read(payload as String {encoding: "UTF-8"}, "application/json") default payload]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="retrieveQueryOs"><![CDATA[output application/java
+---
+{
+	"objecttype": p('objecstoretypes.workplanworkforce.getId.type')
+}]]></ee:set-variable>
+        <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+* 20250126 - Alex Stan + Add transactionDetails
+*/
+output application/java
+var event = read(payload as String {encoding: "UTF-8"}, "application/json") default payload
+---
+{
+	"integrationId": "24",
+	"fromAddress": "${email.spm.workplanworkforce.fromaddress}",
+	"toAddress": (vars.globalconfigvariable.Notifications.SPM.workplanworkforceMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress) default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce2gsm/integrations/workplanworkforce/workplanworkforce-processor.xml",
+	"MessageUniqueId": "43dac572-3f5b-4c0e-a5f8-5be83edb7fa6",
+	"transactionDetails": "<strong><u>Transaction details</u>: </strong><br>
+EventUuid: " ++ event.data.event.EventUuid ++ "<br>
+SPM_RecordID__c: " ++ event.data.payload.SPM_RecordID__c ++ "<br>"
+}]]></ee:set-variable>
+        <ee:set-variable variableName="lockToken"><![CDATA[attributes.lockToken]]></ee:set-variable>
+        <ee:set-variable variableName="systemNameIntegration"><![CDATA['spm']]></ee:set-variable>
+        <ee:set-variable variableName="integrationId"><![CDATA[Mule::p('integrationId.24')]]></ee:set-variable>
+        <ee:set-variable variableName="initData"><![CDATA[%dw 2.0
+output application/json
+---
+read(payload as String {encoding: "UTF-8"}, "application/json")]]></ee:set-variable>
+        <ee:set-variable variableName="queueName"><![CDATA['azureServiceBusQueues.24aa.workplan']]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <logger level="DEBUG" doc:name="start processor workplan workforce plan" doc:id="6103fbae-6a46-4d06-b0ec-2cd994b00d13" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;start processor workplan workforce plan&quot;&#10;}]"/>
+    <choice doc:name="Processing enabled?" doc:id="0610bee8-1325-43c0-b12c-0a8845efa760" >
+			<when expression="#[vars.globalconfigvariable.ProcessEvents.'24' == 'On']">
+				    <flow-ref doc:name="Retrieve batch id" doc:id="258c23d2-3f03-49f4-981b-c053e94bd616" name="retrieve-batchId" target="dataOs"/>
+    <ee:transform doc:name="filter batchId for 24" doc:id="730c0ad4-a13f-40ac-a746-5cce3c841080">
+					<ee:message>
+					</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="dataOs" ><![CDATA[%dw 2.0
+output application/json
+var action = p('objecstoretypes.workplanworkforce.getId.action') ++ "-" ++ payload.data.payload.SPM_RecordID__c
+---
+(vars.dataOs groupBy $.uniquekey)[action] default []]]></ee:set-variable>
+				<ee:set-variable variableName="countOs" ><![CDATA[%dw 2.0
+output application/java
+---
+(vars.dataOs groupBy ($.uniquekey startsWith "24-"))["true"] default []]]></ee:set-variable>
+						<ee:set-variable variableName="salesforceOfIntegrationStatus" ><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) update {case value at .targetId -> 'gsm'}]]></ee:set-variable>
+			</ee:variables>
+				</ee:transform>
+				<logger level="INFO" doc:name="Event count in OS" doc:id="bdf05a86-7734-4369-b579-a667503aeb2a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Integration &quot; ++ (vars.integrationId default &quot;&quot;) ++&#10;&quot;. SPM_RecordID__c=&quot; ++ (vars.initData.data.payload.SPM_RecordID__c default &quot;&quot;) ++&#10;&quot; Events in OS: &quot;++ sizeOf(vars.countOs) ++ &quot; (48c3a71a-211e-45c4-985b-8951b2c2d654)&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="processing Off" doc:id="b5b8a560-b61a-4c2e-8352-9b33d085e139" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;,&#10;'message': &quot;Processing Off for Integration &quot; ++ (vars.integrationId default &quot;&quot;) ++&#10;&quot;. SPM_RecordID__c=&quot; ++ (vars.initData.data.payload.SPM_RecordID__c default &quot;&quot;)&#10;}]" />
+				<ee:transform doc:name="simulate item in OS" doc:id="2f0698ad-5d9f-493a-9cd8-9d2c8335a624" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="dataOs" ><![CDATA[%dw 2.0
+output application/java
+---
+[
+	"Processing Off, simulate we have data in OS"
+]]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+    <choice doc:name="Choice" doc:id="eed39623-426f-4895-ac80-e85fcf8f4004">
+      <when expression="#[sizeOf(vars.dataOs) == 0 and (sizeOf(vars.countOs) &lt; vars.globalconfigvariable.ProcessEvents.maxCount.'24')]">
+        <try doc:name="Try" doc:id="57448066-20a8-40e1-babd-16d5ebab0f90">
+          <logger level="DEBUG" doc:name="Logger" doc:id="a94f1708-8375-4840-8838-2899d161eab4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;Received data to process workplan workforce. Label: &quot; ++ (attributes.label default '')&#10;}]"/>
+          <flow-ref doc:name="Flow reference store proc" doc:id="19265535-adb0-49ea-9ea6-e333e4d0086a" name="workplanworkforce-storeprocedure"/>
+          <ee:transform doc:name="Update query params" doc:id="89ea6a68-368c-422f-8e87-68e6d281aa98">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+(vars.queryParams default {}) - 'transactionName']]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+          <flow-ref doc:name="Generic outbound execute gsm" doc:id="a0cc0c6e-e911-4e02-943c-f2f35cb1b4a8" name="generic-execute-gsm-outbound-querySub_Flow" target="gsmSp"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="e8b04c7f-e108-46ec-964c-99fdb2376dd1">
+              <logger level="INFO" doc:name="Start response output" doc:id="89475006-5f5a-4800-b37d-50f64822656a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Data delete jobs event from process workplan workforce&quot; &#10;}]"/>
+              <ee:transform doc:name="Set query parameter" doc:id="584fa7da-06fb-44b1-b89b-67b5883ba165">
+                <ee:message>
+								</ee:message>
+                <ee:variables>
+                  <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+/*
+* 20250819 - Marius Paraschiv + Update the mapping output parameter of function
+*/
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+referenceQueryBatch(vars.workerdelete, vars.initData, Mule::p('integrationId.24')).data default []]]></ee:set-variable>
+                </ee:variables>
+              </ee:transform>
+              <choice doc:name="Choice" doc:id="d3fa4c81-7632-4023-8ae7-f8085cac071c">
+                <when expression="#[vars.queryParams != []]">
+                  <foreach doc:name="For Each" doc:id="13078d00-b2ee-4894-b482-b5f20224ef48" collection="#[vars.queryParams]">
+                    <set-variable value="#[payload]" doc:name="Set variable parameter" doc:id="510e763b-83c5-4225-a550-18d2cd83fdb8" variableName="queryParams"/>
+                    <flow-ref doc:name="Flow generic gsm delete" doc:id="92e02641-d43c-487e-b085-029d31bf73fa" name="generic-execute-gsm-delete-querySub_Flow"/>
+                  </foreach>
+                </when>
+                <otherwise>
+                  <logger level="INFO" doc:name="No data workplan workforce" doc:id="eb86ea50-5c3c-486b-a387-3a69262467f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No data workplan workforce&quot; &#10;}]"/>
+                </otherwise>
+              </choice>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    typeobject: Mule::p('objecstoretypes.workplanworkforce.postId.typeobject'),&#10;    uniquekey: Mule::p('objecstoretypes.workplanworkforce.postId.uniquekey') ++ &quot;-&quot; ++ payload.data.payload.SPM_RecordID__c,&#10;    objectproperties:&#10;    {&#10;        inetgrationid: Mule::p('objecstoretypes.workplanworkforce.postId.integrationid'),&#10;        batchId: payload.data.event.EventUuid,&#10;  data: payload.data&#10;    }&#10;}]" doc:name="Set add param" doc:id="b7ed2464-5967-4b3d-b664-b0e3bf7a9725" variableName="addQueryOs"/>
+        <try doc:name="Try" doc:id="422465fd-6699-40b4-a970-dcf99623b30f">
+          <flow-ref doc:name="Flow reference add id" doc:id="47e43d64-b700-47a4-a7bc-9c95f15e60fb" name="add-batchId"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d26cb58e-b988-4020-87da-8e9cf3947163">
+              <ee:transform doc:name="Transform vars message" doc:id="7cfb283e-980b-48b6-893f-de9dda86fdee">
+                <ee:message>
+                  <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    action: 'add', count: 0, intId: Mule::p("integrationId.24"),
+    objectType: 'workplanworkforce'
+} ++ (payload default {})
+
+]]></ee:set-payload>
+                </ee:message>
+                <ee:variables>
+                  <ee:set-variable variableName="queueName"><![CDATA['azureServiceBusQueues.objectStore.genericRetry']]></ee:set-variable>
+                </ee:variables>
+              </ee:transform>
+              <flow-ref doc:name="Flow send message event " doc:id="b0a72dc6-5ef9-4455-9905-69cd355cbaa9" name="send-message-to-queue"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <azure-service-bus-messaging:complete-message doc:name="Workplan workforce ack" doc:id="f145302b-cbf0-4308-a067-d1e071907d16" config-ref="Azure_Service_Bus_Messaging_Connector_Config" lockToken="#[vars.lockToken]"/>
+      </when>
+      <otherwise>
+        <logger level="DEBUG" doc:name="no processor workplan workforce" doc:id="981ee3d8-0981-4181-ac8c-bf80a726319b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;,&#10;'message': &quot;No received data to process workplan workforce. Label: &quot; ++ (attributes.label default '')&#10;}]"/>
+        <flow-ref doc:name="flow queue label" doc:id="9b6d448c-3e8f-4e0f-a361-df2f136c8e63" name="spm-gsm-common-queue-label"/>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Response body status" doc:id="ce5382ca-bfd5-43bb-a083-684a012d94b9">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+/*
+* 24 - Mapping file Sync workplan workforce
+* 20250616 - Marius Paraschiv + Mapping the payload to json output
+* 20250827 - Marius Paraschiv + Update the payload output data
+*/
+output application/java
+---
+write(payload, "application/json") as Binary
+]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <logger level="INFO" doc:name="End listener workplan workforce" doc:id="9eeaf867-5def-4755-b202-b05794b533d4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End listener workplan workforce&quot; &#10;}]"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="bc1ec42e-8db0-4f43-9fd9-5a8cb85922a8">
+        <logger level="INFO" doc:name="Logger APB888" doc:id="d0a11f55-b5d1-47f3-8501-c24fec482d40" message="#[%dw 2.0&#10;/*&#10;* 20251223 - Jerome Carton - Added logs for unexpected errors&#10;*/&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Integration &quot; ++ (vars.integrationId default &quot;&quot;) ++&#10;&quot;. SPM_RecordID__c=&quot; ++ (vars.initData.data.payload.SPM_RecordID__c default &quot;&quot;) ++&#10;&quot;. Unexpected error. (48c3a71a-211e-45c4-985b-8951b2c2d654)&quot;&#10;}]"/>
+        <flow-ref doc:name="Error workplan workforce" doc:id="4667b0de-4696-4d1c-8611-dbe35f440819" name="error-event-spm-plan"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-processor-workplan-workforce" doc:id="d009e653-ff34-4cb6-95ad-6e85321ca638">
+    <logger level="INFO" doc:name="Start processor workplan workforce" doc:id="12a5ebce-3979-4a0f-9f3d-bac89e369dc2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start processor workplan workforce&quot; &#10;}]"/>
+    <ee:transform doc:name="Set data parameters" doc:id="4096d391-108f-4839-879b-2cfb98632670">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="integrationId"><![CDATA[Mule::p('integrationId.24')]]></ee:set-variable>
+        <ee:set-variable variableName="systemNameIntegration"><![CDATA['spm']]></ee:set-variable>
+        <ee:set-variable variableName="retrieveQueryOs"><![CDATA[output application/java
+---
+{
+	"objecttype": p('objecstoretypes.workplanworkforce.getId.type')
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Retrieve batch id" doc:id="8a7e8943-936d-43e6-847c-f2b1d253f2c3" name="retrieve-batchId"/>
+    <ee:transform doc:name="filter batchId for 24" doc:id="fba781a8-607b-4cd9-9c2c-7c76bb2ba7f5" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+(payload groupBy ($.uniquekey startsWith "24-"))["true"] default []]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Event count in OS check GSM status" doc:id="8f05ae6c-110c-4d4c-b9ba-37d9be78e777" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Integration &quot; ++ (vars.integrationId default &quot;&quot;) ++&#10;&quot;. SPM_RecordID__c=&quot; ++ (payload..SPM_RecordID__c joinBy &quot; | &quot; default &quot;&quot;) ++&#10;&quot; Events in OS:&quot;++ sizeOf(payload) ++ &quot; (48c3a71a-211e-45c4-985b-8951b2c2d654)&quot;&#10;}]" />
+		<foreach doc:name="For Each" doc:id="03c3f2ba-ffc1-4cb5-93fd-614a09b40723" collection="#[payload]">
+			<logger level="INFO" doc:name="Start GSM status" doc:id="31a960ae-5e30-4be4-a2ef-0b001ea23bd8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start GSM Status for integration &quot; ++ (vars.integrationId default &quot;&quot;) ++&#10;&quot;. SPM_RecordID__c=&quot; ++ (payload..SPM_RecordID__c reduce $ default &quot;&quot;) ++ &quot; (48c3a71a-211e-45c4-985b-8951b2c2d654)&quot;&#10;}]" />
+			<set-variable value="#[[payload]]" doc:name="Set Variable dataOs" doc:id="57d7c301-3b7c-4652-a7b4-ec5160b463d4" variableName="dataOs"/>
+			<ee:transform doc:name="Mapping id values" doc:id="4d9f1f72-f83e-43e3-ad1c-d2af60e858f9">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+data: vars.dataOs.objectproperties[0].data]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="identUd"><![CDATA[%dw 2.0
+output application/java
+---
+vars.dataOs.uid[0]]]></ee:set-variable>
+        <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales({
+    data: {
+        payload: {
+            SPM_ObjectName__c: vars.dataOs.objectproperties[0].objectName default '',
+            SPM_RecordID__c: vars.dataOs.objectproperties[0].recordId default ''
+        },
+        event: {
+            EventUuid: vars.dataOs.objectproperties[0].batchId default ''
+        }
+    }
+}) update {
+    case value at .targetId -> 'gsm'
+} 
+
+]]></ee:set-variable>
+        <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    intId: Mule::p('integrationId.24'),
+    batchId: vars.dataOs.objectproperties[0].batchId default '',
+    transactionName: 'check'
+}]]></ee:set-variable>
+					<ee:set-variable variableName="emailData" ><![CDATA[%dw 2.0
+output application/java
+---
+(vars.emailData default {}) - "transactionDetails" ++ {
+	transactionDetails: "<strong><u>Transaction details</u>: </strong><br>
+EventUuid: " ++ vars.dataOs.objectproperties[0].data.event.EventUuid ++ "<br>
+SPM_RecordID__c: " ++ vars.dataOs.objectproperties[0].data.payload.SPM_RecordID__c ++ "<br>"
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+			<choice doc:name="Choice" doc:id="2068d326-85d2-4ceb-8bd7-a9d03bee2e77">
+      <when expression="#[!isBlank(payload.data.event.EventUuid)]">
+        <flow-ref doc:name="Generic outbound execute gsm" doc:id="d4947cdb-291e-4a8c-bffb-2c072a000251" name="generic-execute-gsm-outbound-querySub_Flow" target="gsmStatus" />
+					<choice doc:name="Choice" doc:id="6e18c9f2-e335-4408-91ed-a89bca5e8253">
+          <when expression="#[['completed', 'error'] contains lower(vars.gsmStatus[0].programStatus)]">
+							<ee:transform doc:name="Set ident and worker" doc:id="5752221b-92e2-4ffa-996e-6b805f4edf08">
+              <ee:message />
+              <ee:variables>
+                <ee:set-variable variableName="workercore"><![CDATA[%dw 2.0
+/*
+* 20250811 - Marius Paraschiv + Update the mapping values for spm event type
+*/
+output application/json
+---
+if((payload.data.payload.SPM_EventType__c == 'Workplan_Updated') or (payload.data.payload.SPM_EventType__c == 'Workforce_Updated')) 
+    ['interface', 'projfin', 'header', 'count']
+ else if ((payload.data.payload.SPM_EventType__c == 'Workplan_New') or (payload.data.payload.SPM_EventType__c == 'Workforce_New'))
+    ['interface', 'header', 'projfin', 'projtask', 'projcosts', 'objects', 'count']
+ else 
+    []]]></ee:set-variable>
+                <ee:set-variable variableName="identifier"><![CDATA[Mule::p('integrationId.24')]]></ee:set-variable>
+                <ee:set-variable variableName="salesforceOfIntegrationStatus"><![CDATA[%dw 2.0
+import * from dwl::salesstatus
+output application/json
+---
+reqStructureSales(payload) update {case value at .targetId -> 'gsm'}]]></ee:set-variable>
+                <ee:set-variable variableName="referenceOfIntegration"><![CDATA[%dw 2.0
+output application/json
+---
+if (payload.data.payload.SPM_EventType__c == 'Workplan_New')
+    'task'
+else if (payload.data.payload.SPM_EventType__c == 'Workforce_New')
+    'position'
+else    
+    null]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <choice doc:name="Choice" doc:id="a39516f1-386e-4881-b83b-e8f9de50ceea">
+              <when expression="#[sizeOf(vars.workercore) == 4]">
+                <flow-ref doc:name="Flow procedure channel" doc:id="b3258abd-f6cf-43d4-8e46-29a3d38df65d" name="storeprocedure-channel" />
+              </when>
+              <otherwise>
+                <flow-ref doc:name="Flow procedure plan" doc:id="ef385802-9647-4338-8b54-d72ac95a75b2" name="storeprocedure-channel-plan" />
+              </otherwise>
+            </choice>
+            <set-variable value="#[output application/java&#10;---&#10;{&#10; &quot;action&quot;: &quot;delete&quot;,&#10; &quot;propertyvalue&quot;: vars.identUd&#10;}]" doc:name="Set remove param" doc:id="71d4c145-68f8-4b73-adb3-3060ac03b220" variableName="removeQueryOs" />
+            <try doc:name="Try" doc:id="44add575-a947-485b-a644-8b84b17edca5">
+              <flow-ref doc:name="Flow remove batch id" doc:id="38700f0c-c464-4607-87b7-9a7a75671b27" name="remove-batchId" />
+              <error-handler>
+                <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="3b83a957-1b25-4b0d-b63a-86f640d35d99">
+                  <ee:transform doc:name="Transform vars message" doc:id="db136dd7-a022-453b-bb93-6e26c94c59ad">
+                    <ee:message>
+                      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    action: 'delete', count: 0, intId: Mule::p("integrationId.24"),
+    uid: vars.identUd
+}
+
+]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                      <ee:set-variable variableName="queueName"><![CDATA['azureServiceBusQueues.objectStore.genericRetry']]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                  <flow-ref doc:name="Flow send message event " doc:id="f1408fd8-0f4f-43c0-8871-a6635174393b" name="send-message-to-queue" />
+                </on-error-continue>
+              </error-handler>
+            </try>
+            <logger level="INFO" doc:name="Logger 1354" doc:id="384d7f39-3cca-4909-a4dc-72a964c16f10" message="#[%dw 2.0&#10;/*&#10;* 20251223 - Jerome Carton - Added logs to track completion job&#10;* 20260115 - Jerome Carton - Added GSM status&#10;*/&#10;output application/json&#10;var dataOs = vars.dataOs&#10;//var dataOs = payload&#10;var creationTime = (dataOs[0].debugInfoAtCreationTime.creationTime default now()) as DateTime&#10;var currentTime = now() as DateTime&#10;var duration = (currentTime - creationTime)&#10;var durationMinutes = (duration as Number { unit: &quot;minutes&quot; })&#10;var gsmstatus = vars.gsmStatus[0].programStatus default &quot;&quot;&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Integration &quot; ++ (dataOs[0].uniquekey default '') ++&#10;&quot;. GSM job completed. SPM_Name__c= &quot; ++ (dataOs[0].objectproperties.data.payload.SPM_Name__c default '') ++&#10;&quot;. SPM_RecordID__c=&quot; ++ (dataOs[0].objectproperties.data.payload.SPM_RecordID__c default '') ++ &#10;&quot;. Job started at &quot; ++ (creationTime as String)  ++ &#10;&quot;. Duration (min)=&quot; ++ (durationMinutes as String) ++&#10;&quot;. gsm status=&quot; ++ gsmstatus ++ &quot; (48c3a71a-211e-45c4-985b-8951b2c2d654)&quot;&#10;}]"/>
+            <ee:transform doc:name="Response output process" doc:id="34419e69-ec20-49af-a97a-715c018de0ca">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+/*
+* 24 - Mapping file Sync workplan workforce
+* 20250616 - Marius Paraschiv + Mapping the payload to json output
+*/
+output application/json
+---
+{
+    "status": "processed"
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="End response output" doc:id="b96dfc5e-4f05-48ff-baef-7939936a0612" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No jobs event to process&quot; &#10;}]" />
+            <ee:transform doc:name="Response output process" doc:id="7eb7a014-2666-49f4-ba2d-93a32e6d19db">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+/*
+* 24 - Mapping file Sync workplan workforce
+* 20250616 - Marius Paraschiv + Mapping the payload to json output
+*/
+output application/json
+---
+{
+    "status": "processing"
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+          </otherwise>
+        </choice>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="Response output process" doc:id="e7208a12-a9ba-4a26-b65c-cab6e77b837d">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+/*
+* 24 - Mapping file Sync workplan workforce
+* 20250707 - Marius Paraschiv + Mapping the payload to json output
+*/
+output application/json
+---
+{
+    "status": "no process"
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+      </otherwise>
+    </choice>
+		</foreach>
+    <logger level="INFO" doc:name="End processor workplan workforce" doc:id="70833414-eccf-4b14-8a60-dbcf1abf333d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End processor workplan workforce&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="workplanworkforce-storeprocedure" doc:id="f801fad5-c22d-4b9e-a856-81b21bbe7f42">
+    <logger level="DEBUG" doc:name="start processor workplan workforce" doc:id="f8b34e5c-9e29-444a-9430-31ec7bbc6f34" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;start new-updated workplan and workforce for batch id &quot; ++ (payload.data.event.EventUuid default &quot;&quot;)&#10;}]"/>
+    <ee:transform doc:name="Set query parameters" doc:id="bbf3101e-53bc-4442-b8d8-9009c567cc6d">
+      <ee:message>
+					</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	intId: Mule::p('integrationId.24'),
+	batchId: payload.data.event.EventUuid,
+	transactionName: ''
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="14200146-13ac-432f-b442-0ba96e9c1192">
+      <when expression="#[payload.data.payload.SPM_EventType__c == 'Workplan_Updated']">
+        <try doc:name="Try" doc:id="7c684f5c-f3d4-4a89-86bd-40896712ca1a">
+          <flow-ref doc:name="Workplan project manager" doc:id="bb2e8aef-792b-4cfb-8ed4-39622b6dfaae" name="workplan-project-manager" targetValue="#[payload.workerdelete default []]" target="workerdelete"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="1a534b0f-a967-4315-b017-90a107ea51b8">
+              <logger level="INFO" doc:name="start workplan updated" doc:id="9db2ff7d-b7b8-4777-8c0b-8dda8a562256" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error message Workplan_Updated&quot; &#10;}]"/>
+              <set-variable value="#[payload.workerdelete default []]" doc:name="set variable worker" doc:id="d99b42a9-0c64-44b0-a79d-42dc126f715e" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+      </when>
+      <when expression="#[payload.data.payload.SPM_EventType__c == 'Workforce_Updated']">
+        <try doc:name="Try" doc:id="a72b68f6-7a90-4800-a8cb-d1658c24b800">
+          <flow-ref doc:name="Workforce project manager" doc:id="3d48e89d-711e-417b-8afc-05bd8063b162" name="workforce-project-manager" target="workerdelete" targetValue="#[payload.workerdelete default []]"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="f21bed94-857e-4de4-bc34-0401232d0663">
+              <logger level="INFO" doc:name="start workforce updated" doc:id="a3c1c7cf-c994-4492-80fa-4cf7af360550" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error message Workforce_Updated&quot; &#10;}]"/>
+              <set-variable value="#[payload.workerdelete default []]" doc:name="set variable worker" doc:id="db13edd9-ebcd-4c85-a2ac-e7b88ed55485" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+      </when>
+      <when expression="#[payload.data.payload.SPM_EventType__c == 'Workforce_New']">
+        <try doc:name="Try" doc:id="c702b0af-f32a-44b6-a0dd-3edcddd0f7a7">
+          <flow-ref doc:name="Workforce project manager" doc:id="35db4fcf-e158-4843-83d1-8f6a851e6a66" name="workforce-project-manager" target="workerdelete" targetValue="#[payload.workerdelete default []]"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="eee5c566-cf66-4bbe-b82b-150b44313b4f">
+              <logger level="INFO" doc:name="start workforce new" doc:id="5ed98a86-72ad-41bd-94dd-6f8e19c736f4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error message Workforce_New&quot; &#10;}]"/>
+              <set-variable value="#[payload.workerdelete default []]" doc:name="set variable worker" doc:id="72ef0875-4620-4e4a-8697-1d2eacf47445" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set salesforce  query project" doc:id="61246fec-8382-4fcb-a065-7622b04bb0dc">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="workercores"><![CDATA[%dw 2.0
+output application/json
+---
+['position', 'planned', 'source']]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/json
+---
+workplanStruct(payload.data.payload default '', 'B40')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="a3cd7cb0-2b87-4c8b-975e-de6492f395b7">
+          <flow-ref doc:name="Generic execute salesforce" doc:id="5f2b7dfc-53eb-49e7-ae66-e39aa0d63f22" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="2c5726c7-dfa5-494e-a6f1-26824638bd56">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="cc370172-d650-4bd9-b4ea-46684b732619" variableName="emailData"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set gsm   procedure" doc:id="23de7c36-418f-442f-81e5-e910b15e16f5">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[0]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('position', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+            <ee:set-variable variableName="workerdelete"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+(vars.workerdelete default []) ++ ['taskpos']]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="5d35e383-2960-414d-a42b-086fd5c051a7">
+          <flow-ref doc:name="Generic execute inbound gsm" doc:id="106ef57e-e053-425b-bc61-2157b320bbce" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d0e9ca4c-0dde-4d0b-b590-209ff258469d">
+              <set-variable value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;(vars.workerdelete default []) -- ['taskpos']]" doc:name="Set variable worker" doc:id="dee9cfe9-05a0-4404-97f3-dec11a0b9db0" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <try doc:name="Try" doc:id="f1732eec-44fa-427b-85bf-5e5a6d796f13">
+          <flow-ref doc:name="Flow planned working" doc:id="e6bd7321-e369-4f4c-9ef6-6497f045fa9c" name="workplanworkforce-planned" target="workerdeletes" targetValue="#[payload.workerdelete default []]"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="16357438-9298-4ee3-984b-c06d482b0dcc">
+              <logger level="INFO" doc:name="start workforce planning" doc:id="92b71acd-ff25-4323-861b-fad621da8aeb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error message planning workforce&quot; &#10;}]"/>
+              <set-variable value="#[(payload.workerdelete default []) ++ (vars.workerdelete default [])]" doc:name="set variable worker" doc:id="4ed749e3-9494-4a01-95dd-ac7fc1a28724" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set salesforce  query project" doc:id="a18ecceb-73bd-4432-917b-fa595abd6bf3">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B42')]]></ee:set-variable>
+            <ee:set-variable variableName="workerdelete"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+(vars.workerdelete default []) ++ (vars.workerdeletes default [])]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="e1c694b0-7638-48fd-8599-7a8a970f86b8">
+          <flow-ref doc:name="Generic execute salesforce" doc:id="81f64e1b-3e1d-4c10-8381-8d7d4f936c93" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="a2e8af28-0e1a-409c-bd1d-f2c158e8a661">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="6252c968-bb83-4ff8-ba9a-848430fe501d" variableName="emailData"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set gsm   procedure" doc:id="c7c94d38-b63c-43d4-a97f-a43a059658fb">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[2]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('source', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+            <ee:set-variable variableName="workerdelete"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+(vars.workerdelete default []) ++ ['fundsour']]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="64f35ed5-622f-44a8-bde2-8091197fea3c">
+          <flow-ref doc:name="Generic execute inbound gsm" doc:id="0b70b57d-d0f5-4184-b0b3-166e988ab931" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="2d435df5-fb6d-4652-9c41-eb798aafbfa5">
+              <set-variable value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;(vars.workerdelete default []) -- ['fundsour']]" doc:name="Set variable worker" doc:id="01b36848-c6c5-4bc5-80ab-66933a84b65f" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+      </when>
+      <when expression="#[payload.data.payload.SPM_EventType__c == 'Workplan_New']">
+        <try doc:name="Try" doc:id="0a62059e-cf45-4b02-a800-aff97195a22c">
+          <flow-ref doc:name="Workplan project manager" doc:id="320a3e2d-78c9-468f-b706-74fb139624d9" name="workplan-project-manager" target="workerdelete" targetValue="#[payload.workerdelete default []]"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="258a99d1-fc49-49cd-8844-6adebe3df4f5">
+              <logger level="INFO" doc:name="start workplan new" doc:id="799274a3-4433-4505-ae5e-a3e9dfee58b6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error message Workplan_New&quot; &#10;}]"/>
+              <set-variable value="#[payload.workerdelete default []]" doc:name="set variable worker" doc:id="20f5b9f8-6dc6-414d-82ea-8b6bd45348bf" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set salesforce  query project" doc:id="4ad99687-c77f-4794-86a3-306a4a3b3c75">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="workercores"><![CDATA[%dw 2.0
+output application/json
+---
+['projectfin', 'planned', 'subtask', 'funding']]]></ee:set-variable>
+            <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B38')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="6f62cdc5-7bf2-4c0f-ba29-5292ebff4860">
+          <flow-ref doc:name="Generic execute salesforce" doc:id="e8050904-03c8-4f55-918f-b7a3cddff453" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="28b86584-4f0f-48b5-b10e-9c2646c675df">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="cb78a70d-5568-4999-b4a2-4ee93444bd63" variableName="emailData"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set gsm   procedure" doc:id="2780c521-4c7a-4ed3-9970-7a0c246cefbd">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('projectfin', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+            <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[0]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="workerdelete"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+(vars.workerdelete default []) ++ ['finappr']]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="bb942a82-363a-4cb6-b367-6e9325294115">
+          <flow-ref doc:name="Generic execute inbound gsm" doc:id="0d5c2602-5908-47c1-ad49-88be4dadf530" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="762fa4d0-9fde-4a63-8d46-6ac70e6ea443">
+              <set-variable value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;(vars.workerdelete default []) -- ['finappr']]" doc:name="Set variable worker" doc:id="c25b9e2b-0df9-4383-9441-5359e6290e1d" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set salesforce  query" doc:id="a6e45efc-b8e0-4b6b-b34d-a8e8cc56a01f">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B40')]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="60f098a6-f0bc-4d92-a509-530341420f13">
+          <flow-ref doc:name="Generic execute salesforce" doc:id="a45e7a96-04bd-4fec-9ace-1d9351573f51" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="b2da7388-2ec0-4f7d-afd3-ff0e1d96a62f">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="eebc0f6d-2f7d-4f08-bbe0-7d28dbf6d1a6" variableName="emailData"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set gsm   procedure" doc:id="85f40e92-18e5-4770-a8c3-775b50c146ba">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('subtask', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+            <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[2]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="workerdelete"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+(vars.workerdelete default []) ++ ['taskpos']]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="b9147e5e-c655-4a17-8b42-b47b0b2ee605">
+          <flow-ref doc:name="Generic execute inbound gsm" doc:id="4103c910-3f51-4d9c-b28c-820c3552b551" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="7ab124d1-6524-4bce-809a-43af2868fb1b">
+              <set-variable value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;(vars.workerdelete default []) -- ['taskpos']]" doc:name="Set variable worker" doc:id="effceb1c-822a-407b-870d-80ed2577e247" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <try doc:name="Try" doc:id="43b415de-f779-4b4d-b1a3-09965afcfc73">
+          <flow-ref doc:name="Flow planned working" doc:id="37072b1b-da39-4a7f-93a3-74573c8e009f" name="workplanworkforce-planned" target="workerdeletes" targetValue="#[payload.workerdelete default []]"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="603ca168-f8b8-437d-94c5-a887ac149478">
+              <logger level="INFO" doc:name="start workplan planning" doc:id="bb48f5f8-3ecf-4e05-ba26-98d2dd7f3c6d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error message planning&quot; &#10;}]"/>
+              <set-variable value="#[(payload.workerdelete default []) ++ (vars.workerdelete default [])]" doc:name="set variable worker" doc:id="acdd8083-abce-43dc-af36-f7a4225609d0" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set salesforce  query project" doc:id="61872bf5-7ff0-40cd-b34f-b1c711d0b703">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B42')]]></ee:set-variable>
+            <ee:set-variable variableName="workerdelete"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+(vars.workerdelete default []) ++ (vars.workerdeletes default [])]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="fc2e29b4-5178-4e9c-a7d0-d3d3b943760d">
+          <flow-ref doc:name="Generic execute salesforce" doc:id="30c25ae1-5de6-4c1f-b5f7-92b9b497a6fb" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="af0ae362-50a0-4166-a979-fc5b00fd9a5d">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="1225bd12-c6c8-412d-9d1a-389109f0c7b8" variableName="emailData"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="Set gsm   procedure" doc:id="495fbdf9-6611-4c0e-ad31-67e304f7c3da">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('funding', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+            <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[3]
+}]]></ee:set-variable>
+            <ee:set-variable variableName="workerdelete"><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+(vars.workerdelete default []) ++ ['fundsour']]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <try doc:name="Try" doc:id="a5b71d3a-e5c1-4b34-90ae-ef004b2c20db">
+          <flow-ref doc:name="Generic execute inbound gsm" doc:id="6c492539-e80a-4e11-bfed-89ae5ad3ba04" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="46e31446-d0fa-4ff8-931f-0edd38bd6035">
+              <set-variable value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;(vars.workerdelete default []) -- ['fundsour']]" doc:name="Set variable worker" doc:id="c60b3f2a-40f2-43f0-ae4c-f375e8952e91" variableName="workerdelete"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+      </when>
+      <otherwise>
+        <raise-error doc:name="Raise error message" doc:id="4ab4328a-bf9b-4132-a057-94c33ec080db" type="ANY" description="&quot;The event of project worplan or workforce is not defined&quot;"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+  <sub-flow name="workplan-project-manager" doc:id="8e17abae-51ab-4375-aa27-47e17e8c3294">
+    <logger level="INFO" doc:name="Start workplan project manager" doc:id="743f6985-9d78-4674-be95-ee4f1a726aae" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start workplan project manager&quot; &#10;}]"/>
+    <ee:transform doc:name="Set salesforce  query project" doc:id="269073c2-b15e-48ca-94a7-f0ec16a117e3">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="workercores"><![CDATA[%dw 2.0
+output application/json
+---
+['project', 'manager']]]></ee:set-variable>
+        <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B33')]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="4b9fefc9-bdc9-4354-aead-0a23edf2c69c">
+      <flow-ref doc:name="Generic execute salesforce" doc:id="5d68606c-506e-4c05-9d86-405e75bba8f0" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+			<error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="1f73002e-776b-4835-82e1-b40c5256f67a">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="dec34f81-0d02-42ee-827a-abcd2e5ba925" variableName="emailData"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <ee:transform doc:name="Set salesforce  query project" doc:id="3c875d8f-f5b6-4542-8c67-b0b037d93fd5">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'BM')]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="7301de7c-d00f-4154-9344-cf5b9aa38e8e">
+      <flow-ref doc:name="Generic execute salesforce" doc:id="2bc5dee0-db4b-489a-8380-70f3f070cc12" name="generic-execute-salesforce-querySub_Flow" target="salesforceBm"/>
+			<error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="315c8698-5e92-423c-9f73-76048950e284">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="7a440807-9b03-45ab-8b38-846069488157" variableName="emailData"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <ee:transform doc:name="Set data parameters" doc:id="f282c911-ada0-434b-9a06-a97f74472cd3">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+payload update {
+    case .workerdelete! -> [] + ('header')
+}]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[0]
+}]]></ee:set-variable>
+        <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('project', payload.data, vars.salesforceEntries) map ((item, ins) -> 
+    item - 'BIENNIUM' ++ 'BIENNIUM': vars.salesforceBm[0].Name)]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+		<try doc:name="Try" doc:id="898ecf91-3d0b-4383-90b1-21f7f9d8021a">
+      <flow-ref doc:name="Generic execute inbound gsm" doc:id="56915c68-a850-4579-820b-94c377e438a7" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="75f6c35e-f25c-4e45-9b23-1a240b57f1f1">
+          <set-payload value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;payload update {&#10;    case .workerdelete -&gt; (payload.workerdelete default []) -- ['header']&#10;}]" doc:name="Set payload worker" doc:id="4590099b-5245-4ada-985a-77093bea9b23"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <ee:transform doc:name="Set salesforce  query" doc:id="44dc9639-6d7f-4e97-bc2a-a0bc113aa961">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B36')]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="f941d00f-dcf7-4329-b20d-cb35897cbe3f">
+      <flow-ref doc:name="Generic execute salesforce" doc:id="ace0abe0-4f16-42b7-9890-f75795854cbf" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="1c7ec2fe-99ac-46ee-8cf2-b196ccc68fe7">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="14cf9534-0efc-49f0-a299-a7234d5f48e4" variableName="emailData"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <ee:transform doc:name="Set gsm store procedure" doc:id="d278d47c-9edb-4b7d-97f0-7a6801d99719">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+payload update {
+	case .workerdelete! -> (payload.workerdelete default []) ++ ['finappr']
+}]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('manager', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+        <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[1]
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="a9b7082f-c1f9-413c-a5a5-62097bba4685">
+      <flow-ref doc:name="Generic execute inbound gsm" doc:id="1e2464cd-90ff-4409-a34b-80ae820ae236" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="fa4ca030-31dd-4df9-a12e-93a7301edc48">
+          <set-payload value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;payload update {&#10;    case .workerdelete -&gt; (payload.workerdelete default []) -- ['finappr']&#10;}]" doc:name="Set payload worker" doc:id="eae56d56-2424-4078-a4b4-eab8f7e5d38b"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <logger level="INFO" doc:name="End workplan project manager" doc:id="d88446e3-7736-49c9-a156-b9837e609f64" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End workplan project manager&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="workforce-project-manager" doc:id="361899c1-223f-4ae3-9bf3-07c8f2e09a40">
+    <logger level="INFO" doc:name="Start workforce project manager" doc:id="eb9fdd67-319f-4822-a4cd-b844b2a3996f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start workforce project manager&quot; &#10;}]"/>
+    <ee:transform doc:name="Set salesforce workforce query" doc:id="56bb283b-d9c8-4409-bb4a-5e784d742d59">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="workercores"><![CDATA[%dw 2.0
+output application/json
+---
+['planforce', 'manager']]]></ee:set-variable>
+        <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B34')]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="a5b30e2d-5ee1-42d5-bae8-3f81614c2827">
+      <flow-ref doc:name="Generic execute salesforce" doc:id="30e6c8fe-47cd-4e80-ada8-1568906bd94c" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="792332f3-4a47-4027-b092-f983b8079b42">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="2af70d2f-c0f7-427e-a73d-b99a31148676" variableName="emailData"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <ee:transform doc:name="Set gsm store procedure" doc:id="ba45ea96-6739-4dea-ac40-6ff17e30f7cf">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+payload update {
+    case .workerdelete! -> [] + ('header')
+}]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('planforce', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+        <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[0]
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="5a57bbb4-b870-46d5-80f1-9623fa4a43b7">
+      <flow-ref doc:name="Generic execute inbound gsm" doc:id="b9487d2a-ba81-41dd-a863-e207148c8d1f" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="8024952b-cf44-41de-9277-7ef6e513ecbc">
+          <set-payload value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;payload update {&#10;    case .workerdelete -&gt; (payload.workerdelete default []) -- ['header']&#10;}]" doc:name="Set payload worker" doc:id="8d3a7a6d-70dd-4b29-9089-4f52ff11e9cc"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <ee:transform doc:name="Set salesforce  query" doc:id="765efb5c-0579-46b1-9f44-0bea08e41e84">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B36')]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="d34b4767-bbca-4f8d-99bf-31555d232ddb">
+      <flow-ref doc:name="Generic execute salesforce" doc:id="a25f20c5-9e00-4e18-8d21-41ddcba6b4e9" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="6f71718c-b3e7-445c-8c10-2ad7f3da1965">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="1c4158a4-bfe2-4808-ad94-8b20a3fa4039" variableName="emailData"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <ee:transform doc:name="Set gsm store procedure" doc:id="e39a708f-f17a-458c-8a66-abaed1ee4683">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+payload update {
+	case .workerdelete! -> (payload.workerdelete default []) ++ ['finappr']
+}]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[1]
+}]]></ee:set-variable>
+        <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('manager', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="683ee2d1-36d1-480c-b9f1-515f10655c75">
+      <flow-ref doc:name="Generic execute inbound gsm" doc:id="18c0229f-4628-41a5-80e5-165dabe03be8" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="6197cdad-20b4-4a36-8825-434bfeefb295">
+          <set-payload value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;payload update {&#10;    case .workerdelete -&gt; (payload.workerdelete default []) -- ['finappr']&#10;}]" doc:name="Set payload worker" doc:id="ab946e1f-8627-4b1a-ad56-df8d96e0b810"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <logger level="INFO" doc:name="End workforce project manager" doc:id="b1ee73ab-6ae6-43d9-9eba-f740ff58d8a6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End workforce project manager&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="workplanworkforce-planned" doc:id="e2ce2741-8bb0-4c55-9716-d475b084ff51">
+    <logger level="INFO" doc:name="Start workplan workforce planned" doc:id="4170b586-284e-4562-9520-20433c4f010a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start workplan workforce planned&quot; &#10;}]"/>
+    <ee:transform doc:name="Set salesforce  query project" doc:id="60c53bf5-203e-4a13-922b-ba6806aabd5d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="salesforceQuery"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::spmworkplan
+output application/java
+---
+workplanStruct(payload.data.payload default '', 'B41')]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="d607df49-e7f2-470e-b2f0-4beb8fe74af5">
+      <flow-ref doc:name="Generic execute salesforce" doc:id="5bd2fcf5-c02e-4a53-ba09-4fadd0ccba76" name="generic-execute-salesforce-querySub_Flow" target="salesforceEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="50840ba4-e0dd-499d-8c2c-9bef0635331a">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.emailData update {&#10;    case .toAddress -&gt; vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress default &quot;&quot; as String splitBy(';')&#10;}]" doc:name="Set variable data" doc:id="c5c20625-6ac1-447e-ab63-a0e799f70708" variableName="emailData"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <ee:transform doc:name="Set gsm   procedure" doc:id="3e1e6a1a-1fda-4798-bf1d-32c83ffc6b24">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+payload update {
+    case .workerdelete! -> [] + ('plancost')
+}]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="gsmInboundPayload"><![CDATA[%dw 2.0
+import * from dwl::mapping::spm2gsm::common::projectmanager
+output application/json
+---
+workplanWorkforceStr('planned', payload.data, vars.salesforceEntries)]]></ee:set-variable>
+        <ee:set-variable variableName="gsmQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+vars.queryParams update {
+    case .transactionName -> vars.workercores[1]
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <try doc:name="Try" doc:id="492aea15-66f6-456d-9d55-2816b4fc274c">
+      <flow-ref doc:name="Generic execute inbound gsm" doc:id="4ee77401-b75a-4208-9f8e-c475197df1ce" name="request-sapi-gsm-genericinbound" target="gsmEntries"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="42671c9e-6d19-4afb-b7f0-b60c6bec8bf3">
+          <set-payload value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot;&#10;---&#10;payload update {&#10;    case .workerdelete -&gt; (payload.workerdelete default []) -- ['plancost']&#10;}]" doc:name="Set payload worker" doc:id="ec9e9090-1e1e-4961-b8d8-5a34841213bb"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <logger level="INFO" doc:name="End workplan workforce planned" doc:id="7389e189-7ad1-4741-bc37-78ff99ee0fbe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End workplan workforce planned&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

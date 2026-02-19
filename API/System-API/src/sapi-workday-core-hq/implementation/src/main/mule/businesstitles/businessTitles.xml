@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="update-business-titles" doc:id="7e8f3ae1-7008-4bc2-b4e6-244f5e755b70" >
+		<logger level="INFO" doc:name="Start update business titles" doc:id="d99eed29-ac0e-468f-a9ca-105d55eeb352" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start update business titles&quot;&#10;}]"/>
+		<set-variable value="#[[]]" doc:name="accResponse" doc:id="d0842216-dc5d-430d-99bd-f1adb1c9c502" variableName="accResponse"/>
+		<foreach doc:name="For Each" doc:id="c642c210-979a-4cad-9e16-71a6ee43b7d2" >
+			<ee:transform doc:name="Business Titles Request" doc:id="e6cf9ad8-918a-4e04-b432-d43736978659" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20250926 - Aurelia Cadar - Business Titles request mapping file
+ */
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+var xmlInput = read("<root>" ++ payload.XMLSection ++ "</root>", "application/xml")
+---
+env#Envelope: {
+    env#Header: {
+        wsse#Security @("env:mustUnderstand":"1") : {
+            wsse#UsernameToken: {
+                wsse#Username: p("workday.businesstitles.username"),
+                wsse#Password: p("secure::workday.businesstitles.password")
+            }
+        }
+    },
+    env#Body: xmlInput.root
+}
+]]></ee:set-payload>
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="employeeId" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.Worker_Reference]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<try doc:name="Try" doc:id="f8f0b803-ebe0-44de-b6ab-9e189551f8ec" >
+				<http:request method="POST" doc:name="Request Workday Get Workers" doc:id="35672b5a-3d7b-4662-b271-3351cbe38023" config-ref="BusinessTitles_Workday_HTTP_Request_configuration" path="${workday.businesstitles.path}">
+				<reconnect count="3" />
+			</http:request>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="3292c63b-b94c-4c48-95f8-4c744cbb4c9a" when='#[error.errorMessage.payload.Envelope.Body.Fault.faultcode == "SOAP-ENV:Client.validationError"]'>
+						<ee:transform doc:name="Response mapping" doc:id="0e949fd1-9134-4097-b21d-f3b580f838a7" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable variableName="accResponse" ><![CDATA[%dw 2.0
+var errorMessage = error.errorMessage.payload.Envelope.Body.Fault.detail.Validation_Fault.Validation_Error.Message
+output application/java
+---
+vars.accResponse << {
+	status: "F",
+	errorMessage: errorMessage,
+	employeeId: vars.employeeId
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+			<ee:transform doc:name="Response mapping" doc:id="b630ef41-4ec7-4367-9a1f-d24a7edaffcd" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="accResponse" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.accResponse << {
+	status: "P",
+	errorMessage: "",
+	employeeId: vars.employeeId
+}]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.accResponse]" doc:name="Final Payload" doc:id="d3f1c01e-22ae-42ff-b5f7-79badeb59b2a" />
+		<logger level="INFO" doc:name="End update business titles" doc:id="1afb40e4-f595-4091-9f10-07ae68490207" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End update business titles&quot;&#10;}]" />
+	</flow>
+</mule>

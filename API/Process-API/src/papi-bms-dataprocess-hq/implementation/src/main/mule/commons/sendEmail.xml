@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:cloudhub="http://www.mulesoft.org/schema/mule/cloudhub" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/cloudhub http://www.mulesoft.org/schema/mule/cloudhub/current/mule-cloudhub.xsd">
+  <flow name="sendEmail" doc:id="7d18434c-a57a-4b15-aa6f-7f1868a488a2">
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="937f4e50-5958-41a6-8648-43bfb94c8a23">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="v4" doc:name="Set versionapi" doc:id="04ed29eb-14b5-48e7-8abe-96661fc12ae9" variableName="versionapi"/>
+    <ee:transform doc:name="Set email variables" doc:id="7be6ef7b-f354-4536-a83c-51b81284d996">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="toAddress"><![CDATA[%dw 2.0
+output application/java
+---
+if(!isEmpty(vars.toAddress) and vars.toAddress[0] != "") vars.toAddress else [vars.globalconfigvariable.Notifications.sendemailDefault.ToAddress]]]></ee:set-variable>
+        <ee:set-variable variableName="fromAddress"><![CDATA[%dw 2.0
+output application/java
+---
+if(!isEmpty(vars.fromAddress)) (vars.fromAddress default "") else vars.globalconfigvariable.Notifications.sendemailDefault.FromAddress]]></ee:set-variable>
+        <ee:set-variable variableName="emailSubject"><![CDATA[%dw 2.0
+var subject = (vars.emailSubject default "") ++ "[" ++ (vars.versionapi default "") ++ "]"
+output application/java
+---
+if(!isEmpty(vars.toAddress) and vars.toAddress[0] != "") subject else ((vars.globalconfigvariable.Notifications.sendemailDefault.subject as String) ++ subject)]]></ee:set-variable>
+        <ee:set-variable variableName="ccAddress"><![CDATA[%dw 2.0
+output application/java
+---
+if(!isEmpty(vars.ccAddress) and vars.ccAddress[0] != "") vars.ccAddress else []]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <!-- [STUDIO:"email details"]		<ee:transform doc:name="email details" doc:id="dad0de48-2c43-4f04-9253-5e92e40d28c1">
+			<ee:message>
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"FromAddress=": vars.fromAddress,
+	"toAddress=" : vars.toAddress joinBy (","),
+	"emailSubject=": vars.emailSubject,
+	"body=": (vars.emailContent default "")
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+    <logger level="INFO" doc:name="Before Sending an Email" doc:id="85044044-651c-4052-baaf-91cffaabee26" message="#[%dw 2.0&#10;output application/json&#10;fun toAddressAsString(toAddress) =&#10;  toAddress match {&#10;    case is Array  -&gt; toAddress joinBy &quot;, &quot;&#10;    case is String -&gt; toAddress&#10;    case null      -&gt; &quot;&quot;&#10;    else           -&gt; toAddress as String&#10;  }&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Sending an Email (1874710a-6e12-4682-be41-8a7d5445eb97): subject:&quot; ++  (vars.emailSubject default &quot;&quot;) ++ &quot;, to: &quot; ++ toAddressAsString(vars.toAddress)&#10;}]"/>
+    <choice doc:name="Choice" doc:id="0a1ce3d3-d5e7-4a75-aa42-27c4f5a9abbf">
+      <when expression="#[(vars.eventHeaders.'original_client_id' default &quot;&quot;) != &quot;e40aa4757bb947f4b9364ee856fcdcbc&quot;]">
+        <email:send doc:name="Send Email" doc:id="699860ec-2e17-47dd-9642-c9e8822272cb" config-ref="Email_SMTP" fromAddress="#[vars.fromAddress]" subject="#[vars.emailSubject]" toAddresses="#[vars.toAddress]" ccAddresses="#[vars.ccAddress]">
+          <email:body contentType="text/html" encoding="UTF-8">
+            <email:content><![CDATA[#[write(vars.emailContent, 'application/java')]]]></email:content>
+          </email:body>
+          <email:attachments><![CDATA[#[if (!isEmpty(vars.emailAttachments))
+vars.emailAttachments
+else if(isEmpty(vars.attachmentName))
+null
+else
+(vars.attachmentName) : vars.emailAttachment]]]></email:attachments>
+        </email:send>
+        <logger level="INFO" doc:name="After Sending an Email" doc:id="6e1b805d-1b13-4da8-b864-67ef2dd1b5fe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Sending an Email [&quot; ++ Mule::p('mule.env') ++ &quot;] INTID=&quot; ++ (vars.emailContentdetails.IntegrationID default &quot;n/a&quot;) ++ &quot; MSGID=&quot; ++ (vars.emailContentdetails.MessageUniqueId default &quot;n/a&quot;)&#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Email not sent" doc:id="4688737f-4234-4535-ac4f-592b4a0a8951" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Email not sent&quot; &#10;}]"/>
+        <!-- [STUDIO:"Do not send email when the application is the automatedtests"]				<logger level="ERROR" doc:name="Do not send email when the application is the automatedtests" doc:id="438f1233-5cf2-45b3-b8ca-3c6447ebb799" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Do not send the email in local. fromAddress=&quot; ++ vars.fromAddress as string  ++ &quot;, toAddress=&quot; ++ vars.toAddress as string ++ &quot;, emailSubject=&quot; ++ vars.emailSubject as string &#10;}]" /> [STUDIO] -->
+      </otherwise>
+    </choice>
+    <!-- [STUDIO:"Set Payload"]		<set-payload value='#["OK"]' doc:name="Set Payload" doc:id="f0d03933-ed7f-4b14-a7fa-a0188895605e" /> [STUDIO] -->
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="7e3bdd91-7735-4f71-81a2-25ba0db9c2a8">
+        <!-- [STUDIO:"Transform Message"]				<ee:transform doc:name="Transform Message" doc:id="9e6c7148-29e4-4f31-8c52-301b3f969c86">
+					<ee:message>
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+error]]></ee:set-payload>
+
+					</ee:message>
+					<ee:variables >
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+        <logger level="ERROR" doc:name="Log error description" doc:id="1254ebb4-15dd-44da-8a25-8f96315f9e3f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error in sending email. Look at the payload for details&quot; &#10;}]"/>
+        <cloudhub:create-notification domain="${cloudhub.domain}" doc:name="Create Notification" doc:id="e2bfb01e-c437-4642-8aa1-8952d623ec54" config-ref="CloudHub_Config" priority="ERROR" transactionId="#[uuid()]">
+          <cloudhub:message><![CDATA[#["ERROR_SENDING_EMAIL_WITH_SENDGRID in /papi-bms-dataprocess-" ++ (vars.versionapi default "") ++ "-hq/src/main/mule/commons/sendEmail.xml. correlationid = " ++ (correlationId default "") ++ ", error description = " ++ (error.description default "")]]]></cloudhub:message>
+        </cloudhub:create-notification>
+        <!-- [STUDIO:"Set Payload"]				<set-payload value='#["ERROR"]' doc:name="Set Payload" doc:id="d24ac9c4-f513-455b-ad9f-72699de95a41" /> [STUDIO] -->
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

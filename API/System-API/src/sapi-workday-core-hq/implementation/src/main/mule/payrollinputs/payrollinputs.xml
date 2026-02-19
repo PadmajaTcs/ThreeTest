@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="payrollinputsSubflow" doc:id="fb3b212d-e861-4cdd-a6ae-d210d59a62ca" >
+		<logger level="INFO" doc:name="Start Flow Request Payroll Inputs from Workday" doc:id="92799f96-cf62-4213-b918-9df24440aa85" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;WD Integration call Web Services&quot; &#10;}]" />
+		<ee:transform doc:name="Create XML body for Workday call" doc:id="4cc64b9a-c8da-4ba9-9f3a-ef7170c57d4f" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/payrollinputs/workdayPostRequestPayrollInputs.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Log payload before call to Workday" doc:id="34ca4ae1-de6b-4de3-9b4d-c1c63fb7afa0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before call to Workday to get payroll inputs results, payload is &quot; ++ write(payload, &quot;application/xml&quot;) &#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="3c4b5b9d-e20e-407a-9841-8e3fe9f8a2a9" variableName="calculateduration_startTime" />
+		<http:request method="POST" doc:name="Request Workday Payroll Inputs" doc:id="fbf6a5e7-6e8a-44d6-97ac-b6748e8c89e9" config-ref="HTTP_Request_Workday_AssessmentResults" path="${workday.payrollinputs.path}" >
+			<reconnect count="3" />
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="fee37fa1-cf1b-45e5-868c-b12bc03debe8" variableName="calculateduration_endTime" />
+		<ee:transform doc:name="Response Mapping" doc:id="33f12467-000f-45fc-be1c-9a3a10b93485" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/payrollinputs/payrollInputsWorkdayResponse.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Workday Call" doc:id="5e4561b0-da1b-4fe1-a5d4-9bb388a0b775" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call. Response is &quot; ++ write(payload, &quot;application/json&quot;) &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="40763fc2-47b1-42a2-b1c2-691416882191" >
+				<ee:transform doc:name="ErrorMessage" doc:id="235e4085-1554-4deb-a952-69db83793461" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+import * from utilities::errorMessages
+output application/json
+---
+errorResponse(error.errorMessage.payload)]]></ee:set-payload>
+					</ee:message>
+					<ee:variables />
+				</ee:transform>
+				<set-variable value='#[Mule::p("integrationname.payrollinputs")]' doc:name="Set integrationid Variable" doc:id="b7f55d10-7dbf-4185-b8fb-ff7bc5737c3e" variableName="integrationid" />
+				<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="dac1b165-481f-4e1d-b285-884c7f6879a9" variableName="emailAttachment" />
+				<set-variable value='#["Payload"]' doc:name="attachmentName" doc:id="e123649b-b9bb-4570-9e5d-7998eb8bf959" variableName="attachmentName" />
+				<flow-ref doc:name="end-of-flow-with-errors" doc:id="fb43df80-f232-4ba8-b7b3-a2635cd58b3e" name="end-payrollinputs-flow-with-errors" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="end-payrollinputs-flow-with-errors" doc:id="acec6bdb-a611-4c20-860f-c267bea4d0b3" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="44d6012e-cd9d-4217-ba19-0cd3274caf1a" variableName="emailSubject" />
+		<set-variable value="${email.payrollinputs.fromaddress}" doc:name="emailFromAddress" doc:id="9a0be528-0a7e-4f2f-b5eb-fdc3d455e21d" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.payrollinputsNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="c7cbb185-2b98-4ed5-8b8f-17e1c9ba391b" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="0c8a5710-cb9e-4ac9-93be-24440dc6d553" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Error",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+
+<br>
+",
+	filename: "/sapi-workday-core-hq/implementation/src/main/mule/payrollinputs/payrollinputs.xml",
+	MessageUniqueId: "8d04e3da-ebb5-4b5f-8006-42efb7807d49"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="9a47d577-bd3a-4e2d-88a7-53f92630dc0f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/CreateEmail.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="a838ec33-87fa-4c9f-9766-a1ea11f3ca3a" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="ed339d22-cab7-4a8d-a873-a74c632a3183" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	</flow>
+</mule>

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="delinquent-expensereports-implementation-flow" doc:id="7212f379-3536-4ef2-86c1-1621ee05deed" >
+		<azure-service-bus-messaging:message-listener ackMode="MANUAL" doc:name="delinquent expensereports queue listener" doc:id="4d4424e1-a528-4b3a-8406-3dd22429401d" config-ref="Azure_Service_Bus_Config" prefetchCount='${azureServiceBusQueues.338aa.preFetchCount}' bufferedMode="false" numberOfConsumers='${azureServiceBusQueues.338aa.consumerCount}' outputMimeType="application/json" destinationName="${azureServiceBusQueues.338aa.delinquent}">
+			<reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}"/>
+		</azure-service-bus-messaging:message-listener>
+		<logger level="INFO" doc:name="start logger" doc:id="114ef5f5-bab2-4722-b63a-717348fca5a1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Start 338-AA+ Expense Reports Delinquent Process&quot;&#10;}]" />
+		<ee:transform doc:name="read global property and set a variable" doc:id="37aecf92-402b-429f-b91f-d19b4d63fcea">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[attributes.lockToken]" doc:name="message lock token id" doc:id="3078a85e-13fc-4490-95dc-44d13826e1f1" variableName="lockToken"/>
+		<set-variable value="#[payload]" doc:name="initial payload" doc:id="41bb61e7-c88c-4145-84ee-0130d4ca04fb" variableName="originalPayload"/>
+		<set-variable value='${integrationId.338aa}' doc:name="integration id" doc:id="197fb49f-3f56-486e-8574-42b2cbba4d00" variableName="intId"/>
+		<set-variable value='#[vars.originalPayload.facts.reportId]' doc:name="expense report id" doc:id="7d387b99-a835-4244-81e4-88845602069a" variableName="expenseReportId" />
+		<set-variable value='#[output application/json&#10;---&#10;{&#10;	intId : vars.intId,&#10;	transactionName: "delinquent",&#10;	batchId : vars.expenseReportId&#10;}]' doc:name="gsm outbound query parameters" doc:id="5364e03f-4685-4bd3-8ddb-9dfc43e2c918" variableName="queryParams"/>
+		<flow-ref doc:name="flow reference to gsm generic outbound" doc:id="e1f84ecb-f6f5-462b-830c-1a236cad32da" name="request-sapi-gsm-genericoutbound"/>
+		<try doc:name="Try" doc:id="e01d229e-d071-442d-96d5-3314b1109eba">
+			<azure-service-bus-messaging:complete-message doc:name="acknowlegde successful message processing" doc:id="ccd53ab1-ec70-4c74-8c9c-7444f04dd288" config-ref="Azure_Service_Bus_Config" lockToken="#[vars.lockToken]" />
+			<logger level="INFO" doc:name="ack logger" doc:id="9b5af71c-dd6e-4f74-b80b-82247ea527f0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Success Acknowledgement(ACK) has been completed successfully&quot; &#10;}]" />
+			<error-handler>
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d46b74d7-7870-4141-89ac-40fe23d5792b">
+					<logger level="INFO" doc:name="ack failure logger" doc:id="bb66bec4-3b82-4435-9f79-ee961fa835a5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Success Acknowledgement(ACK) could not be done since the lock duration has expired and message will now be pushed into internal dead letter queue&quot; &#10;}]" />
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<logger level="INFO" doc:name="end logger" doc:id="b4a40395-1fee-4a03-b6eb-8eab18d4ba69" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End 338-AA+ Expense Reports Delinquent Process&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="32e5fffb-5c66-4f1f-ad97-460ce0fb65cb" >
+				<flow-ref doc:name="email trigger for expense report delinquent" doc:id="d9702463-ac10-42eb-9be1-6024069ea8c7" name="email-trigger-expensereport-delinquent" />
+				<try doc:name="Try" doc:id="60873213-d7c6-4a7b-9b35-a6d9d88eebf0">
+					<azure-service-bus-messaging:abandon-message doc:name="acknowlegde failure message processing" doc:id="3aff20ef-03e8-4688-88fc-37ad1673bdf1" config-ref="Azure_Service_Bus_Config" lockToken="#[vars.lockToken]" />
+					<logger level="INFO" doc:name="nack logger" doc:id="22894953-1401-4cc4-bd1b-3cf19ca8be6b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failure Acknowledgement(NACK) has been completed successfully and message will now be pushed into internal dead letter queue&quot; &#10;}]" />
+					<error-handler>
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b3b6e9a6-7ebf-4478-80a4-003dfa83700e">
+							<logger level="INFO" doc:name="nack failure logger" doc:id="c58979ee-1a05-4406-9879-e6293e510799" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failure Acknowledgement(NACK) could not be done since the lock duration has expired and message will now be pushed into internal dead letter queue&quot; &#10;}]" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="email-trigger-expensereport-delinquent" doc:id="96bd1390-7bb2-4ec5-ab2f-f4aa7ff9046f" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [Expense Reports Integration] [ERROR]&quot;]" doc:name="email subject" doc:id="7bf2301b-f160-4a53-a96f-6e630a9b9bec" variableName="emailSubject" />
+		<set-variable value="${email.expenseReportsIntegration.fromAddress}" doc:name="email from address" doc:id="9082027f-980f-4ee8-90ba-c6c16fe4b830" variableName="fromAddress" />
+		<set-variable value="#[((vars.globalconfigvariable.Notifications.SAP.expenseReportsIntegrationMuleToAddress splitBy ';') ++ (vars.globalconfigvariable.Notifications.SAP.expenseReportsIntegrationConcurToAddress splitBy ';')) distinctBy $]" doc:name="email to address" doc:id="10d97f45-a7d4-4e79-b6f6-31221e7f2e3a" variableName="toAddress" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;vars.originalPayload]' doc:name="failure record" doc:id="97a13cec-e578-40b7-81ab-80c69e441c54" variableName="emailAttachment" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;"INT" ++ upper(vars.intId) ++ "_" ++ vars.expenseReportId ++ ".txt"]' doc:name="attachment name" doc:id="07eb247d-09ab-415b-8864-acb774dc90ae" variableName="attachmentName" />
+		<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: vars.intId default "",&#10;	integrationAction: "Subscribe messages from Azure Service bus queue for delinquent process",&#10;	messageInfo: "Job has been failed with errors",&#10;	messageDetails: ((error.description default "") ++ if(error.errorMessage.payload.message != null) ("&lt;br&gt;"  ++ (error.errorMessage.payload.message default "")) else ""),&#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&#10;	&lt;br&gt;",&#10;	fileName:  "/papi-bms-eventqueue-hq/implementation/src/main/mule/asbSubscribeEvent/338aa/delinquentExpenseReportsImplementation.xml",&#10;	messageUniqueId: "874fe8b3-649b-4e04-b890-8bf0dc5d4cf3"&#10;}]' doc:name="email content details" doc:id="609990b2-fc39-47b0-b47c-1410962a016b" variableName="emailContentDetails" />
+		<ee:transform doc:name="create email body" doc:id="23483712-e68c-4970-a93c-f55961221e1a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="c7003456-3adf-46dd-9aed-2db5b9083748" name="sendEmail" />
+	</sub-flow>
+</mule>

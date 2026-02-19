@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="po-creation-status-to-concur-scheduler" doc:id="4c87b1e2-97c4-4541-8e2d-055dc5a7237d" maxConcurrency="1">
+    <scheduler doc:name="every 5 minutes" doc:id="46210938-aa02-47cd-8ecf-4aa03d11783c">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.purchaseOrderStatus}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="b8eb3181-6d28-4720-b047-a8b9f64e47ac">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="start sync?" doc:id="25baf623-c711-4969-ab0f-83e6a2dc087f">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.purchaseOrderStatus as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start purchase order creation status sync to concur" doc:id="7054371b-1f24-4bb9-b139-df6740e0c573" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Purchase Order Creation status from GSM to Concur started&quot;&#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int301aa" doc:id="7f177e22-d4fb-4d27-910c-19629eb3fde8">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT301AA",
+	"action": "Sync Purchase Order Creation Status from GSM to Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/purchaseOrderStatus2Concur/purchaseOrderStatus2Concur.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="b3ca3eca-2fa5-44d7-8fcf-d6f64a8bcc95" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="f5f0fe27-37c8-48a0-a467-c3871f812d53" name="azurestorageFlow"/>
+        <flow-ref doc:name="implementation flow" doc:id="ea0580ce-4eca-42b3-bd23-bebddc58852a" name="po-creation-status-to-concur-implementation"/>
+        <logger level="INFO" doc:name="end purchase order creation status sync to concur" doc:id="8658660c-2d3f-41d0-8aec-81868f8357cc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Purchase Order Creation Status from GSM to Concur ended&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="do not start scheduled purchase order creation status sync to concur" doc:id="e97ccfdc-3e75-4727-bbcb-08d46d3b36ae" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not start scheduled Purchase Order Creation Status sync to Concur&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="po-creation-status-to-concur-implementation" doc:id="87194346-7088-4fce-88eb-560e87078c9c">
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="108da051-2cec-49a5-a4d9-40b9fa737cb0" variableName="batchId"/>
+    <set-variable value="${integrationId.301aa}" doc:name="int id" doc:id="41811e25-87c5-40d0-abad-c4d72ca114c1" variableName="intId"/>
+    <set-variable value="#[now()]" doc:name="current date timestamp" doc:id="5da5d6b7-6954-4d33-a7fc-6dccbbb4affc" variableName="currentDateTime"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.purchaseOrderStatus2Concur.getTime.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.purchaseOrderStatus2Concur.getTime.action'),&#10;}]" doc:name="query params for object store invocation" doc:id="5b3ebbef-e7d4-4a12-9871-126609049e7e" variableName="eventQueryParams"/>
+    <flow-ref doc:name="fetch last run timestamp" doc:id="bfa15ca0-b7a3-4f32-b559-80d408d45b9c" name="retrieve-last-rundateTime-from-os" target="lastRunDate" targetValue="#[payload.objectproperties.lastdatetimerun[0]]"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId,&#10;  (lastRunDate: vars.lastRunDate) if(!isEmpty(vars.lastRunDate))&#10; }]" doc:name="query params from gsm invocation" doc:id="00aaea47-6328-4e92-bc33-9772d5833a63" variableName="queryParams"/>
+    <flow-ref doc:name="fetch data from gsm" doc:id="5052f937-80be-4ffa-bf30-b3437f02eb1b" name="request-sapi-gsm-genericoutbound" target="gsmPoStatusData"/>
+    <set-variable value="#[true]" doc:name="flag for gsm fetch" doc:id="e1f009f9-378d-42a1-b5e6-f2e84c900711" variableName="isGsmFetchCompleted"/>
+    <choice doc:name="records found?" doc:id="6af566fb-a7ce-474a-9892-0d8694689993">
+      <when expression="#[sizeOf(vars.gsmPoStatusData) &gt; 0]">
+        <set-variable value="#[[]]" doc:name="failure response accumulated variable" doc:id="57a1efa8-a69a-4746-b73d-ffa4c1816f9d" variableName="failureResponse"/>
+        <foreach doc:name="for each records to concur" doc:id="f24f8441-7041-4598-b6c3-b7b9ec8c84f9" collection="#[vars.gsmPoStatusData]">
+          <try doc:name="Try" doc:id="fdf35e8f-dbe5-47c1-8975-417006c841dc">
+            <choice doc:name="po creation status success?" doc:id="ce554180-ea86-4e24-a795-014da083c43d">
+              <when expression="#[upper(payload.statusFlag) == &quot;P&quot;]">
+                <set-variable value="#[payload.batchId]" doc:name="travel request id" doc:id="e1656787-3042-4043-ad0e-5b0652313ab3" variableName="travelRequestId"/>
+                <set-variable value="#[&quot;PO Creation Success - &quot; ++ payload.concatenatedPo default &quot;&quot;]" doc:name="po details update" doc:id="748445ab-475f-4532-870c-2ed066f0b214" variableName="reason"/>
+                <flow-ref doc:name="put travel request with po status" doc:id="32f4561e-2b1b-44f1-bd59-1a992c504117" name="request-sapi-sapconcur-put-travelrequest-by-id"/>
+                <set-variable value="approve" doc:name="action type" doc:id="89dd486f-30fd-438f-9c76-b75eff36a5a1" variableName="action"/>
+                <flow-ref doc:name="post travel request id with action approve" doc:id="03b95cc4-fddc-46cc-ae44-dcf28219a9cb" name="request-sapi-sapconcur-post-travelrequest-by-id"/>
+              </when>
+              <when expression="#[upper(payload.statusFlag) == &quot;F&quot;]">
+                <set-variable value="#[payload.batchId]" doc:name="travel request id" doc:id="ee3da418-78f1-415f-87ac-f1bb0dd5a753" variableName="travelRequestId"/>
+                <set-variable value="#[&quot;PO Creation Failed - &quot; ++ payload.errorMessage default &quot;&quot;]" doc:name="po failure reason" doc:id="e56cebcf-c21e-4170-a0ef-f49a6eae820a" variableName="reason"/>
+                <flow-ref doc:name="put travel request with failure comments" doc:id="ce67e55c-0b27-46dc-bd67-76d1abda9729" name="request-sapi-sapconcur-put-travelrequest-by-id"/>
+              </when>
+            </choice>
+            <error-handler>
+              <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="e7f1698e-ed36-407e-b070-defb64092a74">
+                <set-variable value="#[output application/json&#10;---&#10;vars.failureResponse ++ &#10;[&#10; {&#10; &quot;travelRequestId&quot; : vars.travelRequestId,&#10; &quot;status&quot; : &quot;F&quot;,&#10; &quot;errorReason&quot; : error.description default null&#10; }&#10;]]" doc:name="append failure details" doc:id="711c68a0-4076-4c81-bbd8-6e01cfa17048" variableName="failureResponse"/>
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </foreach>
+        <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.purchaseOrderStatus2Concur.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.purchaseOrderStatus2Concur.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.purchaseOrderStatus2Concur.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="53a1876d-cc96-4637-9b09-3a8fb6a87002"/>
+        <flow-ref doc:name="update last run timestamp" doc:id="07801bb4-a3e6-47ff-8a27-681b99e0a6fa" name="store-last-rundateTime-to-os"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Delta records not found" doc:id="458696e6-2fa0-47b0-a5e3-b32f0dc0da45" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No delta records found. PO Creation status update to SAP Concur was not initiated.&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <choice doc:name="any failures while updating concur?" doc:id="626a0453-16bd-4bd2-8240-ba36962255c3">
+      <when expression="#[sizeOf(vars.failureResponse default []) &gt; 0]">
+        <raise-error doc:name="raise custom error" doc:id="c1422efe-f30c-4ffe-bf8d-64ca4cfa1d79" type="CONCUR:FAILURE" description="Failure while updating PO Creation status to Concur"/>
+      </when>
+      <when expression="#[((sizeOf(vars.failureResponse default []) &gt; 0) and (sizeOf(vars.gsmPoStatusData) &gt; 0))]">
+        <logger level="INFO" doc:name="no failures while updating concur" doc:id="35476ca7-fefc-4e7e-ba4c-62a6cdc92fe2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No failures while updating the PO Creation Status to Concur&quot;&#10;}]"/>
+      </when>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="bf7335ec-8d41-41ec-bf68-ace7e514b471">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;][301aa][PO Creation Status Update to Concur] [ERROR]&quot;]" doc:name="email subject" doc:id="ab3ddc1e-fe8c-4d1c-9e89-fa3112b48f7e" variableName="emailSubject"/>
+        <set-variable value="${email.purchaseOrderStatus2Concur.fromAddress}" doc:name="from address" doc:id="26820011-3bda-41ac-ae8a-1222517438d8" variableName="fromAddress"/>
+        <choice doc:name="gsm fetch completed?" doc:id="0acf26e6-8094-4592-a841-a2dc322fe6cf">
+          <when expression="#[vars.isGsmFetchCompleted default false]">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.purchaseOrderStatusConcurToAddress splitBy &quot;;&quot;]" doc:name="to address" doc:id="bfe0f6ff-c570-4c05-894b-903e9cb3cd43" variableName="toAddress"/>
+            <set-variable value="#[output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;301aa&quot;,&#10; integrationAction: &quot;PO Creation Status update to Concur&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;) ++ &quot; - &quot;  ++ (error.errorMessage.payload.previousErrors.errordescription default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred while processing the data to Concur.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Travel Requests Id: &quot; &#10; ++ (vars.failureResponse.travelRequestId joinBy ', ' default null),&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/purchaseOrderStatus2Concur/purchaseOrderStatus2Concur.xml&quot;,&#10; messageUniqueId: &quot;d07992db-04b9-4465-b1cd-ae0d5dff9bf1&quot;&#10;}]" doc:name="email content details" doc:id="15aeb8c6-8d38-48c2-ae47-da635f91e1e1" variableName="emailContentDetails"/>
+          </when>
+          <otherwise>
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.purchaseOrderStatusToAddress splitBy &quot;;&quot;]" doc:name="to address in case of gsm fetch error" doc:id="3ac5048e-421f-4654-b300-88e90b6fcad4" variableName="toAddress"/>
+            <set-variable value="#[output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;301aa&quot;,&#10; integrationAction: &quot;PO Creation Status update to Concur&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;) ++ &quot; - &quot;  ++ (error.errorMessage.payload.previousErrors.errordescription default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred while data retrieval from GSM .&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;&quot;,&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/purchaseOrderStatus2Concur/purchaseOrderStatus2Concur.xml&quot;,&#10; messageUniqueId: &quot;d07992db-04b9-4465-b1cd-ae0d5dff9bf1&quot;&#10;}]" doc:name="email content details" doc:id="bb3b644e-78e8-4d84-9a99-81d103481b69" variableName="emailContentDetails"/>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="email body" doc:id="ee89e84b-99a3-417a-b53d-4dabef8338d3">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="send email" doc:id="76d3a95e-4c03-494e-8dd1-b722b9d80d92" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

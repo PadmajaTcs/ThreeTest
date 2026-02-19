@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="suppliers-one-to-gsm-status-update" doc:id="7747be6c-87d6-45cc-9940-eb5a24737845" >
+		<logger level="INFO" doc:name="start one to gsm status update" doc:id="04c051f8-03ec-4c2f-a2eb-e23aefd6fc42" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start gsm status update for 1042&quot;&#10;}]"/>
+		<set-variable value="#[payload]" doc:name="set original payload" doc:id="03152756-b672-4c84-a6d4-8a3d1c1e626f" variableName="originalPayload" />
+		<set-variable value='#[vars.wdseqid default ((payload.files[0].name splitBy "__")[1])]' doc:name="set batch id" doc:id="cd6ab41b-749b-4c30-a305-7352400d7f82" variableName="batchId" />
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;{}]" doc:name="initialize email attachments" doc:id="f6849a9a-d105-415a-841d-feee2bf16964" variableName="emailAttachments" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;(payload.files filter ($.statusfromONE != "success"))]' doc:name="filter error files" doc:id="67cbc0d7-99f7-441c-8e34-326a8013ae79" variableName="failedRecords" />
+		<foreach doc:name="for each failed records" doc:id="84c4dc17-5376-4e2b-aa25-5581997e64d0" collection="#[vars.failedRecords]">
+			<set-variable value="#[payload.filefromONE]" doc:name="set file name" doc:id="740eeb50-6c5e-4704-94e1-58ec653e0926" variableName="fileName"/>
+			<sftp:read doc:name="read file" doc:id="a075c8b6-32a5-49a7-aae7-cae2a3b51fd1" config-ref="Workday_SFTP" path="#[p('onenetwork.outputresults') ++ &quot;/&quot; ++ payload.filefromONE]"/>
+			<ee:transform doc:name="set payload as json" doc:id="fbe1619a-8227-4d6a-a6bb-56b1935792ad" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="errorData" ><![CDATA[%dw 2.0
+output application/json
+---
+read(payload, "application/csv")]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<set-variable value="#[%dw 2.0&#10;output application/java&#10;var currentAttachment = {&#10;(vars.fileName) : payload&#10;}&#10;---&#10;{([vars.emailAttachments,currentAttachment])}]" doc:name="append email attachment data" doc:id="2264254e-5dda-45c9-a430-b6af8d2bad86" variableName="emailAttachments" />
+			<ee:transform doc:name="set query params" doc:id="d394b08d-7585-4413-bac4-7311e23ebd15">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+					<ee:set-variable resource="dwl/mapping/suppliers/set-transaction-type-gsm.dwl" variableName="queryParams" />
+					</ee:variables>
+				</ee:transform>
+			<choice doc:name="Choice" doc:id="9a138ee5-9278-4728-be45-0e5aa77da803">
+				<when expression='#[vars.queryParams.transactionName == "partner"]'>
+					<ee:transform doc:name="set update fields" doc:id="21d51872-4193-400e-9d01-bc70fce9e376">
+						<ee:message>
+							<ee:set-payload resource="dwl/mapping/suppliers/partner_failure_update.dwl" />
+						</ee:message>
+						<ee:variables>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<when expression='#[vars.queryParams.transactionName == "vendor"]'>
+					<ee:transform doc:name="set update fields" doc:id="d4b81117-29d0-4815-ad07-f6583dc0d7af">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20250718 - soumallya dutta -  initial file draft for INT-1042
+*/
+output application/json
+---
+{
+	"items": vars.errorData map (
+           { "partnerName": $."Partner Name",
+           "vendorSiteId" : $."Vendor Site Id",
+		    "status": "F",
+		"errorDescription" : ($."Error Description")}
+     )
+}]]></ee:set-payload>
+						</ee:message>
+						<ee:variables>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<when expression='#[vars.queryParams.transactionName == "organization"]'>
+					<ee:transform doc:name="set update fields" doc:id="48a88913-5619-4416-ad4e-0f2480375b86">
+						<ee:message>
+							<ee:set-payload resource="dwl/mapping/suppliers/organization_failure_update.dwl" />
+						</ee:message>
+						<ee:variables>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<when expression='#[vars.queryParams.transactionName == "partnerSite"]'>
+					<ee:transform doc:name="set update fields" doc:id="0f8b91a3-3006-4295-9644-d0a6e369c9c5">
+						<ee:message>
+							<ee:set-payload resource="dwl/mapping/suppliers/partnersite_failure_update.dwl" />
+						</ee:message>
+						<ee:variables>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<otherwise>
+					<logger level="INFO" doc:name="invalid transaction name log" doc:id="c0d93028-0b70-4efe-b337-a5705f798ed5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Transaction Name is not valid&quot;&#10;}]"/>
+				</otherwise>
+			</choice>
+			<flow-ref doc:name="call sapi-gsm-generic-outbound-status" doc:id="848b5fa7-ec98-43e3-8bd7-d09d7b74abe5" name="request-sapi-gsm-genericoutboundstatus" />
+		</foreach>
+		<ee:transform doc:name="set query params" doc:id="0424b16e-5843-421d-8118-b8bf79b96e68">
+				<ee:message />
+				<ee:variables>
+					<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+var originalPayload = payload
+---
+{
+  batchId: vars.batchId,
+  intId: p('integrationId.suppliers.1042')
+}
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		<flow-ref doc:name="call sapi-outbound-status" doc:id="dfb49ac5-cac7-4a76-8c4a-260a32586a4f" name="request-sapi-gsm-genericoutboundstatus" />
+		<choice doc:name="check if email to be send" doc:id="c94e2cf7-d777-4322-9cf7-fa834b9222b3" >
+			<when expression="#[isEmpty(vars.failedRecords)]">
+				<logger level="INFO" doc:name="log success for all files" doc:id="c758453f-d6da-4fb5-aa6f-09d95bfc5a8d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End GSM status update for 1042 with no error files&quot;&#10;}]"/>
+			</when>
+			<otherwise >
+				<flow-ref doc:name="email trigger" doc:id="af38b202-c000-4ac7-b9e6-fcccd3efd409" name="dynamic-flow-email-trigger" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="dynamic-flow-email-trigger" doc:id="88f34210-9a16-4ac3-a79e-77280a49555a">
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ p('integrationId.suppliers.1042') ++ &quot;] [Suppliers] [ERROR]&quot;]" doc:name="email subject" doc:id="e47a2cd6-cbb4-41c7-a11d-8532ebc2e984" variableName="emailSubject" />
+		<set-variable value="${email.suppliers.fromAddress}" doc:name="email from address" doc:id="ed215b48-22e7-40f6-a3ad-92f0336553eb" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.suppliers default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="e4aa1282-0f5a-498f-af88-1c38b55c9715" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="88c12b88-fdf1-4ec2-a5b1-0be796a5f011">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/mapping/suppliers/email-content-details.dwl" variableName="emailContentDetails" />
+			
+
+</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="77b2f0b0-4f54-44be-8554-6024fc1ec63a">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			
+</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="71f0fc03-d9c2-487a-beb7-93be04c6383d" name="sendEmail" />
+			
+	</sub-flow>
+</mule>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	 xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ ">
+	<flow name="sync-unexchangeratesreferencedataFlow" doc:id="47216a51-a9bd-4552-81f3-4dbaa2dc116b" >
+		<set-variable value="exchangerates-gsm" doc:name="workdayFlow" doc:id="0e440d65-93a1-4191-8dd1-78a8a1eea565" variableName="workdayFlow"/>
+		<set-variable value='#[Mule::p("integrationname.referencedata.unexchangeRatesreferencedata")]' doc:name="Set integrationid" doc:id="c9ac0c25-ad75-45b0-986c-a78d7490301f" variableName="integrationid"/>
+		<set-variable value="${file::dwl/mapping/gsm2spm/unexchangeratesreferencedata/unexchangeRates.dwl}" doc:name="mappingLogic" doc:id="50199aaa-3886-4a59-af83-caf866b1b2fa" variableName="mappingLogic" />
+		<set-variable value="DatedConversionRate" doc:name="spmObjectType" doc:id="103e60ac-2b13-474f-8f1a-47874701a759" variableName="spmObjectType" />
+		<set-variable value="Id" doc:name="spmExternalId" doc:id="8ce292e6-af5d-4ff0-9ddc-d9a3e199efc8" variableName="spmExternalId" />
+		<set-variable value='#["UNexchangeRates" ++ "__" ++ (now() as String {format: "uuuuMMdd_HHmm"}) ++ ".csv"]' doc:name="fileName" doc:id="82bbf8ee-ef67-4872-9219-a1df05f96dd9" variableName="fileName"/>
+		<set-variable value="#[now() as LocalDateTime]" doc:name="timeStamp" doc:id="55a4071a-5aeb-4e1f-9a32-587f436988db" variableName="effectiveTimeStamp"/>
+		<set-variable value="#[Mule::p('integrationId.90aa')]" doc:name="set variable int id" doc:id="a099e809-8390-44dd-b924-c0a341b65041" variableName="intId"/>
+		<set-variable value="spm" doc:name="Set system name" doc:id="17810f94-cd09-435d-b9ec-5fc4fc9e978d" variableName="systemName" />
+		<flow-ref doc:name="Process Generic Batch Process" doc:id="045301dc-5776-4d76-8c31-447288f7ba38" name="generic-workday-batch-process" />
+	<http:request method="POST" doc:name="Post Effective Time To objstore" doc:id="fc16b4bc-1e24-4503-b813-9c0d16c7c171" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="lastUpdatedTime">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[output application/json
+---
+    {
+    "typeobject": Mule::p('unExchangeRates.typeobject'),
+    "uniquekey": Mule::p('unExchangeRates.targetsystem'),
+     "objectproperties": {
+         "dateTime": vars.effectiveTimeStamp
+         }
+}]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="After Updated dateTime" doc:id="60bb14b1-60f2-4360-a9d6-978697980cbf" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Updateing dateTime&quot; &#10;}]" />
+	</flow>
+</mule>

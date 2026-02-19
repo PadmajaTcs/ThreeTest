@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   ">
+    <flow name="sapi-gsm-core-hq-main">
+        <http:listener path="${api.path}" config-ref="HTTPS_Listener_config_standard">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders ++ {"sid" : p('dbOracle.sid')} default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="de4aadd8-351a-411f-993b-95c8b9628c15" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;ENTRY POINT: sapi-gsm-core main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (5214ee9f-c5db-4d0b-bf74-ec66825803ea)&quot;&#10;}]" />
+        <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="d77d010a-4309-4e35-89d9-2fb8f2ce0494" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="28cc2442-3bcf-441c-a029-a578d8d00deb" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="d9b5e8c0-444d-43c5-ac84-426e14893518">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <apikit:router config-ref="sapi-gsm-core-hq-config" />
+    </flow>
+    <flow name="sapi-gsm-core-hq-console">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="sapi-gsm-core-hq-config" />
+    </flow>
+    <flow name="get:\org:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="Get Orgs" doc:id="190b5e10-dc65-4f6b-900c-74284b4c11a4" name="implementation_orgs_get" />
+    </flow>
+    <flow name="get:\person:sapi-gsm-core-hq-config" doc:id="a45dc034-038b-432d-ae85-085a5be8e7e1">
+        <flow-ref doc:name="Get Persons" doc:id="f8a047c2-c2a5-4bda-9b2f-987264d72435" name="implementation-persons-get" />
+    </flow>
+    <flow name="post:\upsertwpchangeinplannedcost:application\json:sapi-gsm-core-hq-config" doc:id="b7947a24-48e0-4676-bcf8-92770cfe2f9a">
+        <flow-ref doc:name="Upsert WP Change in Planned Cost" doc:id="efd0070f-481c-416a-a876-36e9936b1117" name="upsert-change-in-planned-cost.xml" />
+    </flow>
+    <flow name="post:\upsertwpapprovers:application\json:sapi-gsm-core-hq-config" doc:id="e4dc78dc-a08f-4314-b013-ee8a89255745">
+        <flow-ref doc:name="Upsert WorkPlan Approvers" doc:id="6764a3b5-f484-4806-a255-cee164246694" name="upsert-approvers" />
+    </flow>
+    <flow name="get:\bmscheck:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="162487d8-b342-4909-a5fb-db426e201e03" name="bmscheckFlow" />
+    </flow>
+    <!-- [STUDIO:"post:\upsertpurchaserequisition:application\json:sapi-gsm-core-hq-config"]<flow name="post:\upsertpurchaserequisition:application\json:sapi-gsm-core-hq-config">
+                <logger level="INFO" doc:name="INT160" doc:id="427e8294-682c-4008-ab31-ee3e2683ad7a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}&#93;" />
+        <flow-ref doc:name="Upsert Purchase Requisition" doc:id="f833ad00-1dbb-4d17-a3ba-6895e8948ebd" name="upsert-purchaserequisition" />
+    </flow> [STUDIO] -->
+    <flow name="post:\reportpurchaseorder:application\json:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="Report Purchase Order" doc:id="9ecd93ac-c972-49fd-8e11-238b0dc7d345" name="report-purchaseorder" />
+    </flow>
+    <flow name="post:\reportpurchaserequisition:application\json:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="Report Purchase Requisition" doc:id="002c197c-cb20-454f-89e4-828873b21c1c" name="report-purchaserequisition" />
+    </flow>
+    <!-- 2023-02-03 Adri Add upsert receipt app -->
+    <flow name="post:\upsertreceipt:application\json:sapi-gsm-core-hq-config">
+        <logger level="INFO" doc:name="NOT USED ANYMORE" doc:id="648684f0-873e-4069-9bdd-3b7b1978f23f" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;NOT USED ANYMORE&quot; &#xA;}]" />
+        <raise-error doc:name="Raise error" doc:id="83fd9e2f-a4bb-4763-beb4-277012808e1f" type="ANY" description="DO NOT USED ANYMORE post sapi-gsm/upsertgenericflow" />
+        <!-- [STUDIO:"Upsert Receipt"]        <flow-ref doc:name="Upsert Receipt" doc:id="780e4e8b-1715-47c6-b252-697073889dcd" name="upsert-receipt" /> [STUDIO] -->
+    </flow>
+    <flow name="post:\upsertgenericflow:application\json:sapi-gsm-core-hq-config">
+        <logger level="INFO" doc:name="NOT USED ANYMORE" doc:id="4c17143e-b4c0-47c0-bb6e-a81914980499" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;NOT USED ANYMORE&quot; &#xA;}]" />
+        <raise-error doc:name="Raise error" doc:id="3427af8a-8351-4ef4-80de-9d991efac27c" type="ANY" description="DO NOT USED ANYMORE post sapi-gsm/upsertreceipt" />
+        <!-- [STUDIO:"Upsert Generic"]        <flow-ref doc:name="Upsert Generic" doc:id="1747e70b-103f-4667-b8a3-d1025ae1349f" name="upsert-generic" /> [STUDIO] -->
+    </flow>
+    <flow name="post:\upsertgenericone2gsm:application\json:sapi-gsm-core-hq-config">
+        <!-- [STUDIO:"INT 181"]        <logger level="INFO" doc:name="INT 181" doc:id="5da65fbf-1e61-4502-a672-1be44a2fcbef" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+        <flow-ref doc:name="Upsert Generic" doc:id="bec034e9-6069-4a00-b43a-b71008878280" name="upsert-generic" />
+    </flow>
+    <flow name="get:\UNexchangerates:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="905b63db-ba01-4ecd-83f2-e7615e6cac69" name="unexchangeratesFlow" />
+    </flow>
+    <flow name="get:\gsmgenericinboundstatus:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="flow reference to generic inbound status" doc:id="9a27c370-0b34-4d62-bd5b-1449c5a535f2" name="gsm-generic-inboundstatus" />
+    </flow>
+    <flow name="get:\gsmgenericoutbound:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="flow reference to generic outbound" doc:id="9ec6d3df-6c9a-4135-bd94-4dd06101fd6f" name="gsm-generic-outbound" />
+    </flow>
+    <flow name="post:\gsmgenericinbound:application\json:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="flow reference to generic inbound" doc:id="f9e4d6b0-d65a-444e-a2b0-bcb456139501" name="gsm-generic-inbound" />
+    </flow>
+    <flow name="post:\gsmgenericoutboundstatus:application\json:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="flow reference to generic outbound status" doc:id="be8cc1f2-eaf7-4e98-8597-f0bfd71a00f5" name="gsm-generic-outbound-status" />
+    </flow>
+    <flow name="post:\gsmgenericbulkstatus:application\json:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="flow reference to generic bulk status" doc:id="985d1d82-d747-4d71-a0c0-3ae9909b25c8" name="gsm-generic-bulk-status" />
+    </flow>
+    <flow name="get:\oraclecloudpoc:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="Orcale Cloud Poc" doc:id="912acf11-f8ba-4b9b-9272-e338db055c2f" name="oraclecloudpocFlow" />
+    </flow>
+    <flow name="post:\fundcheck:application\json:sapi-gsm-core-hq-config">
+        <flow-ref doc:name="gsm fund check and retrieve allocation" doc:id="19051c1c-8e96-4eba-8e8b-820688a3e39f" name="gsm-fund-check-retrieve-allocation" />
+    </flow>
+    <flow name="delete:\gsmgenericdelete:application\json:sapi-gsm-core-hq-config">
+		<flow-ref doc:name="Flow reference to generic delete" doc:id="5b8c6193-b54a-4360-9526-245ecb44f1ff" name="gsm-generic-delete"/>
+    </flow>
+</mule>

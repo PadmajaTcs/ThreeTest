@@ -1,0 +1,3386 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   ">
+  <flow name="papi-bms-scheduler-hq-main">
+    <http:listener path="${api.path}" config-ref="HTTPS_Listener_config_standard">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body><![CDATA[#[payload]]]></http:body>
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:error-response>
+    </http:listener>
+    <logger level="INFO" doc:name="Logger" doc:id="f583a8fa-3b86-4b9f-b264-05531bcb1df6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ENTRY POINT: papi-bms-scheduler main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (38565028-af4b-41e9-b3ff-f9af78331eee)&quot;&#10;}]"/>
+    <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="003835bc-19ab-44f8-9ce6-5c8486c77958" variableName="eventHeaders"/>
+    <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="2ad3b2ee-4286-49d0-a860-3034a6a28f4c" variableName="eventQueryParams"/>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="0aed0dd5-01dc-4909-b922-951f85d97aa9">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="call azurestorageFlow_testuniquecorrelationid" doc:id="99a9cbfd-0d7b-4d65-9a0c-ed57e0225491" name="azurestorageFlow_testuniquecorrelationid"/>
+    <apikit:router config-ref="papi-bms-scheduler-hq-config"/>
+  </flow>
+  <flow name="papi-bms-scheduler-hq-console">
+    <http:listener path="/console/*" config-ref="HTTPS_Listener_config_standard">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body><![CDATA[#[payload]]]></http:body>
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:error-response>
+    </http:listener>
+    <apikit:console config-ref="papi-bms-scheduler-hq-config"/>
+  </flow>
+  <!-- [STUDIO:"removeVars"]    <sub-flow name="removeVars" doc:id="db6004aa-d01a-4a73-9704-c260077ce5a7">
+        <remove-variable doc:name="Remove Variable" doc:id="b80ef36b-77ab-4e0b-b2e1-c6bc4ee3748d" variableName="azurestorageDATA" />
+        <remove-variable doc:name="Remove Variable" doc:id="c2ba0da7-81a5-4264-bffa-643c20a11435" variableName="azuretablesavepayload" />
+        		<remove-variable doc:name="Remove Variable" doc:id="1f5492e8-77d6-4028-b59c-27afad777fa6" variableName="globalconfigvariable"/>
+        <remove-variable doc:name="Remove Variable" doc:id="62683e51-0054-4504-9e67-252a04fd172d" variableName="azuretablemessageoutput" />
+        <remove-variable doc:name="Remove Variable" doc:id="dd7896c8-7fe1-44d4-bf58-0aa1098e5ecf" variableName="azuretablecorrelationidfound" />
+        <remove-variable doc:name="Remove Variable" doc:id="78bc915e-3a5d-45a0-806f-98efb216bbeb" variableName="azuretablesearchcriteria" />
+        <remove-variable doc:name="Remove Variable" doc:id="4c2ec57a-a095-4121-94cb-295cc82c5042" variableName="azureoutputgetallentries" />
+        <remove-variable doc:name="Remove Variable" doc:id="1e6e34f9-76e9-470e-a03d-678045367078" variableName="azuretableproperties" />
+        <remove-variable doc:name="Remove Variable" doc:id="71716309-20bf-45f5-bbec-19c029417329" variableName="azuretablemessagerestulinsert" />
+    </sub-flow> [STUDIO] -->
+  <flow name="post:\syncreferencedata:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Scatter-Gather"]        <scatter-gather doc:name="Scatter-Gather" doc:id="dfc7d4e7-306e-4fd8-9e1d-3576049ede93">
+            <route>
+                <flow-ref doc:name="Duty Stations" doc:id="4d5d4a6c-b3ef-485d-8b88-cd93a12ec8cc" name="sync-dutystations" />
+            </route>
+            <route>
+                <flow-ref doc:name="Positions" doc:id="03b6d755-01ac-4e7f-9a35-62c7ef9b7bb6" name="sync-positions" />
+            </route>
+            <route>
+                <flow-ref doc:name="Roles" doc:id="fa34968c-93eb-43a7-a14a-d0ad7bc2f16e" name="sync-roles" />
+            </route>
+        </scatter-gather> [STUDIO] -->
+    <ee:transform doc:name="Status Message" doc:id="0e135d59-851f-487e-89d9-ebac09ddd7f2">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synchistoricalpurchasedata:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Scatter-Gather"]        <scatter-gather doc:name="Scatter-Gather" doc:id="813586b6-9271-4739-be29-ab36475ca64b">
+            <route>
+                <flow-ref doc:name="Historical Goods" doc:id="c8ad0d65-16e5-44c1-890e-9800f8773e43" name="sync-historical-data-goods" />
+            </route>
+            <route>
+                <flow-ref doc:name="Historical Services" doc:id="d1f490ee-b388-4f7a-97bf-816be67cae1a" name="sync-historical-data-services" />
+            </route>
+        </scatter-gather> [STUDIO] -->
+    <ee:transform doc:name="Status Message" doc:id="faf59d67-c49f-4e4e-a036-d55f81ad16c0">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncfinancialapprovers:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Financial Approvers"]        <flow-ref doc:name="Financial Approvers" doc:id="fb7ae431-3ff3-4413-8333-21a4607f3638" name="sync-financial-approvers" /> [STUDIO] -->
+    <ee:transform doc:name="Status Message" doc:id="0ee89d7f-2dab-42ba-a7d5-bb4b16b1a69b">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncgoodandservicescatalog:papi-bms-scheduler-hq-config" doc:id="a53f40da-272c-45a5-9029-36e88787f89b">
+    <!-- [STUDIO:"Catalog"]        <flow-ref doc:name="Catalog" doc:id="e9cf6086-bd88-47c7-9f5d-26377360cfe9" name="sync-catalog-data" /> [STUDIO] -->
+    <ee:transform doc:name="Status Message" doc:id="526bd689-fda6-4bdc-bb20-d1d3d66824b8">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncactualcosts:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Actual Cost"]        <flow-ref doc:name="Actual Cost" doc:id="0b2d9456-9f1b-49c8-aba9-fb35f7393b32" name="sync-actual-cost" /> [STUDIO] -->
+    <ee:transform doc:name="Status Message" doc:id="cf41123a-41bc-4c19-b772-0e9c1732382b">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synccontacts:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Contacts"]        <flow-ref doc:name="Contacts" doc:id="a5ecae52-88ba-4a44-9512-e6e4675d33c2" name="sync-contacts" /> [STUDIO] -->
+    <ee:transform doc:name="Status Message" doc:id="c7fdfc75-b062-4171-96ab-d9f1bdaf090c">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncnotifyencumbered:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Notify Encumbered"]        <flow-ref doc:name="Notify Encumbered" doc:id="6bc7b976-52f0-4d7e-bf18-563da9dbf6c1" name="sync-notify-encumbered" /> [STUDIO] -->
+    <ee:transform doc:name="Status Message" doc:id="e856d22b-d896-4201-affe-632586a0b3fa">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncregisteredexpenditure:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Registered Expenditure"]        <flow-ref doc:name="Registered Expenditure" doc:id="74fa8dd4-7c09-4804-9273-74a95af3b70e" name="sync-registered-expenditure" /> [STUDIO] -->
+    <ee:transform doc:name="Status Message" doc:id="7bc34bc7-35ed-4a4b-8051-c87489afaaec">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="get:\bmscheck:papi-bms-scheduler-hq-config">
+    <flow-ref doc:name="Bms Check" doc:id="48d3b0c8-ab1c-45c5-90e4-156c197f77d1" name="bmscheckFlow"/>
+  </flow>
+  <flow name="post:\syncpurchaserequisition:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Scatter-Gather"]        <scatter-gather doc:name="Scatter-Gather" doc:id="15cd072d-1420-4bc4-a6d4-9f9f4dcfaa88">
+            <route>
+                <ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="50ae76d7-c1a7-4704-9288-9d0757915894">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT165",
+	"action": "Approve PR line (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="0296efa8-fe64-4b61-95ab-826b448d735d" name="azurestorageFlow" />
+                <flow-ref doc:name="Approve PR Line" doc:id="d2f7332a-4e5c-47fe-a965-91891c27df11" name="sync-approve-pr-line" />
+            </route>
+            <route>
+                <ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="795235f9-a527-47f7-a1db-1d723aaa385e">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT165",
+	"action": "Cancel PR (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="0e6b4d5e-6710-4107-8e05-18b3eb312c93" name="azurestorageFlow" />
+                <flow-ref doc:name="Cancel PR" doc:id="142f71a8-2017-4231-94eb-d5c78d9c9073" name="sync-cancel-pr" />
+            </route>
+            <route>
+                <ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="2f699ff6-3e0a-4ace-bd93-301b5177aa35">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT165",
+	"action": "Cancel PR line (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="f3d140a3-48a0-4c55-ad88-8094a8f33124" name="azurestorageFlow" />
+                <flow-ref doc:name="Cancel PR Line" doc:id="a336850a-3afc-4c55-994d-121f896b233b" name="sync-cancel-pr-line" />
+            </route>
+            <route>
+                <ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="c614575f-9aed-4e2d-b2d3-a6eed1cef89e">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT165",
+	"action": "Revise PR (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="f9adf3a9-3d27-4b48-b545-d33730c21177" name="azurestorageFlow" />
+                <flow-ref doc:name="Revise PR" doc:id="63465ff8-2f1e-4a10-94f5-f2cd5b6bd7e2" name="sync-revise-pr" />
+            </route>
+        </scatter-gather> [STUDIO] -->
+    <!-- [STUDIO:"Status Message"]        <ee:transform doc:name="Status Message" doc:id="079af7f6-c60a-4434-abd6-1dd288fc4a9e">
+            <ee:message>
+                <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl" />
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="deprecated, this was for GSM" doc:id="0f3614e9-d583-4bca-88ac-bd160f78c217">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "deprecated, this was for GSM",
+  url: ""
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpurchaseorder:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Build info to be loged in Azure Table INT161"]        <ee:transform doc:name="Build info to be loged in Azure Table INT161" doc:id="1b7a6204-c359-4b0c-ba23-9c74a6bb4d3d">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT161",
+	"action": "Create PO (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]        <flow-ref doc:name="Add record in Azure Table" doc:id="f0e7e271-2b27-49a3-a33e-fad49cb53f16" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Create PO"]        <flow-ref doc:name="Create PO" doc:id="1e46160b-9e8e-4396-ad43-46d628f8fc30" name="sync-create-purchase-order" /> [STUDIO] -->
+    <!-- [STUDIO:"Status Message"]        <ee:transform doc:name="Status Message" doc:id="705b3c7b-68ca-471b-bb17-b6414974afe7">
+            <ee:message>
+                <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl" />
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="deprecated, this was for GSM" doc:id="7c556643-7a18-4137-b6ba-b54c0b65a492">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "deprecated, this was for GSM",
+  url: ""
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\revisepurchaserequisition:papi-bms-scheduler-hq-config" doc:description="19-Dec-22: JC, for troubleshooting pupose, I have added the choice. At the end, we need only here the call to Revise PR flow.">
+    <!-- [STUDIO:"Choice"]        <choice doc:name="Choice" doc:id="f735e15e-2e81-4c9e-b0ec-07b38a3cf9eb">
+            <when expression="#[attributes.queryParams.action == &quot;revisepr&quot;]">
+                <!&#45;&#45; [STUDIO:"INT165"]				<logger level="INFO" doc:name="INT165" doc:id="c81aa244-0136-4226-a4d8-f8be762b5213" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+                <ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="fef311ff-4fd6-4047-a503-4333ad4df987">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT165",
+	"action": "Revise PR (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="3e134670-9183-4140-9788-d397ad0a29a6" name="azurestorageFlow" />
+                <flow-ref doc:name="Revise PR" doc:id="774f7bad-e7fb-4215-a0e3-f978fa1f3d4b" name="sync-revise-pr" />
+            </when>
+            <when expression="#[attributes.queryParams.action == &quot;approveprline&quot;]">
+                <ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="d7b5c5e2-6842-4e92-a2ad-ea52bd9fc21b">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT165",
+	"action": "Approve PR line (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="9098306c-e7bc-4192-893d-448ae068b5f4" name="azurestorageFlow" />
+                <flow-ref doc:name="Approve PR line" doc:id="97625723-a3f7-4ea2-90bd-67edc2256f38" name="sync-approve-pr-line" />
+            </when>
+            <when expression="#[attributes.queryParams.action ==  &quot;cancelprline&quot;]">
+                <ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="c98466b9-b307-44fe-8924-7ef0d204cd68">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT165",
+	"action": "Cancel PR line (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="45d019e8-6982-4673-9bcc-ecd25fe31841" name="azurestorageFlow" />
+                <flow-ref doc:name="Cancel PR line" doc:id="5de55b87-a6cf-4e42-abea-e7073760ef7d" name="sync-cancel-pr-line" />
+            </when>
+            <when expression="#[attributes.queryParams.action ==  &quot;createpo&quot;]">
+                <ee:transform doc:name="Build info to be loged in Azure Table INT161" doc:id="eb51efd8-5820-4396-95cf-f2e2742ce689">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT161",
+	"action": "Create PO (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="6a354222-3e37-4c88-b4f5-6c9219379859" name="azurestorageFlow" />
+                <flow-ref doc:name="Create PO" doc:id="9c24709e-e559-47e7-9a0b-1f57b3fbf85d" name="sync-create-purchase-order" />
+            </when>
+            <when expression="#[attributes.queryParams.action ==  &quot;revisepo&quot;]">
+                <ee:transform doc:name="Build info to be loged in Azure Table INT161" doc:id="afc9bffc-b5a9-43ac-91de-328a57a4d7d3">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT161",
+	"action": "Revise PO (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="e1318208-64c9-4eb5-9644-f10942a18c39" name="azurestorageFlow" />
+                <flow-ref doc:name="Revise PO" doc:id="a661fb08-21d9-4404-85ca-23192f3ec3fc" name="sync-create-purchase-order" />
+            </when>
+            <when expression="attributes.queryParams.action ==  &quot;cancelpo&quot;">
+                <ee:transform doc:name="Build info to be loged in Azure Table INT161" doc:id="dbba342a-8871-4ffe-881a-f2c703c14841">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT161",
+	"action": "Cancel PO (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="f3819287-83fc-48f3-8ea1-6c16a7852dc1" name="azurestorageFlow" />
+                <flow-ref doc:name="Cancel PO" doc:id="f19c0bf3-3bd0-436a-8cb0-35d315870840" name="sync-cancel-purchase-order" />
+            </when>
+            <otherwise>
+                <ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="538f7629-c6b2-4c11-9815-4c8a18e44a55">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT165",
+	"action": "Revise PR (GMS - phase 1)",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Add record in Azure Table" doc:id="36f8393a-3e41-41bb-b5aa-33964ca44db2" name="azurestorageFlow" />
+                <flow-ref doc:name="Revise PR" doc:id="e3783090-222e-49cf-a2cb-422aaa148b97" name="sync-revise-pr" />
+            </otherwise>
+        </choice> [STUDIO] -->
+    <!-- [STUDIO:"Status Message"]        <ee:transform doc:name="Status Message" doc:id="822fe86b-5e35-4ba5-986f-13fd80aef3be">
+            <ee:message>
+                <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl" />
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="deprecated, this was for GSM" doc:id="5dcae2a6-6184-41d9-a27d-b3a79d0c70d2">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "deprecated, this was for GSM",
+  url: ""
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="get:\queue:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table" doc:id="4a8da57d-4920-4a05-89ef-f04a942e7117">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT",
+	"action": "List jobs in queue",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="09038e06-89d9-464c-8663-cadc80710f2b" name="azurestorageFlow"/>
+    <flow-ref doc:name="list jobs in queue" doc:id="6846d656-23a3-4b43-802c-32a652b8d179" name="queuingflow_listqueue"/>
+  </flow>
+  <flow name="post:\queue:application\json:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table" doc:id="fa444b62-48b0-44be-9f52-bf6c41197362">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT",
+	"action": "Add job in queue",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="4d0637a4-b1cb-4c07-b21a-7beb0815a4a9" name="azurestorageFlow"/>
+    <flow-ref doc:name="add job in queue" doc:id="eb404d36-bd1b-48f2-a3b9-e9447e53739d" name="queuingflow_additeminqueue"/>
+  </flow>
+  <flow name="post:\queueprocess:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table" doc:id="35642766-3689-4c42-a715-8c41eb467742">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT",
+	"action": "Process queue",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="9fd460ad-0b74-40ba-b271-4dba9f63d38f" name="azurestorageFlow"/>
+    <flow-ref doc:name="Process queue" doc:id="e2b79bb7-05d1-4096-9548-af9c234922e5" name="queuingflow_processqueue"/>
+  </flow>
+  <flow name="delete:\queue:application\json:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table" doc:id="b158c8b5-daba-452a-939b-2ab557eccf6c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT",
+	"action": "Delete item from queue",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="10bbff29-c8e5-475d-ae97-40985d4b572a" name="azurestorageFlow"/>
+    <flow-ref doc:name="delete item from queue" doc:id="0f5aa38e-6e38-4a42-b236-96844086b20a" name="queuingflow_deleteitemfromqueue"/>
+  </flow>
+  <flow name="post:\syncjobprofiles:application\json:papi-bms-scheduler-hq-config">
+    <!--         <ee:transform doc:name="Build info to be loged in Azure Table INT174" doc:id="8e49d239-a0d3-4586-9746-8d537b9b53fa"> -->
+    <!--             <ee:message /> -->
+    <!--             <ee:variables> -->
+    <!--                 <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0 -->
+    <!-- output application/json -->
+    <!-- -&#45;&#45; -->
+    <!-- { -->
+    <!-- 	"intid": "INT174", -->
+    <!-- 	"action": "Generic Job Profiles", -->
+    <!-- 	"status": "Manual trigger", -->
+    <!-- 	"logpayload": true, -->
+    <!-- 	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml", -->
+    <!-- 	"message": "" -->
+    <!-- }]]></ee:set-variable> -->
+    <!--             </ee:variables> -->
+    <!--         </ee:transform> -->
+    <!--         <flow-ref doc:name="Add record in Azure Table" doc:id="16591fff-63d3-49fe-adc0-612247e01fa1" name="azurestorageFlow" /> -->
+    <!-- [STUDIO:"sync-jobprofilesreferencedataFlow"]<flow-ref doc:name="sync-jobprofilesreferencedataFlow" doc:id="8ed347fb-e057-4069-8f39-4c3c5701a305" name="sync-jobprofilesreferencedataFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Transform Message"]<ee:transform doc:name="Transform Message" doc:id="d9af18a2-98bb-4089-9397-2e85c7d031f6">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  "status": "running"
+
+}&#93;&#93;></ee:set-payload>
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="INT174 moved to later phase" doc:id="a63b5e95-3762-43c2-8267-b2f8a4077901">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "moved to later phase",
+  url: ""
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <!--	<error-handler>
+            [STUDIO:"On Error Propagate"]<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="48068f18-f4ae-4397-8ab3-f7b3ace34bed">
+                <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [SUP&#93; [Int#174: &quot; ++ (attributes.queryParams.action default &quot;&quot;)++ &quot;&#93; [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="28715ef9-35b1-4dd3-9316-1130551b723b" variableName="emailSubject" />
+                <set-variable value="${email.workday2spm.fromaddress}" doc:name="emailFromAddress" doc:id="b3489a1f-b0fd-465c-a7b1-f75c562c48e4" variableName="fromAddress" />
+                <set-variable value="#[vars.globalconfigvariable.Notifications.WD.JobProfilesNotificationsToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="9ce17ccc-9cc5-4463-a2d6-8f1895f9e139" variableName="toAddress" />
+                <ee:transform doc:name="Prepare email body" doc:id="310fde19-f7d5-4de8-84e4-b66764f97ba2">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: "174",
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Error from REST API Call",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/api.xml",
+	MessageUniqueId: "45a5c366-82a5-435e-b8e8-1cee468c81fa"
+}&#93;&#93;></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <ee:transform doc:name="Create email body" doc:id="54cdc6f1-144d-47fd-ae58-4e74e695d90a">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="sendEmail" doc:id="d8a5dee6-e936-4d4d-848e-bf7821e62ff6" name="sendEmail" />
+            </on-error-propagate> [STUDIO]
+        </error-handler> -->
+  </flow>
+  <flow name="post:\syncorganization:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT365 (previoulsy INT127)" doc:id="c5efb2e5-bf00-44cf-ac39-6d33c268a6e0">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT365-1 Temp",
+	"action": "Generic Organization sync with SPM",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\gsm2spm/integrations/genericorganization/sync-genericorganization.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="ba4b8a62-2bd5-4082-95ff-382c1ccd88dd" name="azurestorageFlow"/>
+    <choice doc:name="Choice" doc:id="7ac4557a-3c85-4580-b049-91f3a4dcb69e">
+      <when expression="#[vars.eventQueryParams.action == &quot;createRun&quot;]">
+        <flow-ref doc:name="Create Run" doc:id="9fd5bc86-7a0f-4794-ad5c-0724a06c3154" name="genericorganization-create-run"/>
+      </when>
+      <otherwise>
+        <async doc:name="Async" doc:id="6b5a373c-37c6-47c9-bd20-07f5fe507ba4">
+          <flow-ref doc:name="Sync generic organization" doc:id="5b97502b-b029-44d5-8e31-c04439c5bf48" name="sync-genericorganization"/>
+        </async>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Status Message" doc:id="7474e9a7-9d47-4b72-ac9e-a8b9a51a2815">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="patch:\syncunexchangerates:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT91" doc:id="b9070a1b-bdc8-431a-9d6d-88e26377ddfb">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT91",
+	"action": "Sync unexchange rates",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": "syncCall=" ++ (attributes.queryParams.syncCall default "")
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="6b0ece43-423d-4a6a-b0cc-fdd19dfda0d7" name="azurestorageFlow"/>
+    <flow-ref doc:name="Flow Ref to sync unexchange rates" doc:id="0622e83e-d1c3-4e76-bb33-8eab819686eb" name="sync-unexchangeratesreferencedataFlow"/>
+    <ee:transform doc:name="Status Message" doc:id="a1849894-c056-4eda-b312-2fc72d1a9c0b">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+var data =Mule::p('workday.unexchangeRates.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+output application/json
+---
+{
+	"tenant": (result default[])[0],
+    "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncgenericpositions:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT366-1" doc:id="2c1020ea-b3cf-4cd5-a9e9-b20547953980">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT366-1",
+	"action": "Generic Positions",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\gsm2spm\integrations\genericpositions\sync-genericpositions.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="38316fc9-3228-4be3-abb8-d3a7f6e1f71f" name="azurestorageFlow"/>
+    <choice doc:name="Choice" doc:id="dfd7bd71-f5ec-4450-a0c4-e41eaba8fcbe">
+      <when expression="#[vars.eventQueryParams.action == &quot;createRun&quot;]">
+        <flow-ref doc:name="Create Run" doc:id="9c531c00-2705-416e-be7e-2dd69b65bef2" name="genericpositions-create-run"/>
+      </when>
+      <otherwise>
+        <async doc:name="Async" doc:id="e2593507-bbec-44ca-b629-98c34ef438f2">
+          <flow-ref doc:name="Sync generic positions" doc:id="220f0748-ccb6-4940-907c-1b04a41cd340" name="sync-genericpositions"/>
+        </async>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Status Message" doc:id="0a6c36cf-8da0-45e4-aa00-489ccd07c860">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synccustomorganization:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT175" doc:id="cb560dab-cf79-42b5-a011-f5ccdfcc7324">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT175",
+	"action": "Sync custom organization",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2sap/workday2sap-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="8e5bb9d3-fe47-46f5-aa2c-20396d9a7b53" name="azurestorageFlow"/>
+    <flow-ref doc:name="sync-customorganizationreferencedataFlow" doc:id="b779e37d-2d3d-4f2a-851c-d355122cec0e" name="sync-customorganizationreferencedataFlow"/>
+    <ee:transform doc:name="Status Message" doc:id="453ea5a2-3c72-412f-8f81-f272387f8b8e">
+      <ee:message>
+        <ee:set-payload resource="dwl/commons/messages/running-status-message.dwl"/>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpaymenttypes:papi-bms-scheduler-hq-config" doc:id="af7b1465-bd8c-4038-ac92-73c78f7aad95">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT293" doc:id="0ebc0c01-33ad-4979-a72d-d02c30ea0112">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT293",
+	"action": "Sync payment types",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2sap/workday2sap-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="f6c2a8db-ccd3-4f9c-9f2d-55db39509934" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="146e0bed-ecb3-4523-9f6f-f0d0e17dd2ed">
+      <flow-ref doc:name="sync PaymentTypes" doc:id="bf4cf9a7-37d8-4b5a-a04a-031a5448dc0b" name="syncPaymentTypesFlow"/>
+    </async>
+    <ee:transform doc:name="status" doc:id="05f00144-c148-481e-97c4-717833206cbc">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	
+  "status": "running"
+
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synccountriesandcities:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT341" doc:id="82d3ba98-20b5-45f6-846c-52e8f5ced58f">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT341",
+	"action": "Sync countries and cities",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/undss2sap/countriescities.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="dfbcadd0-437a-482e-9e82-40cf0468f168" name="azurestorageFlow"/>
+    <choice doc:name="Choice" doc:id="df6979a6-bd20-49de-8b11-1c58567f3fcf">
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;spm&quot; and vars.eventQueryParams.entity == &quot;countries&quot;]">
+        <async doc:name="Async" doc:id="fdefdfc2-3309-40dd-b7c8-87a53bd7fefd">
+          <flow-ref doc:name="Sync countries to SPM" doc:id="ebd3d4cc-0d92-462c-a83d-aeab7e855dc7" name="sync-countriesFlow"/>
+        </async>
+      </when>
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;spm&quot; and vars.eventQueryParams.entity == &quot;cities&quot;]">
+        <async doc:name="Async" doc:id="91cba876-3079-4b21-9c75-914411550fd3">
+          <flow-ref doc:name="Sync cities to SPM" doc:id="89994f55-0bac-40c3-ba35-4c135cbb9fc7" name="sync-cities"/>
+        </async>
+      </when>
+      <otherwise>
+        <async doc:name="Async" doc:id="f45695d8-4fac-43d9-83bb-2563bf4b3ed1">
+          <flow-ref doc:name="Sync countries and cities" doc:id="d09c9fde-2c41-43cc-8686-86053e5051d1" name="undss2sapConcurFlow"/>
+        </async>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Status response" doc:id="68b2d8c0-beee-4d1a-ac3f-d9d1067de15e">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\travellerprofile:papi-bms-scheduler-hq-config" doc:id="d9624c06-7a35-457b-9c4e-6ceed3eebe9d">
+    <!-- [STUDIO:"Build info to be loged in Azure Table INT327"]<ee:transform doc:name="Build info to be loged in Azure Table INT327" doc:id="135a7012-1c7a-40bb-9e26-5422aa876d21">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT327",
+	"action": "Create or update budget",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2sap/workday2sap-schedulers.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="8a6c74f9-72d3-4e0e-8255-728108427415" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Choice"]<choice doc:name="Choice" doc:id="74219477-9d86-4d8d-a25f-6e6e11b16094">
+            <when expression="#[vars.eventQueryParams.targetSystem == &quot;spm&quot;&#93;">
+                <flow-ref doc:name="Sync traveller profile to SPM" doc:id="bb44bc38-525f-4ad3-ae71-2901c5c8b54c" name="sync-travellerprofileFlow" />
+            </when>
+            <otherwise>
+                <flow-ref doc:name="traveller profile" doc:id="d9367713-3102-4516-bf15-2323b13194fa" name="createTravellerProfile-flow" />
+            </otherwise>
+        </choice> [STUDIO] -->
+    <!-- [STUDIO:"status"]<ee:transform doc:name="status" doc:id="228ad073-8d2b-4c91-b757-a5c13769e8b3">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"status": "Success"
+}&#93;&#93;></ee:set-payload>
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="status1" doc:id="e3d639a4-fc91-4394-a6ba-27e6a197c7c8">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "decommissioned"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synccostcenterandfunds:papi-bms-scheduler-hq-config" doc:id="a97b2e6f-faee-433f-ba11-c03136c3cbbf">
+    <!-- [STUDIO:"Build info to be loged in Azure Table INT328"]<ee:transform doc:name="Build info to be loged in Azure Table INT328" doc:id="5187044f-f7c0-449d-bb00-f05cb2f031a8">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT328",
+	"action": "Sync costcenter and funds",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/costcenterandfunds/costcenterandfunds.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="c9f15b7a-c2cf-453d-b7f3-15fcfa0f8e58" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Async"]<async doc:name="Async" doc:id="02c1fbe6-4155-4328-84f8-3939f74acdd8">
+            <flow-ref doc:name="sync costcenter and funds" doc:id="c1083193-ba41-43c9-a17a-4292f3949507" name="costcenterandfunds-flow" />
+        </async> [STUDIO] -->
+    <!-- [STUDIO:"status"]<ee:transform doc:name="status" doc:id="bf447534-1142-498e-94e8-97c384d5c4cd">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	
+  "status": "running"
+
+}&#93;&#93;></ee:set-payload>
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="status1" doc:id="14ee40c2-e4ed-409e-8f24-985f402c092a">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	
+  "status": "decommissioned"
+
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncdangerpayareas:papi-bms-scheduler-hq-config" doc:id="54152318-97db-49b7-a198-4d5d0d4d15cb">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT351" doc:id="5395ffb6-e1f4-427b-b02a-a8c672967eb7">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT351",
+	"action": "Sync danger pay areas",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/icsc2sap/integration/syncdangerpayareas/syncDangerPayAreas.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="0cd4be85-6c8f-4b26-b7a3-75b13d5912be" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="b4d5d803-a498-4599-895d-560f32c70c6e">
+      <flow-ref doc:name="sync danger pay areas" doc:id="d97409d8-22ae-4002-9abe-f8b29ee37a64" name="syncDangerPayAreas-flow"/>
+    </async>
+    <ee:transform doc:name="status" doc:id="e12918e1-5cc4-4bae-b33d-7ea06c798e70">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	
+  "status": "running"
+
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncgradedemergencies:papi-bms-scheduler-hq-config" doc:id="9bca78d2-59e3-40dc-a63c-71547854aeee">
+    <choice doc:name="Choice" doc:id="6586385f-7f6b-42cd-84b4-3b2f03236e1f">
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;one&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT335" doc:id="afc42d6c-97e8-4172-86a0-a2b6a77aa18c">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT335",
+	"action": "Sync graded emergencies to ONE",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/ems2one/integrations/gradedemergencies/sync-gradedemergencies.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="41ae3538-e276-4338-a870-8bd7336722e0" name="azurestorageFlow"/>
+        <async doc:name="Async" doc:id="04ed6eac-8ee2-43f1-bcbd-29628c5a5572">
+          <flow-ref doc:name="sync graded emergencies to one" doc:id="b4eeb238-a573-4713-8fcf-0d444e7a6f60" name="syncGradedEmergenciesToOne"/>
+        </async>
+      </when>
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;sap&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT352" doc:id="cace455c-bc3b-44ea-99fd-0d5d4b0803c3">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT352",
+	"action": "Sync graded emergencies to SAP",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/ems2sap/integrations/syncgradedemergencies/syncGradedEmergencies.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="74051497-5d26-4c66-889a-7056ad7a8e5e" name="azurestorageFlow"/>
+        <async doc:name="Async" doc:id="d0733897-e199-43c7-afd3-6dbbaa78cf12">
+          <flow-ref doc:name="Sync graded emergencies" doc:id="bd74a93a-ac0b-4e29-ae4a-47c95ab3ef3c" name="syncGradedEmergencies-Flow"/>
+        </async>
+      </when>
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;spm&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT352" doc:id="2dd6a7c8-ebae-40ff-9868-11dee246772a">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "INT352",
+    "action": "Sync graded emergencies to SPM",
+    "status": "Manual trigger",
+    "logpayload": false,
+    "file": "/papi-bms-scheduler-hq/src/main/mule/ems2spm/syncEmergencies.xml",
+    "message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="d65b045f-2711-477c-92ac-7e6609cb1c66" name="azurestorageFlow"/>
+        <async doc:name="Async" doc:id="7d0f0e67-159e-489a-8524-eb78aef67738">
+          <flow-ref doc:name="Sync graded spm" doc:id="7b0057d2-357d-4811-8f76-6997859d458e" name="syncGradedEmergenciesToSpm"/>
+        </async>
+      </when>
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;wd&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT187" doc:id="e9b33c25-ca4d-4b86-af1e-a8564fac4f59">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "INT187",
+    "action": "Sync graded emergencies to Workday",
+    "status": "Manual trigger",
+    "logpayload": true,
+    "file": "/papi-bms-scheduler-hq/src/main/mule/ems2workday/ems2workdayScheduler.xml",
+    "message": "syncCall=" ++ (attributes.queryParams.syncCall default "")
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="bee0b962-5b26-4c49-ba5b-0cb3bbf98310" name="azurestorageFlow"/>
+        <async doc:name="Async" doc:id="df0476d9-0962-43c0-ad01-319fdead656b">
+          <flow-ref doc:name="Sync graded wd" doc:id="8afa0a86-158a-47b4-8799-a9411fc13bb2" name="syncEmergencyToWorkday"/>
+        </async>
+      </when>
+      <otherwise>
+        <async doc:name="Async" doc:id="57a702f9-bd32-4a19-a08c-c913a06df559">
+          <flow-ref doc:name="Flow fef ems to system" doc:id="7eb50a7f-4adf-41f3-97e4-33b3363b61d9" name="ems2system-schedulerFlow"/>
+        </async>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Response status" doc:id="0ed3c79c-ab79-4725-8c83-493f49f8406c">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synctravellistdutystation:papi-bms-scheduler-hq-config" doc:id="17e49928-1c89-4225-ae11-f0894bd61332">
+    <!-- [STUDIO:"Build info to be loged in Azure Table INT345"]<ee:transform doc:name="Build info to be loged in Azure Table INT345" doc:id="0acdf772-2eaf-4fd9-9112-31cfd204c603">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT345",
+	"action": "Sync travel list duty station",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/travelListDutyStation/travelListDutyStation.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="0b12e337-3253-43fb-ba88-b31797f26ad6" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Async"]<async doc:name="Async" doc:id="d3b8cf21-c772-4609-a8a0-24cbf4d2da2d">
+            <flow-ref doc:name="sync travel list duty station" doc:id="6bf407bd-31de-404a-b140-b0d007c5e04a" name="TravelListDutyStaion-flow" />
+        </async> [STUDIO] -->
+    <!-- [STUDIO:"status"]<ee:transform doc:name="status" doc:id="492a5641-63fe-4478-9f50-be8419ef3a17">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	
+  "status": "running"
+
+}&#93;&#93;></ee:set-payload>
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="Response body status" doc:id="5d693915-cd5f-4090-9de1-5251b8e7a089">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "decommissioned"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncorderinvoice:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Build info to be loged in Azure Table INT329 - REPLACED BY 1052"]<ee:transform doc:name="Build info to be loged in Azure Table INT329 - REPLACED BY 1052" doc:id="a74c2016-7113-4ed7-8d69-3d305ca6fce4">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT329",
+	"action": "Sync order invoices",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2workday/orderinvoice.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="94119ae0-1d2f-4327-b871-e6b85fc2319a" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"sync order invoice"]<flow-ref doc:name="sync order invoice" doc:id="5543c68f-6b00-4600-bd25-f64186b83351" name="orderinvoiceFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Response body status"]<ee:transform doc:name="Response body status" doc:id="b146f115-413a-4461-9a81-f2590ea4646f">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  "status": "running"
+}&#93;&#93;></ee:set-payload>
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="Response body status1" doc:id="1572dc8b-855a-4ebc-861d-9cfdacb1735d">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "decommissioned"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncOrgUnitHierarchy:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT330" doc:id="e11c2ad4-da9f-4378-abc5-7e73feb7cd0d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT330",
+	"action": "Sync org unit hierarchy",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2sap/workday2sap-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="b7029e39-60ab-4921-b74c-e5dc7d3ddf20" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="1b7adc1a-7eed-407a-b79c-92cf00745b50">
+      <flow-ref doc:name="Sync Org Units Hierarchy Sap" doc:id="5673f4a8-ac0f-4726-91c5-179920942969" name="sync-orgunitshierarchy-sap"/>
+      <ee:transform doc:name="Build info to be loged in Azure Table INT480" doc:id="10ca07aa-989e-4c68-9856-2cb57492d0fa">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT480",
+	"action": "Send GSM Organization Units Hierarchy to Cvent",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2cvent/integrations/orgunitshierarchy/sync-orgunitshierarchy.xml",
+	"message": ""
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <flow-ref doc:name="Add record in Azure Table" doc:id="c9ca43a3-e8b1-445e-bf6d-fd99a3db6e6e" name="azurestorageFlow"/>
+      <flow-ref doc:name="Sync Org Units Hierarchy Cvent" doc:id="afcfe65a-b40a-49d1-a4f8-10790405e27c" name="sync-orgunitshierarchy-cvent"/>
+    </async>
+    <ee:transform doc:name="status" doc:id="be5d2a4d-e924-4907-99fc-f2031efd064c">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\kninvoice:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT483" doc:id="47842b5e-c08d-4fa4-9ec4-60703dfb4f8d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT483",
+	"action": "Read PDF files from KN Azure and upload them in ONE Network",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/kn2one/invoicedocument.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="aedbf4a4-e85b-4525-be7c-9dd023e463bc" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="55094763-4c94-436d-a3cd-7d2040a1a7ba">
+      <flow-ref doc:name="Post Invoice Document" doc:id="73653774-c588-4cb4-ba3d-47305a10f96a" name="invoicedocumentFlow"/>
+    </async>
+    <ee:transform doc:name="Response body status" doc:id="efd15da7-8b82-4bf9-8aef-56e3cd4341fb">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncorchestratorcheckfiles:papi-bms-scheduler-hq-config">
+    <flow-ref doc:name="Orchestrator Flow Check Files" doc:id="055ad8c3-45e1-4710-a424-f9ebe9e81743" name="orchestratorFlowCheckFilesInFolder"/>
+    <ee:transform doc:name="Response body status" doc:id="802bc0b1-730a-4af5-9d95-00e24af59059">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncorchestratormanagejobsqueue:papi-bms-scheduler-hq-config">
+    <flow-ref doc:name="Orchestrator Flow Manage Jobs" doc:id="d8a175e1-014c-4cca-9e55-b78ff8006083" name="orchestratorFlowManageJobsInQueue"/>
+    <ee:transform doc:name="Response body status" doc:id="f09e0442-4167-40fb-b741-503a61f6cbdb">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprocessazurefactoryjobs:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT372,3,5,104" doc:id="1988abac-75e4-48d7-acfe-117a00f0150a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT372-3-5-104",
+	"action": "Sync generic azure factory to one",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="39356c17-7f4a-4c73-b5f0-9611296c10a7" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="56e5311b-5243-49e4-85a8-57fd388eec7c">
+      <flow-ref doc:name="Process Azure Jobs Flow" doc:id="b58dd169-8bce-4403-aa86-7ce9f9530550" name="processAzureFactoryJobsFlow"/>
+    </async>
+    <ee:transform doc:name="Response body status" doc:id="856b28a8-31d5-4734-865a-b10d2aea099e">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncorgunitscvent:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Build info to be loged in Azure Table INT480"]<ee:transform doc:name="Build info to be loged in Azure Table INT480" doc:id="7da98b43-861e-4fe2-814e-ca5d4edd87b9">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT480",
+	"action": "Send Workday Org Units Hierarchy to Cvent",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2cvent/integrations/orgunitshierarchy/orgunitshierarchy.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="e2434f93-b850-471a-87d5-fb72d97a6eec" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Async"]<async doc:name="Async" doc:id="474cdfaf-433b-42a3-8d4d-9041ec78e840">
+            <flow-ref doc:name="Sync Org Units Hierarchy to Cvent" doc:id="e88e8ef7-d94b-4bef-825d-f4980d159636" name="sync-orgunitshierarchy-cvent" />
+        </async> [STUDIO] -->
+    <ee:transform doc:name="Response body status" doc:id="b01ed3bb-9b56-4b42-b677-00334fd1f539">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "decommissioned"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprocessShippingInstructions:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Do not add record in Azure Table , the flow will add it only if there are files to process (this is to limit the number of records in the azure table)"]<logger level="INFO" doc:name="Do not add record in Azure Table , the flow will add it only if there are files to process (this is to limit the number of records in the azure table)" doc:id="8d8c3b15-2475-486b-b085-323383e7396b" /> [STUDIO] -->
+    <async doc:name="Async" doc:id="474bf82a-98e7-47f8-a8fb-feb0cd0ebef6">
+      <flow-ref doc:name="Process one2ff shipping instructions flow" doc:id="d6b1814e-87e8-4dfa-9052-74f1fbbc325c" name="one2ff-shippinginstructions-scheduler"/>
+    </async>
+    <ee:transform doc:name="Response body status" doc:id="35e4c5fa-7345-4dac-88cf-fafaaedeeeca">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\traveldelinquency:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Build info to be loged in Azure Table INT472"]<ee:transform doc:name="Build info to be loged in Azure Table INT472" doc:id="4c3aaa21-0a48-450c-8d52-936e3dd301f6">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT472",
+	"action": "Send reminders to Workers for those Approved Requests in SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/traveldelinquency/traveldelinquency.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="9940b164-459a-45f2-88d3-7546aef81ac0" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Travel Delinquency Flow"]<flow-ref doc:name="Travel Delinquency Flow" doc:id="502d398b-357d-4be4-a99e-9ac2ed43a739" name="traveldelinquencySubFlow" /> [STUDIO] -->
+    <ee:transform doc:name="Response body status" doc:id="9a435ea3-2c7c-466a-9154-7b1fb9ce841a">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "decommissioned"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncresultframework:papi-bms-scheduler-hq-config">
+    <!-- [STUDIO:"Build info to be loged in Azure Table INT503"]<ee:transform doc:name="Build info to be loged in Azure Table INT503" doc:id="4aef9a19-c8a7-42c7-8ce2-d6dfe512b026">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT503",
+	"action": "Pull all expected result framework outputs from SPM to CVENT",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/spm2cvent/resultframework/resultframework.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+            </ee:variables>
+        </ee:transform> [STUDIO] -->
+    <!-- [STUDIO:"Add record in Azure Table"]<flow-ref doc:name="Add record in Azure Table" doc:id="29b3303a-7e24-4bc7-b790-9d3d43757e0c" name="azurestorageFlow" /> [STUDIO] -->
+    <!-- [STUDIO:"Async"]<async doc:name="Async" doc:id="7b71f581-bfa1-44da-927c-abdd137bd5f8">
+            <flow-ref doc:name="Sync Expected Result Framework" doc:id="33624080-3c34-42e4-a60d-575c83c218a2" name="sync-expected-result-framework" />
+        </async> [STUDIO] -->
+    <!-- [STUDIO:"Response body status"]<ee:transform doc:name="Response body status" doc:id="9b256254-1d50-406f-8079-6c08c4dadef6">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  "status": "running"
+}&#93;&#93;></ee:set-payload>
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    <ee:transform doc:name="Response body status1" doc:id="0776df70-03c9-4df2-992a-43e0d6e50900">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "decommissioned"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synccustomfieldorgsetup:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT500" doc:id="0b5b550a-d273-4860-a6e5-013e5273a821">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT500",
+	"action": "Sync custom field org setup from GSM to CVENT",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2cvent/integrations/customfieldorgsetup/sync-customfieldorgsetup.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="0c71a58a-1f79-4c7f-ba16-b5e5e7842d9d" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="565e5493-a123-4075-9d0c-9fdbb65d4445">
+      <flow-ref doc:name="Sync Custom Field Org Setup" doc:id="3b7c1ee3-7228-473d-aa83-b7402361af1b" name="sync-customfieldorgsetupFlow"/>
+    </async>
+    <ee:transform doc:name="Response body status" doc:id="a6d37766-55a4-4715-8c9c-708695469129">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synclocations:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT423" doc:id="90a5d450-a507-4e29-9945-8a6a9e012b1a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT423",
+	"action": "Sync office locations from Workday to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2sap/integrations/officelocations/sync-officelocations.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="50a7a543-7f61-4a3a-9cdc-19f8e36a3c52" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="52b3f1e3-dd38-49fe-8af7-ecac44a20a96">
+      <flow-ref doc:name="Sync Office Locations" doc:id="965a50eb-eb6a-4fc2-bd01-1a6497b86c48" name="sync-officelocations"/>
+    </async>
+    <ee:transform doc:name="Response body status" doc:id="d6b446f2-6d33-4ae4-8542-d4c0b1b8ac95">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncworkerdata:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="edacfa13-3eb0-4446-a4e3-88800392475e">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT126c",
+	"action": "Sync worker data from GSM to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2spm/integrations/workerdata/sync-workerdata.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="f4f318e9-7b61-49bf-bae5-ba6c895093ce" name="azurestorageFlow"/>
+    <choice doc:name="Choice" doc:id="7ea68f25-5d54-4ff0-a9f0-21ec5e6e98d6">
+      <when expression="#[vars.eventQueryParams.action == &quot;createRun&quot;]">
+        <flow-ref doc:name="Create Run" doc:id="d469317a-5d33-40a2-bb79-54a239d15163" name="workerdata-create-run"/>
+      </when>
+      <otherwise>
+        <async doc:name="Async" doc:id="d8ca5e71-500c-4dcc-adb2-353cb7274ee1">
+          <flow-ref doc:name="Sync worker data" doc:id="70418b2f-3f26-478f-a95a-a1d56b3d91ac" name="sync-workerdata"/>
+        </async>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Response body status" doc:id="9a03c966-0aab-4a4c-8967-845d97f54d68">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncexchangerates:papi-bms-scheduler-hq-config">
+    <choice doc:name="Choice" doc:id="201760e1-7c38-4777-82c6-e170b32ed808">
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;cvent&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT90-AA+" doc:id="bd639cdc-250c-4d3b-b77d-7e37e821c846">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "INT90-AA+",
+    "action": "Sync Gsm exchange rates to Cvent",
+    "status": "Start scheduler",
+    "logpayload": false,
+    "file": "/papi-bms-scheduler-hq/src/main/mule/gsm2cvent/integrations/exchangerates/sync-exchangerates.xml",
+    "message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="d9545890-f479-40fc-85bb-b049df7f5e54" name="azurestorageFlow"/>
+        <async doc:name="Async" doc:id="85b6b005-7c58-440d-a684-4ffc6bf03dfc">
+          <flow-ref doc:name="Flow to sync exchange rates" doc:id="da351f96-3a38-4fc4-bd4e-5e50d7503d7a" name="sync-exchangerates"/>
+        </async>
+      </when>
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;spm&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT90-AA+" doc:id="a4200c84-26e1-4c1d-89f3-bb20285aa641">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT90-AA+",
+	"action": "Sync Gsm exchange rates to Spm",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/exchangeratesreferencedata/sync-unexchangeratesreferencedata.xml",
+	"message": "syncCall=" ++ (attributes.queryParams.syncCall default "")
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="f175287e-e6ac-4bc3-9d0a-9c6b7e8f0568" name="azurestorageFlow"/>
+        <async doc:name="Async" doc:id="b7ac86f4-d439-4721-86ad-719759e471c9">
+          <flow-ref doc:name="Flow to sync exchange rates" doc:id="58779dae-eddf-43ad-9886-07b4d7f6cbd8" name="sync-unexchangeratesreferencedataFlow"/>
+        </async>
+      </when>
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;sap&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT90-AA+" doc:id="3a4237eb-612c-4ce9-bf87-02e562e8ce89">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT90-AA+",
+	"action": "Sync Gsm exchange rates to Sap",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2sap/integrations/exchangerates/sync-unexchangeRatesToSap.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="6519ac7b-f9a3-408a-a4a7-73295b7997d2" name="azurestorageFlow"/>
+        <async doc:name="Async" doc:id="ccb1b943-f9b4-4128-921d-f31cfbbd5916">
+          <flow-ref doc:name="Flow to sync exchange rates" doc:id="e1e4221e-ebad-4a49-a1a8-8558bc14cf54" name="sync-unexchangeRatesToSAP"/>
+        </async>
+      </when>
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;one&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT90-AA+" doc:id="4ddb7a68-56b5-4f22-b7b9-58dbf0e2be78">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT90-AA+",
+	"action": "Sync Gsm exchange rates to One",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2one/integrations/unexchangereferencedata/sync-unexchangerates.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="b223b43b-5193-45be-87f5-8a5d289d92db" name="azurestorageFlow"/>
+        <async doc:name="Async" doc:id="95bc91cb-5b49-45ce-ad79-c52469b5be62">
+          <flow-ref doc:name="Sync exchange rates to One" doc:id="44f3520c-8de8-4165-aced-318eca00fb2a" name="sync-unexchangeratesToOne"/>
+        </async>
+      </when>
+      <when expression="#[vars.eventQueryParams.targetSystem == &quot;wd&quot;]">
+        <choice doc:name="Choice" doc:id="b24ab1b2-0e5b-4f96-86da-41b48eec3f65">
+          <when expression="#[vars.eventQueryParams.system == &quot;status&quot;]">
+            <ee:transform doc:name="Build info to be loged in Azure Table INT90-AA+" doc:id="c285dda8-9fa1-4a0e-a3b5-294a3925267a">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT90-AA+",
+	"action": "Sync exchange rates",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2workday/currency-conversion-rates-write.xml",
+	"message": "system=" ++ (vars.eventQueryParams.system default "") ++ "donotusequeue=" ++ (vars.eventQueryParams.donotusequeue default "")
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="Add record in Azure Table" doc:id="70111383-85b0-4b04-ab6e-58152e4b8354" name="azurestorageFlow"/>
+            <flow-ref doc:name="Check Workday job status" doc:id="32b08f5c-5bc9-4482-9502-021d57afddd9" name="get-workday-job-status"/>
+          </when>
+          <otherwise>
+            <ee:transform doc:name="Build info to be loged in Azure Table INT90-AA+" doc:id="c1d703e7-791d-4d44-97ab-c27786dbd8b0">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT90-AA+",
+	"action": "Sync Gsm exchange rates to Workday",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2workday/currency-conversion-rates-write.xml",
+	"message": "system=" ++ (vars.eventQueryParams.system default "") ++ "donotusequeue=" ++ (vars.eventQueryParams.donotusequeue default "")
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="Add record in Azure Table" doc:id="e8b06eb3-2ccf-4901-8415-8654a06777fa" name="azurestorageFlow"/>
+            <async doc:name="Async" doc:id="32d7db2c-7ffe-4d91-87c8-5640bcd5ea26">
+              <flow-ref doc:name="Sync exchange rates to Wd" doc:id="d903e63a-467f-4789-b25f-4c4ec0fdcc81" doc:description="25-Jan-23: Jerome Carton. Call new un exchange rates conversion for Workday&#10;5-May-23: Jerome Carton. Call a new flow to use the queuing system" name="currency-conversion-rates-addjobinqueue"/>
+            </async>
+          </otherwise>
+        </choice>
+      </when>
+      <otherwise>
+        <async doc:name="Async" doc:id="553e6666-06c3-4538-9a81-28fef286e897">
+          <flow-ref doc:name="Flow Reference gsm to system" doc:id="97f269d8-c230-4438-ae28-5bd6c51b1620" name="gsm2system-exchangerates-scheduler"/>
+        </async>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Response body status" doc:id="b509eb29-9f70-4a68-9464-1f7c8dc411ce">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpaymentmethods:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT293AA" doc:id="fd66fedb-0c5e-4f90-9348-eaeeade5ddec">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT293AA",
+	"action": "Sync payment method updates",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="6405f8bc-5b3a-4c91-a04b-1aad78b6c8df" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="0ceb2b31-feeb-4be9-9550-a85b7cf4da35">
+      <flow-ref doc:name="payment methods flow reference" doc:id="ab6700ed-32d2-443b-a825-3bd37fadd2e7" name="payment-methods-subflow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="8d797fcd-09fa-4f7a-ab45-843baa567c5e">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncawardsclosures:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1078" doc:id="013eb117-f084-4581-aee6-127fb9d5ce5c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1078",
+	"action": "Send award closure updates from GSM to CEM",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="4820d54f-03f9-4853-af83-562bf89384ee" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="82e12a73-15bd-4e81-85f9-c7fec8e9f67c">
+      <flow-ref doc:name="award closure updates from gsm to cem" doc:id="2d902cb6-7505-479a-943c-e6b190bcd5ba" name="award-closures-flow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="e4dd527a-8b68-4ea7-8f05-234962e472f9">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncdelegations:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1079" doc:id="46cd4ede-0be6-4074-97d2-980aa6486172">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1079",
+	"action": "Synchronize Delegation of Authority between GSM and SPM",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/delegations/delegations.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="d4e5e36b-0477-4a8e-b2c4-f648d6240139" name="azurestorageFlow"/>
+    <async doc:name="async" doc:id="7f4467c1-486a-4055-992d-c43c49cd6f4b">
+      <flow-ref doc:name="flow reference to sync delegations flow" doc:id="d0139bc9-51f3-4f45-8994-46c13cfa88c1" name="sync-delegations-flow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="fa3abc77-014a-4ffd-b295-3b7a2a2aad37">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncawardnumbers:papi-bms-scheduler-hq-config" doc:id="9686a37e-3128-42ed-be1a-bf81a11431c1">
+    <ee:transform doc:name="build info to be loged in azure table INT1071" doc:id="2db23c9b-3ba5-4ff7-b05d-e3bcc7cf87ab">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1071",
+	"action": "Send award number updates from GSM to CEM",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="9d08f76b-81ba-46ca-bd1e-e342713cda08" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="e45192d7-4070-40f0-8100-c07f718d3952">
+      <flow-ref doc:name="award numbers updates from gsm to cem" doc:id="5dc509dd-e1ea-42a5-9a46-3e0c952a16ef" name="award-numbers-flow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="87995a06-9bc2-4df1-91b7-a224343a586d">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncstafftravelerprofiles:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be logged in Azure Table INT1046" doc:id="49198484-8b6a-4d43-8b92-561ab9b436a3">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1046",
+	"action": "Sync Staff Traveler Profiles",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/staffTravelerProfiles/staffTravelerProfiles.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="1f92c503-60a0-4146-a6d0-787327445073" name="azurestorageFlow"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;intId&quot; : &quot;1046&quot;,&#10; &quot;intName&quot;: &quot;staffTravelerProfiles&quot;,&#10; &quot;batchId&quot;: uuid()&#10;}]" doc:name="event queryparams" doc:id="786bbb31-ba49-4c8f-9e9a-4f9511e16b48" variableName="eventQueryParams"/>
+    <async doc:name="Async" doc:id="48273ade-9005-4773-9993-ff08ef39fee0">
+      <flow-ref doc:name="gsm concur sync staff traveler profiles flow" doc:id="839821c1-069f-4f5e-86b6-46089c349939" name="gsm-concur-synctravelerprofiles-flow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="9e9d1a48-ec1a-46b2-af67-5e3722c8adb6">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncfxdeals:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT504" doc:id="cd9ad75c-4462-4c55-89db-0c356edc1e01">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT504",
+	"action": "Insert Coupa Fx Deals to GSM",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/coupa2gsm/integrations/fxdeals/sync-fxdeals.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="8d2f9d89-cbaf-4208-b8c3-536cc253abb1" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="342c08dd-8207-4951-8713-deb043e3a5b4">
+      <flow-ref doc:name="Sync Fx Deals" doc:id="7e848163-3027-4b51-a670-6ec1e3909f27" name="sync-fx-deals"/>
+    </async>
+    <ee:transform doc:name="Response body status" doc:id="cf125c1e-e360-4b41-80c9-2c246ce9112b">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpayments:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT1067" doc:id="7bbf01ad-7d6f-4f66-99ce-5b65fb7c2998">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1067",
+	"action": "Insert Coupa Payments to GSM",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/coupa2gsm/integrations/payments/sync-payments.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="67023030-3f96-4a83-9537-f7aac67e6f73" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="6fb87e47-6508-4390-a298-cc455b437809">
+      <flow-ref doc:name="Sync Payments" doc:id="8f5e2239-b1bf-4760-bf6b-224256744ef3" name="sync-payments"/>
+    </async>
+    <ee:transform doc:name="Response body status" doc:id="0025fdba-16fd-4493-860b-33a3f2617fff">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synctermdeposits:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT1066" doc:id="fc634439-7977-425b-b353-4eb1240a0ddd">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1066",
+	"action": "Insert Coupa Term Deposits to GSM",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/coupa2gsm/integrations/termdeposits/sync-termdeposits.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="dd8db453-d809-45bb-b8b9-572f76d497be" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="109d6e0f-cbc0-4ef6-b464-4108358f1030">
+      <flow-ref doc:name="Sync Term Deposits" doc:id="754d6a39-bf62-4ba6-a35b-1c72494bb09a" name="sync-term-deposits"/>
+    </async>
+    <ee:transform doc:name="Response body status" doc:id="b2229fa3-290a-478b-8471-0adf1436c1e0">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncstaffdependanttravelerprofiles:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be logged in Azure Table INT1047" doc:id="0694bfc1-f6e7-4c2d-a916-bb01e1f6db76">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1047",
+	"action": "Sync Staff Dependent Traveler Profiles",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/staffDependantTravelerProfiles/staffDependantTravelerProfiles.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="c2070404-f8c4-41d9-888f-577b3b55ecd1" name="azurestorageFlow"/>
+    <set-variable value="#[output application/java&#10;---&#10;{&#10; &quot;intId&quot; : &quot;1047&quot;,&#10; &quot;intName&quot;: &quot;staffDependantTravelerProfiles&quot;,&#10; &quot;batchId&quot;: uuid()&#10;}]" doc:name="event queryparams" doc:id="ad1e7ef9-1b75-4070-b65f-e60a0dde65c7" variableName="eventQueryParams"/>
+    <async doc:name="Async" doc:id="48f75a83-d0a2-4ed9-a2f8-bffe4acfa0b0">
+      <flow-ref doc:name="gsm concur sync staff dependent traveler profiles flow" doc:id="03ef6b68-2118-4499-8e8a-0d5e6dc69927" name="gsm-concur-synctravelerprofiles-flow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="320230fe-92ee-48a4-b9b2-c01b89a7a8f9">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprojectorganizations2concur:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT328AA" doc:id="0ef54810-f244-4af6-bfe7-7eff0ac67519">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT328AA",
+	"action": "Sync project organizations",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="a326a6fe-d769-4896-a18b-9840da653119" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="d79f4c87-b303-4e33-b867-9c3b6a3ada2f">
+      <flow-ref doc:name="project organizations to concur flow reference" doc:id="dd51163b-6318-485f-9e42-365e543bf4f0" name="project-organizations-to-concur-subflow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="483fff71-9411-4d57-a237-a11b44a2a761">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncexpenditureencumbrances:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="Build info to be loged in Azure Table INT27AA" doc:id="d7f34b41-4b01-4ca3-8f2a-55b0d30ebe5f">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT27AA",
+	"action": "Sync Expenditure Encumbrance Data",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/expenditureencumbrances/expenditureencumbrances.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="7267b165-5f9f-4810-941f-882deb417878" name="azurestorageFlow"/>
+    <flow-ref doc:name="Flow expenditure encumbrance" doc:id="ad338991-8710-4d70-b3c0-22890b0498ba" name="expenditureencumbrances-process-flow"/>
+    <ee:transform doc:name="Response body status" doc:id="2e7ac246-5492-4381-8b1b-29a14a4335a6">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncporeceipts:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT1035" doc:id="c0588c30-43e1-4e64-bd4f-702192d9eae4">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1035",
+	"action": "Sync po receipts from Workday to GSM",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/poReceipts/poReceipts.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="acc45727-4d7d-4b76-8534-b1fb62616abf" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="73c7a520-76a3-4916-ad69-5e62c0955a72">
+      <flow-ref doc:name="create po receipts" doc:id="3578c3c3-304a-4f83-bb92-69298514e19d" name="request-create-po-receipts"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="bd5bf3c7-f149-4d57-a11a-f01bedd2111b">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "status" : "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncstaffmeetingparticipants:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT481AA" doc:id="2111125c-fba3-4977-97f2-bfd6fbb721cf">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT481AA",
+	"action": "Sync staff meeting participants from gsm to cvent",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="414fa202-5f14-470a-97e4-7a2802ea79da" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="03d03ae6-9244-43f0-b4e0-b0a6753d86b2">
+      <flow-ref doc:name="staff meeting participants to cvent flow reference" doc:id="fafe5f17-283d-4db0-b660-0e3e5281600b" name="staffmeetingparticipants-subflow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="b5f0b9f7-0976-40a5-ad9b-efc9090a3796">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synctravelprofilestospm:papi-bms-scheduler-hq-config" doc:id="e40effad-8d70-4ffc-8793-8ff6f5126988">
+    <ee:transform doc:name="build info to be logged in azure table INT327bAA" doc:id="0fa49468-a73a-4b9b-a1bf-ef3cbc538b00">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT327bAA",
+	"action": "Synchronize Travel Profile Updates between Azure and SPM",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="0099a200-fec3-41de-832c-d3ca4305625e" name="azurestorageFlow"/>
+    <async doc:name="async" doc:id="03248d53-337b-4809-aa0d-9cbc8e7f6cad">
+      <flow-ref doc:name="flow reference to sync travel profiles to spm flow" doc:id="9bbfa44f-1b89-482b-b294-e62b3f3698fe" name="sync-travel-profiles-to-spm-flow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="91647bd0-a89b-42e2-81f5-54a51cafa0ff">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncdelinquenttravelrequestflagging:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1056" doc:id="46076b7e-684f-420a-992e-e2720d7c651d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1056",
+	"action": "Sync Delinquent Travel Request flagging from GSM to Concur",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/delinquentTravelRequestFlagging/delinquentTravelRequestFlagging.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="7e32c15d-5549-4062-b7ff-c8ad727bdd0d" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="2f8b8469-a008-49f7-8f5d-4c3f9f32a7b4">
+      <flow-ref doc:name="delinquent travel request flagging implementation" doc:id="c011d3ef-d2d6-481a-9eb6-9dc0e7ab3605" name="delinquent-travel-request-flagging-implementation"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="8c836286-cc63-401a-9030-6da9221590c9">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncnonstaffmeetingparticipants:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1052" doc:id="a2400da0-070e-427a-98ab-c86f29a25a6c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1052",
+	"action": "Sync Non Staff Meeting Participants from GSM to CVENT",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nonStaffMeetingParticipants/nonStaffMeetingParticipants.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure Table" doc:id="99991815-4190-4496-85dc-7a7bed49e723" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="f9dae3f4-1d52-420a-a81e-fa900752d123">
+      <flow-ref doc:name="non staff meeting participants subflow" doc:id="41d19a17-26a5-4a60-aa02-2140edb8bde3" name="nonstaffmeetingparticipants-subflow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="e51b1d06-204e-4f3c-9280-d4ad40edfe8a">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncnsmpsuppliersinboundprimary:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1048" doc:id="91a91dea-e9d5-45fe-91b5-382a1a3e782a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1048",
+	"action": "Sync NSMP Suppliers from CVENT to GSM",
+	"status": "Manual trigger primary",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nsmpSuppliersInbound/nsmpSuppliersInboundPrimary.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="bb8d07e6-7df0-4093-b7a9-509b17a36b95" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="df23087c-821a-4963-8f03-7c59403a3ebf">
+      <flow-ref doc:name="nsmp suppliers inbound primary flow implementation" doc:id="1ee92d30-904f-416a-9ace-f3803b565613" name="nsmp-suppliers-inbound-primary-flow-implementation"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="ba91f618-090e-4a74-9c2e-ca5bcf5e7fda">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncnsmpsuppliersinboundsecondary:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1048" doc:id="524ec00d-2081-4391-a6c5-6fdb47b5c438">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1048",
+	"action": "Sync NSMP Suppliers status update from GSM to CVENT",
+	"status": "Manual trigger secondary",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nsmpSuppliersInbound/nsmpSuppliersInboundSecondary.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="c97a5338-8665-4c67-b5c4-1c69e5bdc9fb" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="02984515-3d0f-4f45-ab17-12a1329bb194">
+      <flow-ref doc:name="nsmp suppliers inbound secondary flow implementation" doc:id="2d8ca069-be5f-4d81-abfe-948b9cf66dc6" name="nsmp-suppliers-inbound-secondary-flow-implementation"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="f585f977-1061-4115-ad44-9839994ec101">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncnsmpsuppliersoutbound:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1049" doc:id="6bcfffac-d1c7-4ec5-9d9a-9ffda5e37aae">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1049",
+	"action": "Sync NSMP Suppliers from GSM to CVENT",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nsmpSuppliersOutbound/nsmpSuppliersOutbound.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="e1cd2dd9-64ce-4670-928a-1869ff48e029" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="1db12e81-5f9e-4b22-a2f6-50a7490d33e3">
+      <flow-ref doc:name="nsmp supplier outbound implementation" doc:id="20c6b6de-445f-4cce-ba97-39bd5a051128" name="nsmp-supplier-outbound-implementation"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="0c3794fe-943a-4fe3-851a-b841e18009f8">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpaymentmethodbankaccounts:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1053" doc:id="09ec3b6c-7cea-4748-b0ff-e95ba9cac65b">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1053",
+	"action": "Sync Payment Method and Bank Accounts from GSM to Concur",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/paymentMethodBankAccounts/paymentMethodBankAccounts.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="69f271a5-a6ff-4000-a34c-4c900a6944a1" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="f397e392-fbf5-491b-a826-183f1213b80e">
+      <flow-ref doc:name="payment method bank accounts implementation" doc:id="c3c3fdae-cfad-4b2a-9217-96d3ea59276f" name="payment-method-bank-accounts-implementation"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="085c305d-28af-4b2f-a883-762165a5a625">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprojectapprovers2concur:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1054" doc:id="cd8a420e-a3d7-444a-9443-0bf274d16150">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1054",
+	"action": "Sync Project Approvers from GSM to Concur",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/projectApprovers2Concur/projectApprovers2Concur.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="5abab8f1-f1e3-4697-a867-8967240909ef" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="22275967-af47-49d9-9a51-826760a869f2">
+      <flow-ref doc:name="project approvers to concur implementation" doc:id="7026958c-34fe-4168-b52d-af13fbd28019" name="project-approvers-to-concur-implementation"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="01c409fb-ca60-4d0e-960c-dba05fc12bf6">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncnsmptravelerprofiles:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1050" doc:id="95e4e3d9-00df-4462-aca8-adbf31344cdd">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1050",
+	"action": "Sync nsmp Traveler Profiles from CVENT to Concur",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nsmpTravelerProfiles/nsmpTravelerProfiles.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="916db415-2d6a-4289-a378-b8cfa77bac46" name="azurestorageFlow"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;intId&quot; : p(&quot;integrationId.1050&quot;),&#10; &quot;intName&quot;: &quot;nsmpTravelerProfiles&quot;,&#10; &quot;batchId&quot;: uuid()&#10;}]" doc:name="event queryparams" doc:id="7c8b261d-ff3b-4c69-8d38-5f99e164d542" variableName="eventQueryParams"/>
+    <async doc:name="Async" doc:id="33e004b9-497b-4614-ab78-244bab304301">
+      <flow-ref doc:name="cvent to concur synctravelerprofiles flow" doc:id="01ce827b-c64d-405e-992a-7e6f20835a50" name="cvent-concur-synctravelerprofiles-flow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="d30be98d-febf-4098-9ea5-d7bb92c4595f">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncnonstafftravelerprofiles:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1051" doc:id="397df12f-f9aa-4ea1-9a78-427afa4c9b72">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1051",
+	"action": "Sync Non Staff Traveler Profiles from CVENT to Concur",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nonStaffWorkforceTravelerProfiles/nonStaffWorkforceTravelerProfiles.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure Table" doc:id="25e8deac-a830-4486-86fa-9122e4b06401" name="azurestorageFlow"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;intId&quot; : p(&quot;integrationId.1051&quot;),&#10; &quot;intName&quot;: &quot;nonStaffTravelerProfiles&quot;,&#10; &quot;batchId&quot;: uuid()&#10;}]" doc:name="event queryparams" doc:id="30674a8f-6d54-42a5-a241-52e4cd41213a" variableName="eventQueryParams"/>
+    <async doc:name="Async" doc:id="eb8d8f02-87af-46d9-bd36-f2fcfe41c47a">
+      <flow-ref doc:name="cvent to concur synctravelerprofiles flow" doc:id="a136c9b7-6253-4bb7-9f74-319602a5505e" name="cvent-concur-synctravelerprofiles-flow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="82c7bbaa-051a-4dce-9f61-f240a8e1dc6b">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="get:\syncporeceipts:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1035" doc:id="49601742-1556-4176-acf8-0e2d9efe8f06">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1035",
+	"action": "Update PO Receipts status from GSM to Workday",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/poReceipts/poReceipts.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="a13a8d74-6d8f-4343-9000-9e5d29056ecf" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="4eea4361-f48b-410e-90e7-ea006909cb49">
+      <flow-ref doc:name="get po receipts status" doc:id="64e2633a-bef7-4d08-ba0b-253d8fc6f76f" name="request-get-po-receipts-status"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="dc60e404-f699-46b0-b5fd-17d92901f9e1">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "status" : "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpopaymentsandinvoices:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="read and set variables" doc:id="cb7f5492-d101-41c1-99bf-d41053509249">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+/*
+* 20250827 - shubham singh - intId variable creation
+*/
+output application/json
+---
+Mule::p('integrationId.1037')]]></ee:set-variable>
+        <ee:set-variable variableName="poNumber"><![CDATA[%dw 2.0
+/*
+* 20250624 - shubham singh - poNumber variable creation
+*/
+output application/json
+---
+attributes.queryParams.poNumber default ""]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="build info to be loged in azure table INT103" doc:id="ea2fa1f1-ed6a-4dcb-b698-c5d922b0c3b0">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1037",
+	"action": "Sync po payments and invoices from GSM to Workday",
+	"status": "Start Adhoc",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncPoPaymentsAndInvoices/syncPoPaymentsAndInvoices.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="5ff5ead1-e0d8-4a5d-9acc-f9c65e609c54" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="aa62c3d3-2e94-423e-bb13-69b8a793b3a8">
+      <flow-ref doc:name="sync po payments and invoices bms papi call subflow flow reference" doc:id="16175fb8-a4b3-4d84-b2f1-515a3c7910ed" name="sync-po-payments-and-invoices-bms-papi-call-subflow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="3c9bca78-7ab5-4c21-ac42-24c835f8cc36">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncawards:papi-bms-scheduler-hq-config" doc:id="6c737518-a9ae-4bf9-8b01-d53e08595868">
+    <ee:transform doc:name="build info to be logged in azure table INT103-2AA" doc:id="9933690d-40d2-4d2f-a671-eb078d06b936">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT103-2AA",
+	"action": "Synchronization of Awards between GSM and Workday",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsmAwardsToWorkday/gsmAwardsToWorkday.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="9a0004c6-34ea-4e2e-9e45-37af00f21873" name="azurestorageFlow"/>
+    <async doc:name="async" doc:id="53c5bdac-8a44-424d-835d-543813a7b4a5">
+      <flow-ref doc:name="flow reference to sync gsm awards to workday flow" doc:id="c79737c4-633e-4789-9247-fcb1d6d6562d" name="sync-gsm-awards-to-workday-flow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="2d9d5ee2-b7ae-4928-87f8-4ae31bc406d3">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+	output application/json
+	---
+	{
+	  "status": "running"
+	}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprojectapprovers2cvent:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1055" doc:id="12a8e18f-6bbd-4710-9056-083b64dd2e0c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1055",
+	"action": "Sync Project Approvers from GSM to CVENT",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/projectApprovers2CVENT/projectApprovers2CVENT.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure Table" doc:id="4cc16195-927f-4379-9c63-be4df0638d4a" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="81025a6f-042a-4576-a26a-3a9f461565f8">
+      <flow-ref doc:name="project approvers to cvent subflow" doc:id="35778bc9-a012-4853-b9f1-de7224dd37e0" name="project-approvers-to-cvent-subflow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="9cf8272d-020b-4d86-b141-057b2d13984c">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpocreationstatus2concur:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int301aa" doc:id="51266bcc-30aa-4198-9f5a-5deca54dda3d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT301AA",
+	"action": "Sync Purchase Order Creation Status from GSM to Concur",
+	"status": "Manual Trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/purchaseOrderStatus2Concur/purchaseOrderStatus2Concur.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="9332fcbb-b653-416e-9392-d42498fd3c2b" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="88160ec3-f541-4ebf-abed-c96a69eace2d">
+      <flow-ref doc:name="po creation status to concur flow reference" doc:id="a970853e-d2d2-438d-aebe-351f43c3ffc6" name="po-creation-status-to-concur-implementation"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="29c60ef0-5100-4722-86e3-1ac08ff67df9">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncupdatewdbpstep:papi-bms-scheduler-hq-config" doc:id="493a0f66-21a1-4402-94da-141cbcbc6e45">
+    <ee:transform doc:name="build info to be loged in azure table INT1032/1034" doc:id="40b208c5-6133-4622-9210-e0956a446b43">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1032/1034",
+	"action": "Sync business process step update from GSM to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workdayBpStepUpdate/workdayBpStepUpdate.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="d4ba3f81-7c4f-4489-879f-2de56034cd41" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="159aeee9-9cfe-486a-8a1b-124bd4b28bfe">
+      <flow-ref doc:name="workday business process step update flow reference" doc:id="cd2ccc4c-8f6b-443e-ac60-5429fd5ddb93" name="workday-business-process-step-update-subflow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="975bda21-7648-4d06-b22a-dd592154b58c">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="get:\syncpurchaseitem:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1086" doc:id="d2bb2450-cc2c-407e-b33a-96e44872b0ad">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1086",
+	"action": "Update purchase items status from GSM to Workday",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/purchaseItem/purchaseItem.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="8701e10c-b865-43f9-84fa-91c17c846824" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="add record in azure table" doc:id="a37bedd4-cfb2-437c-99e3-5754e39c676f" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="33d0f09b-84c2-4b43-abb5-6a09bdd4406e">
+      <flow-ref doc:name="request get purchase items status" doc:id="0dfad113-d4a9-48ee-9fea-0346e55e0b7a" name="request-get-purchase-items-status"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="36ae4e51-09c3-4543-a774-fa541b6e034d">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "status" : "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpurchaseitem:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT1086" doc:id="bce705c6-a9f2-4134-a83e-f2f7b0cc5dcd">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1086",
+	"action": "Sync Purchase Items from Workday to GSM",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/purchaseItem/purchaseItem.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="68202038-e2c9-49ca-a8c2-46afe760656f" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="add record in azure table" doc:id="c6b77828-1748-487b-a34d-2b94ce769d64" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="35776cf6-4795-424d-a939-069daea5bccf">
+      <flow-ref doc:name="request create purchase items" doc:id="e6559b1e-e22c-4b95-844c-23963fb34e03" name="request-create-purchase-items"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="ca038b8b-c593-4bf3-9135-1da5bb47f916">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "status" : "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprojectstasksawards2cvent:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int496aa" doc:id="af2ff60d-d162-4688-82dd-9c559a4e59b8">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT496AA",
+	"action": "Sync Projects Tasks and Awards from Azure to CVENT",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/projectsTasksAwards2CVENT/projectsTasksAwards2CVENT.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure Table" doc:id="c5ebfc64-73f9-4c6a-a1a3-db5bc00c88ac" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="db9aa2c8-d0b3-42a0-a208-77c5e87df567">
+      <flow-ref doc:name="projects-tasks-awards-implementation" doc:id="fe27a7eb-afd8-47a2-a077-9c3aac408158" name="projects-tasks-awards-implementation"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="0d03decb-79bb-4021-8468-44fb17ff4f07">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="get:\synclocationdata:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1088" doc:id="6efd3d23-ee2e-490a-92fe-15044e2297ed">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1088",
+	"action": "Update location data status from GSM to Workday",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncLocationData/syncLocationData.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="362b0a94-653d-4781-9591-7675e8ec0846" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="add record in azure table" doc:id="b8fa81c2-e03c-4985-be25-c80bd8e96f23" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="164b5983-956b-438b-9f3b-1e70ff2e2808">
+      <flow-ref doc:name="get location data status" doc:id="abc24018-1c7f-4268-8130-122907e219a7" name="request-get-location-data-status"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="3ad238b1-6321-4361-ab4d-ea5f19d126b2">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synclocationdata:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT1088" doc:id="6899e671-7fc7-4152-9304-7a61c7116c45">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1088",
+	"action": "Sync location data from Workday to GSM",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncLocationData/syncLocationData.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="c6e497b5-426f-467b-a695-47a2f04dc4d5" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="add record in azure table" doc:id="d8979894-d22f-4d75-8a4a-0fd70855abfa" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="4955e34c-3ef2-4463-a7c7-c5b80f46cc0f">
+      <flow-ref doc:name="request to send location data" doc:id="a9331b55-25ec-4a42-8af7-1c246b89f57b" name="request-post-location-data"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="54b6f4d3-1289-40be-971f-b7cb37bf9395">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprocurementservicecostsretrievalprimary:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1058" doc:id="cffaf64d-92a5-4899-a980-985afd5a2ec6">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1058",
+	"action": "Sync Event Procurement Service Cost from Azure DB to GSM",
+	"status": "Manual trigger primary",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/eventProcurementCosts2Cvent/eventProcurementCosts2CventPrimary.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="fab72c00-4dd0-4ebd-b565-6294bcaf09b4" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="b03bd8c4-738b-4f17-ae3c-98097b49f680">
+      <flow-ref doc:name="procurement service cost retrieval primary flow implementation" doc:id="bdf1606f-0483-4c13-abca-990a5479c448" name="event-procurement-costs-2-cvent-primary-flow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="5e81196b-6c6b-403c-a4a2-098bfb201b9c">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprocurementservicecostsretrievalsecondary:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1058" doc:id="2179ec75-669e-4681-8c90-8db3ea459b18">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1058",
+	"action": "Sync Event Procurement Service Cost update status from GSM to CVENT",
+	"status": "Manual trigger secondary",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/eventProcurementCosts2Cvent/eventProcurementCosts2CventSecondary.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="33364ca9-dfd9-4d1c-9e14-52f19b6c1307" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="82418e80-6b3e-44ab-8b0d-85d84f7d1030">
+      <flow-ref doc:name="procurement service cost retrieval secondary flow implementation" doc:id="9b84605f-3170-48c0-bf5a-6665e0235fd1" name="event-procurement-costs2-cvent-secondary-flow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="f5a2ba9e-24d6-497a-990e-a1840f618376">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncsuppliers:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="initial variables" doc:id="a74a2f2d-b78b-4979-843e-7a518fd0edbe">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="vendorNumber"><![CDATA[%dw 2.0
+/*
+* 20250717 - shubham singh - vendorNumber variable creation
+*/
+output application/json
+---
+attributes.queryParams.vendorNumber default ""]]></ee:set-variable>
+        <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+/*
+* 20250717 - shubham singh - vendorNumber variable creation
+*/
+output application/json
+---
+attributes.queryParams.intId default null]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="5fe329f8-84fa-4389-9830-8c9a3b1f85a4">
+      <when expression="#[vars.intId == &quot;1042&quot;]">
+        <ee:transform doc:name="build info to be loged in azure table INT1042" doc:id="4f19b2f9-c87d-4b44-93a2-b0f8b5aab250">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1042",
+	"action": "Sync suppliers from GSM to One",
+	"status": "Start Adhoc",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncSuppliers/syncSuppliers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </when>
+      <when expression="#[vars.intId == &quot;1041&quot;]">
+        <ee:transform doc:name="Build info to be logged in Azure Table INT1041" doc:id="ee0447ec-ecfd-4b05-aa37-0ba09b0e8ae8">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1041",
+	"action": "Sync Suppliers from GSM to Workday",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncSuppliers/syncSuppliers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="invalid intid received" doc:id="33833602-1281-4a95-a4f5-b2920a1fef03" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Invalid IntId Received&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="e7907f3f-b7c6-404c-9fe9-3f5e56309539" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="add record in azure table" doc:id="2e940d5a-0ac5-48ae-bbc0-463ad9ed56b4" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="2ce75638-7824-469c-9ddc-a392c48d5f43">
+      <flow-ref doc:name="sync suppliers bms papi call subflow flow reference" doc:id="928dd586-12bc-4d76-a523-01d1cf5dd96e" name="sync-suppliers-bms-papi-call-subflow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="7d06594a-a181-4113-833e-c01a164b9db7">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "status" : "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpoclosure:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="read and set variables" doc:id="b0e367c3-bd13-44b6-a724-969c46c73f34">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+/*
+* 20250827 - shubham singh - intId variable creation
+*/
+output application/json
+---
+Mule::p('integrationId.1038')]]></ee:set-variable>
+        <ee:set-variable variableName="poNumber"><![CDATA[%dw 2.0
+/*
+* 20250708 - shubham singh - poNumber variable creation
+*/
+output application/json
+---
+attributes.queryParams.poNumber default ""]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="build info to be loged in azure table INT103" doc:id="8a241048-bcc2-475b-aa02-6a82431c6864">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1038",
+	"action": "Sync PO closure from GSM to Workday",
+	"status": "Start Adhoc",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncPoClosure/syncPoClosure.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="90b24878-1869-4a70-a7fc-1351fd6cc000" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="a33c0db1-b6fb-4c15-b6a4-11b456b092f0">
+      <flow-ref doc:name="sync po closure bms papi call subflow flow reference" doc:id="7f0f27a2-6c74-484b-b797-60b4fe11d234" name="sync-po-closure-bms-papi-call-subflow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="91f4c3de-5fce-422d-a193-ff6eeaa30ce6">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncprojects:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT24-2-AA+" doc:id="a44fd37f-169a-4294-b76a-61b99c3914d5">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT24-2-AA+",
+	"action": "Sync projects from GSM to WD",
+	"status": "Primary manual trigger",
+	"logpayload": false,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="4d0450c5-55c2-430e-94a5-21a5fb97bd50" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="90e2b5f7-e314-4a88-8f35-f4e8516fc461">
+      <flow-ref doc:name="sync projects from gsm to wd" doc:id="6327d140-24e0-4d88-ba99-1cd36d520bdd" name="sync-projects-subflow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="1825d6cc-3d7e-4caa-9d7b-fbcaee286d9b">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncsecprojects:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT24-2-AA+" doc:id="b42b55bd-9574-4b5b-9a48-9fdb4eafd18e">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT24-2-AA+",
+	"action": "Sync projects from GSM to WD",
+	"status": "Secondary manual trigger",
+	"logpayload": false,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="78398122-f2c2-40d9-b64a-6cee720bde2e" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="acccf926-3493-4a36-9cd3-e7e6d0caa9ca">
+      <flow-ref doc:name="sync sec projects" doc:id="57161ec4-12d3-4bf4-9a71-248a50601ec2" name="sync-sec-projects-subflow"/>
+      <ee:transform doc:name="build info to be loged in azure table INT25-2-AA+" doc:id="9fdbf83e-ced2-4f6c-911a-6aa1d2fcb58b">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT25-2-AA+",
+	"action": "Sync workplan tasks from GSM to WD",
+	"status": "Primary trigger",
+	"logpayload": false,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <flow-ref doc:name="add record in azure table" doc:id="534e7c06-3318-4cd3-859c-03816d3e39de" name="azurestorageFlow"/>
+      <flow-ref doc:name="sync workplan tasks subflow" doc:id="b3309707-7434-4095-b389-894f43e17ade" name="sync-workplan-tasks-subflow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="ae4aa1c8-0f00-46db-a787-15de30403a95">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncsecworkplans:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT25-2-AA+" doc:id="0f81899f-edca-4b7c-8b39-35f59322bbc3">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT25-2-AA+",
+	"action": "Sync workplan tasks from GSM to WD",
+	"status": "Secondary manual trigger",
+	"logpayload": false,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="5ea5a5d0-e9b4-410c-bf75-599b40ea92c4" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="88e5576a-6577-4af3-aa8b-879a599398ad">
+      <flow-ref doc:name="sync sec workplan tasks from gsm to wd " doc:id="d629bfa0-dd4f-4666-a536-80c5f0bc4d50" name="sync-sec-workplan-tasks-subflow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="45dd3e1b-fb17-46c2-a08f-145ade6b14c9">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncworkplans:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT25-2-AA+" doc:id="ced85f21-446a-4ac3-9491-21e62cc42d19">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT25-2-AA+",
+	"action": "Sync workplan tasks from GSM to WD",
+	"status": "Primary manual trigger",
+	"logpayload": false,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="38aecc73-e564-481e-9183-812a5d703f25" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="dffb4a86-e8f4-464b-8e67-27410396a324">
+      <flow-ref doc:name="sync workplan tasks from gsm to wd" doc:id="a67a4c8c-b05a-4427-8670-e326a5913d35" name="sync-workplan-tasks-subflow"/>
+    </async>
+    <ee:transform doc:name="async response" doc:id="16d4f4af-0f7e-49da-b67f-4c4b24573580">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncitempriceupdate:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table INT1043" doc:id="5fb5f08f-f262-4fe2-b72c-7392792c08b5">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+/*
+ * 20250722 - snehith pabba -  initial file drafted for INT-1043
+ */
+output application/json
+---
+{
+	"intid": "INT1043",
+	"action": "Sync item price update from GMS to ONE",
+	"status": "Manual Trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncItemPriceUpdate/syncItemPriceUpdate.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="ea50a67b-b8f2-44fe-bada-b4c145f21c86" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="add record in azure table" doc:id="4b47e8b6-1b73-4aec-8f06-9c34d4bc78ab" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="ad33cf22-c286-49ac-9cee-573f055ac6d5">
+      <flow-ref doc:name="request to send item price update" doc:id="e06ff82d-08d7-4d4b-91ab-90aa8d539a3d" name="request-post-item-price-update"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="7096632e-2ed3-487e-92f9-bec4c77eb265">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="get:\syncfreightinvoicestatus:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table INT1039" doc:id="b92a03f5-9222-4eb8-bbf4-9ce9699d8982">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1039",
+	"action": "Update Freight Invoices status from GSM to One",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncFreightInvoices/syncFreightInvoices.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="aef9cd03-2060-4239-90ce-e293f2b3934e" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="6f860542-4def-4345-81a3-fc22db146f54">
+      <flow-ref doc:name="get freight invoices status" doc:id="75e77c93-3edb-4aa5-ac95-8080c4e88bb8" name="request-get-freight-invoices-status"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="dc166d1a-307a-45a0-81e3-26db88bcc357">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\processoneoutbound:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be loged in azure table" doc:id="ef087d77-9cf0-4016-a7c3-91ac2ef96f2d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": p('genericOneOutbound.integrationId'),	
+	"action": "Process one outbound from One",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/processOneOutbound/processOneOutbound.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="4807bd41-4497-4625-b14d-896f6ba312f3" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="3c41a5a3-19e6-41d9-8813-a201d6761aad">
+      <flow-ref doc:name="process one outbound" doc:id="d6c6de15-39db-4f9a-8e0a-8dc1d55ef5cc" name="request-process-one-outbound"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="f45bc39b-1dc1-43c3-9bb3-93926ebb4e96">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\traveltieback:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table 498" doc:id="f0dfd80b-2555-4f05-8811-a040f55e7a98">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT498",
+	"action": "Travel Tieback to Sap Concur and Cvent",
+	"status": "Manual trigger secondary",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/traveltieback/traveltieback.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="e2350dce-2c94-41c5-822c-52e2f05255e4" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="ed918ac0-08e4-4cdd-a1fd-49ea956e63fb">
+      <choice doc:name="Choice" doc:id="8612cba5-eabf-414c-b0a8-099576eb4a8b">
+        <when expression="#[vars.eventQueryParams.&quot;action?&quot; == &quot;flow1&quot;]">
+          <async doc:name="Async" doc:id="1c669c28-0636-498d-9efc-dc34a1675b8b">
+            <flow-ref doc:name="Travel Tieback Flow1" doc:id="a4106375-abc9-4a90-973b-751fb53d2baf" name="traveltieback-flow1"/>
+          </async>
+        </when>
+        <when expression="#[vars.eventQueryParams.&quot;action?&quot; == &quot;flow2&quot;]">
+          <async doc:name="Async" doc:id="07c5b5cf-64c7-401f-bf24-d3b7bbb051ff">
+            <flow-ref doc:name="Travel Tieback Flow2" doc:id="998142c0-60db-4ecd-8958-427aff4fd5eb" name="traveltieback-flow2"/>
+          </async>
+        </when>
+        <when expression="#[vars.eventQueryParams.&quot;action?&quot; == &quot;status&quot;]">
+          <async doc:name="Async" doc:id="202d7aed-a06d-45d8-a57a-6cb896f9f719">
+            <flow-ref doc:name="Travel Tieback Job Status" doc:id="5b0c0445-3fad-4895-ab7f-fdbabc594b7b" name="traveltieback-cvent-job-status"/>
+          </async>
+        </when>
+      </choice>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="0c54dc53-7c2c-459d-b575-7589dc11c7f5">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\syncpaymentstatus:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1059" doc:id="7f8f83df-58eb-4089-8a0b-93df6fed49a1">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1059",
+	"action": "Sync Payment Status from GSM to Concur",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/paymentStatus/paymentStatus.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure Table" doc:id="d68bf27a-bb56-42df-b612-998b9035de68" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="478026e0-5cf1-4b0c-9537-9ae76eb4f5f3">
+      <flow-ref doc:name="payment status to concur" doc:id="068b60f5-4f0b-44af-8c7d-45a70e09bba1" name="payment-status-to-concur-implementation-flow"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="a1e3ed15-6417-4cfa-ac1a-092f68a4ec11">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+  </flow>
+  <flow name="post:\synccventcontacts:papi-bms-scheduler-hq-config" doc:id="4e5ad762-1481-4d5b-b8b9-a4f8d5a493ae">
+    <ee:transform doc:name="build info to be logged in azure table int1108" doc:id="a7f7c0f5-3b49-4ee7-8882-46d5fb967c76">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1108",
+	"action": "Sync contacts Cvent to Entra ID",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/cvent2entraid/syncCventContacts.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure Table" doc:id="74cd0e38-6af3-46b0-88c5-744b4b9a212d" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="a9586b0c-6d08-4e85-a8b0-7272ff5d658c">
+      <flow-ref doc:name="sync cvent contacts to entra id" doc:id="f7b1e6ad-b713-4d06-9e87-835b15e813d5" name="sync-contacts"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="b8d01f5a-66c3-46a5-84ad-6febeeb72dbe">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "success"
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="2c752e59-c0e9-46e9-bd0b-6c2ded9318fd">
+        <ee:transform doc:name="response body status" doc:id="968f22ec-f7c3-4656-a27b-3b5efc535c0c">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "error"
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <flow name="post:\syncemployeedata:papi-bms-scheduler-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int1106" doc:id="908d3e5f-e384-4da9-8a2e-b5f9244e6c3c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1106",
+	"action": "Sync employee data from GSM to Workday",
+	"status": "Manual trigger",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure Table" doc:id="837f5027-96f2-4d6b-8e0a-28e1099cf97c" name="azurestorageFlow"/>
+    <async doc:name="Async" doc:id="923f8595-ac27-4eae-97bb-f932513c527a">
+      <flow-ref doc:name="Sync Employee Data" doc:id="7c26d0af-77cb-4889-a94e-84f1fd586426" name="request-papi-bms-core-sync-employee-data"/>
+    </async>
+    <ee:transform doc:name="response body status" doc:id="dc8d2a50-136a-4bdf-9701-135b67152b0c">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "success"
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+	<flow name="post:\syncawardfundsavailable:papi-bms-scheduler-hq-config" doc:id="624a6109-7939-4e59-95d6-4ba2af18ec53" >
+		<ee:transform doc:name="build info to be loged in azure table INT1073" doc:id="9d960d83-f3ab-4388-af4e-e737c22dba7e" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1073",
+	"action": "Send award funds available from GSM to CEM",
+	"status": "Manual trigger",
+	"logpayload": true,
+	"file": "API\Process-API\src\papi-bms-scheduler-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="add record in azure table" doc:id="ec131ac1-1a5f-4cf4-b7d6-5dae009a1bcd" name="azurestorageFlow" />
+		<async doc:name="Async" doc:id="1d6e8c40-52f6-4204-a795-144951d18cf5" >
+			<flow-ref doc:name="award funds available updates from gsm to cem" doc:id="ff2ec58a-fc6c-48d2-9c67-b796f2b4f445" name="award-fundsAvailable-flow" />
+		</async>
+		<ee:transform doc:name="async response" doc:id="19bf77c4-66ce-459e-8692-96036c61bcf7" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "running"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</flow>
+</mule>

@@ -1,0 +1,1 @@
+select * from XXWHO_PO_INVOICE_OUTBOUND_STG WHERE BATCH_ID = :batchId

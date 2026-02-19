@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd">
+	<flow name="sync-customfieldorgsetupFlow" doc:id="ce443d7a-8508-441c-b04e-b6b45030a611" >
+		<set-variable value="${file::queries/gsm2cvent/customfieldorgsetup/orgsetup-gsm-select.sql}" doc:name="gsmDbQuery" doc:id="4416a088-2ace-45a0-a3dc-de00688fa985" variableName="gsmDbQuery" />
+		<flow-ref doc:name="Read from GSM Database" doc:id="a64d9520-5645-4482-96ae-8e8396171197" name="read-from-gsm-db-temporary" />
+		<http:request method="POST" doc:name="call processAzureFactoryJobs in papi-connector" doc:id="9cb01fea-f3aa-433b-ae90-91e6bd52dd9b" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.processOrgSetup.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+	</flow>
+	<sub-flow name="read-from-gsm-db-temporary" doc:id="b04e08b7-f234-4073-bef9-bf238536460c" >
+		<logger level="INFO" doc:name="Logger" doc:id="a382a7fa-2d67-40b1-9c02-f9fa4fe8ea5c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Execute query &quot; ++ vars.gsmDbQuery as String &#10;}]" />
+		<db:select doc:name="Select data" doc:id="b07379d4-c712-40c4-a9ff-ffb964983d68" config-ref="Database_Config_oracle500" transactionalAction="NOT_SUPPORTED" >
+			<db:sql ><![CDATA[#[vars.gsmDbQuery]]]></db:sql>
+			<db:input-parameters ><![CDATA[#[{
+	'xCorrelationId': correlationId,
+	'p_run_id': vars.runId,
+	'dateincluded': ""
+}]]]></db:input-parameters>
+		</db:select>
+		<logger level="INFO" doc:name="Logger1" doc:id="71a8c240-6d00-456f-98c5-94e15ce94137" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Execute query completed&quot; &#10;}]" />
+	</sub-flow>
+</mule>

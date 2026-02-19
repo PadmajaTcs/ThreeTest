@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sockets="http://www.mulesoft.org/schema/mule/sockets" xmlns:batch="http://www.mulesoft.org/schema/mule/batch"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	 xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd
+http://www.mulesoft.org/schema/mule/sockets http://www.mulesoft.org/schema/mule/sockets/current/mule-sockets.xsd">
+	<flow name="delete-Flow" doc:id="b9240741-c772-4f8d-9850-4e6cf1597b57" >
+		<ee:transform doc:name="input data" doc:id="af43c234-4f76-4822-93ab-060a40b904c2">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="listId"><![CDATA[%dw 2.0
+output application/java
+---
+attributes.queryParams.listId]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="token flow" doc:id="edb7fb4a-1d51-4773-9349-98d7be34090b" name="getToken-flow"/>
+		<try doc:name="Try" doc:id="a9cad08a-9283-4293-856f-ad4bf1b0850f">
+			<http:request method="DELETE" doc:name="Request to sap to delete records" doc:id="35606676-31a9-45f1-b07f-e05dbe5f61fd" config-ref="SAPConcur_HTTP_Request_configuration" path="${sap.concur.path.delete}">
+						<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+						<http:uri-params><![CDATA[#[output application/java
+---
+{
+	listId : vars.listId
+}]]]></http:uri-params>
+					</http:request>
+				<error-handler>
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="349f8991-ee14-497c-b85b-7346eac7a201">
+					<ee:transform doc:name="accumulate error response" doc:id="9d750cc8-93be-4f44-8740-21e6274f693d">
+								<ee:message>
+						</ee:message>
+								<ee:variables>
+							<ee:set-variable variableName="errors"><![CDATA[%dw 2.0
+output application/json
+---
+error.errorMessage.payload default error.description]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+		<ee:transform doc:name="targetId" doc:id="99404a46-35bb-41d7-9daa-d55e2f6dbd26">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+//14062024-bugfix-93334
+
+---
+if(attributes.statusCode == 204)
+{
+    "targetId": vars.listId 
+} else vars.errors 
+]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+	</flow>
+	<flow name="getToken-flow" doc:id="b259ce1d-7862-4802-ba71-2148caa46ab9" >
+		<http:request method="GET" doc:name="Request to objectStore to fetch the token" doc:id="3f747f6c-4189-4ca1-b9f3-835e432c7b19" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.sap.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.sap.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"objecttype": p('objecstoretypes.orgUnitHierarchy.token.type'),
+	"action": p('objecstoretypes.orgUnitHierarchy.token.action')
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="store access token" doc:id="8518d53e-6888-4cf8-b74e-9242ae268800" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="accessToken" ><![CDATA[%dw 2.0
+output text/plain
+
+---
+("Bearer" ++ " " ++ payload.objectproperties.access_token[0]) ]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+	</flow>
+	<flow name="create-Flow" doc:id="446bf8ae-ea33-4335-bf44-d657cb33efdd" >
+		<ee:transform doc:name="input data" doc:id="4bd27dba-bc31-49ba-a9d6-eb3c1ce821f4" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="inputData" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+				<ee:set-variable variableName="accessToken" ><![CDATA[%dw 2.0
+output text/plain
+---
+attributes.headers.accessToken]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="token flow" doc:id="2cdb202d-755c-47cb-a61c-5e483085f63a" name="getToken-flow" />
+		<ee:transform doc:name="setting the data for insert" doc:id="e238d8f3-4646-430e-bb79-3c2b4157d2a2">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.inputData]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+		<try doc:name="Try" doc:id="1626e02e-6509-4101-96ce-79b758a6a298" >
+			<http:request method="GET" doc:name="get all items from SAP Concur" doc:id="a07e18a5-fd85-44af-8748-2ccdac855908" config-ref="SAPConcur_HTTP_Request_configuration" path="${sap.concur.path.children}">
+				<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+				<http:uri-params><![CDATA[#[output application/java
+---
+{
+	"listId" : payload.listId
+}]]]></http:uri-params>
+				<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"shortCode" : payload.shortCode
+}]]]></http:query-params>
+			</http:request>
+			<choice doc:name="Choice" doc:id="709ee0cc-3984-4bf7-870a-24666ab3c278" >
+				<when expression='#[((vars.inputData.shortCode default "") != "") and ((payload.content[0].id default null) == null)]'>
+					<http:request method="POST" doc:name="Request to sap to insert records" doc:id="8c2f94ff-59c4-45e1-b29d-8eb18b3534cd" config-ref="SAPConcur_HTTP_Request_configuration" path="${sap.concur.path.insert}">
+				<reconnect count="3" />
+						<http:body ><![CDATA[#[vars.inputData]]]></http:body>
+						<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+			</http:request>
+				</when>
+				<when expression='#[vars.inputData.shortCode == ""]'>
+					<ee:transform doc:name="response when shortCode is empty" doc:id="7cb5c4af-ec11-45f6-baa1-a0dfe409f950" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="errors" ><![CDATA[%dw 2.0
+output application/json
+---
+"shortCode contains an empty value"]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<otherwise >
+					<set-payload value='#[%dw 2.0&#10;output application/json&#10;&#10;---&#10;{&#10;    "id": payload.content[0].id&#10;}]' doc:name="target id of  existing record" doc:id="91dd6c65-dfa5-4cb5-a7b4-6ca5f2c814d9" />
+				</otherwise>
+			</choice>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="dff3c280-3107-4c40-b42b-628ad04ad3cf" >
+					<ee:transform doc:name="error" doc:id="5d2f8d7a-a622-41c9-b187-650ca2ea498b">
+						<ee:message>
+						</ee:message>
+						<ee:variables>
+							<ee:set-variable variableName="errors"><![CDATA[%dw 2.0
+output application/json
+---
+error.errorMessage.payload default error.description]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<ee:transform doc:name="set targetId" doc:id="0ae80caa-45b8-43c3-91cf-bdcc889d547f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+//14062024-bugfix-93334
+---
+if(payload.id != null)
+{
+    "targetId": payload.id 
+} else vars.errors ]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</flow>
+	<flow name="update-Flow" doc:id="6ca5dbac-9335-4ea1-a939-7f01a407f8bc" >
+		<ee:transform doc:name="input data" doc:id="d1001c11-3d78-44fc-b235-29fa29c3fed2" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="inputData" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+				<ee:set-variable variableName="listId" ><![CDATA[%dw 2.0
+output application/java
+---
+attributes.queryParams.listId]]></ee:set-variable>
+				<ee:set-variable variableName="accessToken" ><![CDATA[%dw 2.0
+output text/plain
+---
+attributes.headers.accessToken]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="token flow" doc:id="176c568f-8874-42e2-9499-98f91a70e006" name="getToken-flow" />
+		<ee:transform doc:name="setting the data for update" doc:id="f2f36d84-44ef-4d64-ae20-a3a370e04a16" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.inputData]]></ee:set-payload>
+			</ee:message>
+			<ee:variables />
+		</ee:transform>
+		<try doc:name="Try" doc:id="e3d9c581-ca1c-4670-ad60-f3efadddab3d" >
+			<choice doc:name="Choice" doc:id="4141c14a-d43c-4a50-9a07-3f2778b5eee3" >
+				<when expression='#[vars.inputData.shortCode == ""]'>
+					<ee:transform doc:name="respons when shortcode is null" doc:id="31ed5573-9768-4a31-8e49-78c6aaa84a19">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="errors"><![CDATA[%dw 2.0
+output application/json
+---
+"shortCode contains an empty value"]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</when>
+				<otherwise >
+					<http:request method="PUT" doc:name="Request to sap to update records" doc:id="1e0e7c72-d38c-4c87-b747-3580c0f71f0f" config-ref="SAPConcur_HTTP_Request_configuration" path="${sap.concur.path.update}">
+				<reconnect count="3" />
+						<http:body><![CDATA[#[vars.inputData]]]></http:body>
+						<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.accessToken
+}]]]></http:headers>
+				<http:uri-params><![CDATA[#[output application/java
+---
+{
+	listId : vars.listId
+}]]]></http:uri-params>
+			</http:request>
+				</otherwise>
+			</choice>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ab3297ac-11a8-4009-affc-d55a6744be2a" >
+					<ee:transform doc:name="error" doc:id="0516a322-457e-43db-a8ed-b85a5046fcf5" >
+						<ee:message >
+						</ee:message>
+						<ee:variables >
+							<ee:set-variable variableName="errors" ><![CDATA[%dw 2.0
+output application/json
+---
+error.errorMessage.payload default error.description]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<ee:transform doc:name="set target id" doc:id="93199b96-e044-43e2-a6dd-a284abe95cd2" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+//14062024-bugfix-93334
+---
+if(payload.id != null)
+{
+    "targetId": payload.id 
+} else vars.errors]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</flow>
+</mule>

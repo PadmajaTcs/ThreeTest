@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<!-- [STUDIO:"org-units-hierarchy-to-cvent"]<flow name="org-units-hierarchy-to-cvent" doc:id="031d61a5-88b5-4d2e-9158-e07d00122216" >
+		<logger level="INFO" doc:name="Start Flow" doc:id="edf93e05-0f46-4cd8-95ed-cde8858357ed" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start add org units hierarchy to Cvent flow&quot;&#10;}&#93;"/>
+		<flow-ref doc:name="Get Workday Org Units" doc:id="70242708-dd2a-4ada-a725-4c6283438e74" name="aggregate-organization-reference-data-cvent" target="workdayData"/>
+		<http:request method="GET" doc:name="Get cvent token from object store" doc:id="086d32e1-5116-4f7d-af89-13789d409c1c" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" target="cventToken">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+"original_client_id" : vars.eventHeaders.'client_id',
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}&#93;&#93;&#93;></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+    {
+        "action": Mule::p('objecstoretypes.orgUnitHierarchyCvent.cvent.token.action'),
+        "objecttype": Mule::p('objecstoretypes.orgUnitHierarchyCvent.cvent.token.type')
+    }&#93;&#93;&#93;></http:query-params>
+		</http:request>
+		<set-variable value="#[&quot;category eq 'Contact' and code eq 'Entity'&quot;&#93;" doc:name="Entity filter" doc:id="7cd09651-370f-4274-86d6-870b54be7dca" variableName="filter"/>
+		<flow-ref doc:name="Get Entity Cvent" doc:id="19e7203e-19c3-4a6a-bcbf-91df5b85cd15" name="get-custom-field-cvent" targetValue="#[payload.data.id[0&#93;&#93;" target="id"/>
+		<set-variable value="#[vars.id&#93;" doc:name="Entity Id" doc:id="8fb067c2-0a9c-4501-97e4-8a2706d19185" variableName="entityId"/>
+		<ee:transform doc:name="L1 Entity mapping" doc:id="a289dce7-d169-4042-951c-db0508f6c4db" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/workday2cvent/orgunitshierarchy/l1-entity-mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Put Entity Cvent" doc:id="756876c9-afef-437d-bb13-beea7432e239" name="put-custom-field-cvent" target="entities"/>
+		<set-variable value="#[&quot;category eq 'Contact' and code eq 'Region'&quot;&#93;" doc:name="Region Filter" doc:id="5bf2d0c1-36fb-4660-b63f-5b7638fb8bef" variableName="filter"/>
+		<flow-ref doc:name="Get Region Cvent" doc:id="8cb9270a-b2ce-4803-afb3-0095920e7248" name="get-custom-field-cvent" targetValue="#[payload.data.id[0&#93;&#93;" target="id"/>
+		<set-variable value="#[vars.id&#93;" doc:name="Region Id" doc:id="67e7986c-019a-4d65-978f-8f18720fd53d" variableName="regionId"/>
+		<ee:transform doc:name="L2 Region mapping" doc:id="6725ea87-1d85-43bb-98a4-104045716367" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/workday2cvent/orgunitshierarchy/l2-region-mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Put Region Cvent" doc:id="5d09d33d-703d-463e-8c66-15b26ec3aa21" name="put-custom-field-cvent" target="regions"/>
+		<ee:transform doc:name="L2 advanced Entity Region mapping" doc:id="b9d3fcc0-c227-440b-83bd-877918682962" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/workday2cvent/orgunitshierarchy/l2-advanced-logic-mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[vars.regionId&#93;" doc:name="Custom Field Id" doc:id="12d09a2d-0a4b-40df-9794-3d2a16df88f0" variableName="customFieldId"/>
+		<flow-ref doc:name="Put Entity Region Advanced Logic Cvent" doc:id="f8107cb4-963e-47de-b1d0-0f1e5d3d30dd" name="put-advanced-logic-cvent"/>
+		<set-variable value="#[&quot;category eq 'Contact' and code eq 'Cost Center'&quot;&#93;" doc:name="Cost Center filter" doc:id="79f71ea1-c606-4f5f-9782-ea4c35ec3c49" variableName="filter"/>
+		<flow-ref doc:name="Get Cost Center Cvent" doc:id="c91f4b56-1ef3-4e1e-8f54-eee45319789f" name="get-custom-field-cvent" targetValue="#[payload.data.id[0&#93;&#93;" target="id"/>
+		<set-variable value="#[vars.id&#93;" doc:name="Cost Center Id" doc:id="9e3440e2-0027-4985-8473-02a76b25b4f4" variableName="costCenterId" />
+		<ee:transform doc:name="L3 Cost Center mapping" doc:id="158c8b22-ad3b-4d0d-acba-f45eca158698" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/workday2cvent/orgunitshierarchy/l3-cost-center-mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Put Cost Center Cvent" doc:id="4ce54fc4-085e-4635-a35d-706db6ba356b" name="put-custom-field-cvent" target="costCenters"/>
+		<ee:transform doc:name="L3 advanced Region Cost Center mapping" doc:id="32410dd3-8157-42a3-bd85-85413c58c45f" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/workday2cvent/orgunitshierarchy/l3-advanced-logic-mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[vars.costCenterId&#93;" doc:name="Custom Field Id" doc:id="49ddb22b-f6a9-4f8b-9343-814ef964e2ea" variableName="customFieldId"/>
+		<flow-ref doc:name="Put Region Cost Center Advanced Logic Cvent" doc:id="483c3c5b-bee8-49f0-825f-6d41fba10f54" name="put-advanced-logic-cvent"/>
+		<set-variable value="#[&quot;category eq 'Contact' and code eq 'Unit Name'&quot;&#93;" doc:name="Unit Name Filter" doc:id="cfd6b542-f95b-4c15-ba86-27ed4e8143ab" variableName="filter"/>
+		<flow-ref doc:name="Get Unit Name Cvent" doc:id="833554f0-28f4-4dce-9638-ea6234f06d73" name="get-custom-field-cvent" targetValue="#[payload.data.id[0&#93;&#93;" target="id"/>
+		<set-variable value="#[vars.id&#93;" doc:name="Unit Name Id" doc:id="7f8fb2c9-b4b9-49b4-89a7-e2a8f2c276a4" variableName="unitNameId"/>
+		<ee:transform doc:name="L4 Unit Name mapping" doc:id="924515ee-376f-42de-8413-37c80528a393" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/workday2cvent/orgunitshierarchy/l4-unit-name-mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Put Unit Name Cvent" doc:id="c6df27e8-ca34-4c7c-bcc9-41e6b52d6f8c" name="put-custom-field-cvent"/>
+		<ee:transform doc:name="L4 advanced Cost Center Unit Name mapping" doc:id="09009d70-5adc-4d79-887d-51fd3d275a56" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/workday2cvent/orgunitshierarchy/l4-advanced-logic-mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[vars.unitNameId&#93;" doc:name="Custom Field Id" doc:id="7569431c-a2e3-4a12-9e01-7df3e73b4d86" variableName="customFieldId" />
+		<flow-ref doc:name="Put Cost Center Unit Name Advanced Logic Cvent" doc:id="8275a1ab-95ad-45f5-9fbf-97d5f5396e30" name="put-advanced-logic-cvent" />
+		<logger level="INFO" doc:name="End Flow" doc:id="65200ef1-d7dd-40f0-8365-3e279d4d22ca" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End add org units hierarchy to Cvent flow&quot;&#10;}&#93;" />
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"aggregate-organization-reference-data-cvent"]<sub-flow name="aggregate-organization-reference-data-cvent" doc:id="1757ff03-d703-40ef-8145-902cd10ca9ce" >
+		<set-variable value="1" doc:name="page" doc:id="c8a7e2e7-5ce6-4ea0-bbd9-0011e027fdb5" variableName="page" />
+		<ee:transform doc:name="Set sql params" doc:id="87d86765-2ed1-4618-b479-01c57a7b66ea" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="params" ><![CDATA[{
+    data: "int365",
+    page: vars.page,
+    pageSize: p("organizationdaily.sql.pageSize"),
+	staffModel: "Position Management"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Before first sql call" doc:id="d0d16f45-b1e7-4cab-a181-8517d882f46c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before first get organization daily call&quot;&#10;}&#93;" />
+		<flow-ref doc:name="Get Sql" doc:id="c2946aff-9685-48a9-a689-bc03c887d8af" name="get-sql-call" target="sqlData" />
+		<set-variable value="#[vars.sqlData.totalPages as Number&#93;" doc:name="np" doc:id="15d3a1e0-dfad-473d-b07a-4a0584147e60" variableName="np" />
+		<ee:transform doc:name="Set result variable" doc:id="d6c95f74-cc94-451b-abf6-25f6de12d42d" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="result" ><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+vars.sqlData.data map {
+	companyName: $.companyName,
+	staffingModel: $.staffingModel,
+	orgSubType: $.orgSubType,
+	budgetCenterFlag: $.budgetCenterFlag,
+	region: $.region,
+	costCenterCode: $.costCenterCode,
+	orgName: $.orgName
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="c1df5153-2655-48d0-82a5-84f1c0c1ca22" collection="#[if (vars.np - 1 &gt; 0) (1 to (vars.np - 1)) else [&#93;&#93;" >
+			<set-variable value="#[(vars.page as Number) + 1&#93;" doc:name="page" doc:id="97cd72ab-4824-4911-8f42-b0e99d78396a" variableName="page" />
+			<ee:transform doc:name="Set sql params" doc:id="27d5d1dc-9151-4958-b09b-c412ec32b8c8" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="params" ><![CDATA[{
+    data: "int365",
+    page: vars.page,
+    pageSize: p("organizationdaily.sql.pageSize"),
+	staffModel: "Position Management"
+}&#93;&#93;></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<flow-ref doc:name="Get Sql" doc:id="526a16c5-d145-4e4b-adad-1946a34cd20d" name="get-sql-call" target="sqlData" />
+			<ee:transform doc:name="Set result variable" doc:id="39e80ac0-be8b-45aa-809e-9ee7777c5cb8" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="result" ><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+vars.result ++ (vars.sqlData.data map {
+	companyName: $.companyName,
+	staffingModel: $.staffingModel,
+	orgSubType: $.orgSubType,
+	budgetCenterFlag: $.budgetCenterFlag,
+	region: $.region,
+	costCenterCode: $.costCenterCode,
+	orgName: $.orgName
+})&#93;&#93;></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+		<ee:transform doc:name="Set final payload" doc:id="0594ca8d-ca06-48a0-ab97-7bdab8866db4" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+vars.result&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<remove-variable doc:name="Remove Result Variable" doc:id="39a58022-82a7-4f90-b440-ff99c697200f" variableName="result" />
+	</sub-flow> [STUDIO] -->
+</mule>

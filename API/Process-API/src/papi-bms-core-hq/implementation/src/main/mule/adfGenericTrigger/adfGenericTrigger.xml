@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="adf-generic-trigger-flow" doc:id="51281739-397b-4039-ad2a-f6cf469dd8bd">
+    <logger level="INFO" doc:name="start adf generic trigger logger" doc:id="b7979328-eaaf-4b3b-b29e-00d69d912632" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start ADF generic trigger flow&quot; &#10;}]"/>
+    <set-variable value="#[vars.eventQueryParams.batchId]" doc:name="batch id" doc:id="e7ced51d-d817-4799-805c-3538809a69fe" variableName="batchId"/>
+    <set-variable doc:name="event query params" doc:id="4fb56997-5f39-489e-8ede-f58ddce39b4c" variableName="eventQueryParams" value="#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.action'),&#10; &quot;intId&quot;: vars.eventQueryParams.intId&#10;}]"/>
+    <flow-ref doc:name="flow reference to objstore" doc:id="3a616f67-8c42-4c4e-bd4a-7b32086f11b4" name="objectstore_searchiteminqueue_byparameters"/>
+    <choice doc:name="object exists in os?" doc:id="0bc729c6-4013-4e1c-92d8-89fc4d57db07">
+      <when expression="#[isEmpty(payload)]">
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;var intId = vars.eventQueryParams.intId&#10;---&#10;{&#10; &quot;apiVersion&quot;: p('sapi.extsys.properties.' ++ intId ++ '.apiVersion'),&#10;    &quot;azSubscriptionId&quot;: p('sapi.extsys.properties.' ++ intId ++ '.azSubscriptionId'),&#10;    &quot;azResourceGroupName&quot;: p('sapi.extsys.properties.' ++ intId ++ '.azResourceGroupName'),&#10;    &quot;azDataFactoryName&quot;: p('sapi.extsys.properties.' ++ intId ++ '.azDataFactoryName'),&#10;    &quot;azPipelineName&quot;: p('sapi.extsys.properties.' ++ intId ++ '.azPipelineName')&#10;}]" doc:name="adf pipeline run query parameter" doc:id="9f4a81a5-f132-406b-8515-87449087137f" variableName="extSysQueryParam"/>
+        <flow-ref doc:name="trigger adf pipeline" doc:id="09e37f0f-01c1-4a5c-88db-1fc09edee84b" name="request-sapi-extsys-post-pipelineruns"/>
+        <ee:transform doc:name="eib data based on int id" doc:id="a2eddac0-9db0-4a66-ad95-c3d3f3940ac3">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/adfGenericTrigger/initial_eib.dwl" variableName="eib"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="object store post payload" doc:id="b15bc6c0-10df-4b49-92a2-67f49bebd6bb">
+          <ee:message>
+            <ee:set-payload><![CDATA[output application/json
+var intId = vars.eventQueryParams.intId
+---
+{
+    "typeobject": p('objecstoretypes.' ++ intId ++ '.postObject.typeobject'),
+    "uniquekey":  p('objecstoretypes.' ++ intId ++ '.postObject.uniquekey'),
+    "objectproperties":
+    {
+        "integrationid":  vars.eventQueryParams.intId,
+        "batchId": vars.batchId,
+        "counter": 0,
+        "eibs": vars.eib,
+        "tenant": "",
+        "secondaryScheduler": "inactive",
+     	"notifyEibError": false,
+     	("batchprocessing":  {
+                "name": "workplandatesupdate",
+                "status": "not started",
+                "order": 1
+         }) if(vars.eventQueryParams.intId	== "25-2aa")
+    } 
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <flow-ref doc:name="flow reference to post objstore" doc:id="bf119baf-fe22-4cce-8739-3e17914b0d88" name="objectstore_additeminqueue"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="existing pipeline is still running" doc:id="e471e8ec-133d-4368-9340-000f948bea11" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Existing pipeline is still running&quot; &#10;}]"/>
+        <ee:transform doc:name="uid" doc:id="ae051dfd-017b-4ead-8565-f675388fbc0c">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="uid"><![CDATA[%dw 2.0
+output application/json
+/*
+	* 20250610 - ramya shenoy - initial file drafted for INT-24-2-AA+ and INT-25-2-AA+
+*/
+---
+((payload filter((item) -> item.uniquekey == vars.eventQueryParams.intId))[0]).uid]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: vars.eventQueryParams.intId,&#10; integrationAction: p('intName.' ++ vars.eventQueryParams.intId ),&#10; messageInfo: (&quot;Existing Azure pipeline is still running for batch Id:&quot; ++ (payload.objectproperties.batchId)[0]) ,&#10; messageDetails: (error.description default &quot;&quot;),&#10; transactionDetails:&#10;&quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&#10;&lt;br&gt;&#10;&quot;,&#10; fileName: &quot;/papi-bms-core-hq/src/main/mule/adfGenericTrigger/adfGenericTrigger.xml&quot;,&#10; messageUniqueId: &quot;b9d1656b-29b3-401b-be6d-28de96e7fd09&quot;&#10;}]" doc:name="set email contents" doc:id="ceff02e4-fd62-49b2-93a8-f02775391474" variableName="emailContentDetails"/>
+        <flow-ref doc:name="send email notification" doc:id="5b0969f9-651f-438b-9560-ecd9fc271e16" name="email-trigger-flow"/>
+        <set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.deletAction'),&#10; &quot;intId&quot;: vars.eventQueryParams.intId,&#10; &quot;propertyvalue&quot;: vars.uid,&#10; &quot;propertyname&quot;: &quot;uid&quot;&#10;}]" doc:name="event query params" doc:id="42ac0036-7131-4f5f-81bc-9514a317baa5" variableName="eventQueryParams"/>
+        <flow-ref doc:name="flow reference to clear the entry from objstore" doc:id="949457f0-46b1-4715-b167-b96187681abe" name="objectstore_deleteitemfromqueue"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end adf generic trigger logger" doc:id="32f63d97-87a7-467d-a8a6-57b8726a58fe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End ADF generic trigger flow&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="email-trigger-flow" doc:id="f69c36c7-ddc5-4361-aa92-22e42b81a6d0">
+    <set-variable value="#[p('intName.' ++ vars.eventQueryParams.intId)]" doc:name="integration name" doc:id="87264845-8ceb-4317-b91a-9fc71857c9d5" variableName="intName"/>
+    <set-variable value="#[(&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.eventQueryParams.intId ++ &quot;] [&quot; ++ vars.intName ++ &quot;] [Error]&quot;)]" doc:name="email subject" doc:id="3c117a28-d744-414d-aa86-6cee9eddfc39" variableName="emailSubject"/>
+    <set-variable value="#[p('email.' ++ vars.eventQueryParams.intId ++ '.fromAddress')]" doc:name="email from address" doc:id="391fb4cb-7d22-4042-8445-72c70d186eb3" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.WD.genericEibTrigger default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="b0dd3059-b391-4931-aea8-a492bb8db3e6" variableName="toAddress"/>
+    <ee:transform doc:name="create email body" doc:id="f74b5e87-e9fe-484c-ab20-57665870cc13">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="9eb5d4df-14d0-40fe-8e48-fef3297eab4f" name="sendEmail"/>
+  </sub-flow>
+</mule>

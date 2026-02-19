@@ -1,0 +1,1 @@
+select * from XXWHO_PO_CLOSURE_OUTBOUND_STG WHERE BATCH_ID = :batchId

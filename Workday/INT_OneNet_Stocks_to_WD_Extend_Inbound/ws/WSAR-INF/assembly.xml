@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2024.11">
+        <cc:workday-in id="StartHere" routes-to="GetEventDocuments">
+            <cc:integration-system name="INT_OneNet_Stocks_to_WD_Extend_Inbound">
+        <cloud:attribute-map-service name="INT_AS_OneNetStocks_Extend">
+          <cloud:attribute name="Client ID">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Client Secret">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+            <cloud:display-option>display-as-password</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Token Endpoint">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Apps Endpoint">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Tenant Alias">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT_RS_OneNetStocks_Extend">
+          <cloud:report-alias description="INT001_RPT_XTND_Get_Locations_Inbound" name="Locations_Rpt">
+            <cloud:report-reference description="INT001_RPT_XTND_Get_Locations_Inbound" type="WID">3afbd6de297f101cec692fd1323a0000</cloud:report-reference>
+          </cloud:report-alias>
+          <cloud:report-alias description="INT001_RPT_XTND_Get_LocationsExisting_Stock_Inbound" name="Existing_Stocks">
+            <cloud:report-reference description="INT001_RPT_XTND_Get_LocationsExisting_Stock_Inbound" type="WID">3afbd6de297f101cec4594924bce0000</cloud:report-reference>
+          </cloud:report-alias>
+          <cloud:report-alias description="INT001_RPT_XTND_Get_PurchaseItem_Inbound" name="Purchase_Item_Rpt">
+            <cloud:report-reference description="INT001_RPT_XTND_Get_PurchaseItem_Inbound" type="WID">3afbd6de297f101cec8631ec1d740000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:local-out id="PIM-Initiate" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Triggered from Initiate Async'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Initiate" routes-to="CallDataSegregator" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="SetInitProps">
+                    <cc:expression>props['ia.wcp.token.endpoint'] = intsys.getAttribute('Token Endpoint')</cc:expression>
+                    <cc:expression>props['ia.wcp.client.id'] = intsys.getAttribute('Client ID')</cc:expression>
+                    <cc:expression>props['ia.wcp.client.secret'] = intsys.getAttribute('Client Secret')</cc:expression>
+                    <cc:expression>props['tenant.alias.ia'] = intsys.getAttribute('Tenant Alias');</cc:expression>
+                    <cc:expression>props['ia.wcp.custom.endpoint'] = intsys.getAttribute('Apps Endpoint')</cc:expression>
+                    <cc:expression>props['Integration_Run_Date'] = util.currentDateTimeAsString()</cc:expression>
+                    <cc:expression>props['ia.wcp.tenant.alias'] = ( (props['tenant.alias.ia'] != null) ?  props['tenant.alias.ia'] : context.customerId );</cc:expression>
+                    <cc:expression>da.toVar(0, 'wd.retrieve.var')</cc:expression>
+                    <cc:expression>props['fileName']=vars['wd.retrieve.var'].fileName</cc:expression>
+                    <cc:expression>props['has.data']=false</cc:expression>
+                    <cc:expression>props['input.batch']=false</cc:expression>
+                    <cc:expression>props['Filecount']=0</cc:expression></cc:eval>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="No file retrieved">da.size() > 0 </cc:expression>
+                    <cc:expression failure-message="Multiple files retrieved">da.size() &lt; 2 </cc:expression>
+                    <cc:expression failure-message="No data found in the file ">vars['wd.retrieve.var'].length != 0</cc:expression>
+                </cc:validate-exp>
+                <cc:copy id="Copy" input="variable" input-variable="wd.retrieve.var"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-Initiate"/>
+        </cc:async-mediation>
+        <cc:local-out id="GetEventDocuments" routes-response-to="Initiate" endpoint="vm://wcc/GetEventDocuments">
+            <cc:set name="ie.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/>
+        </cc:local-out>
+        <cc:local-out id="CallDataSegregator" store-message="none" routes-response-to="CallObtainWEXAccessToken" endpoint="vm://INT_OneNet_Stocks_to_WD_Extend_Inbound/DataSegregator"/>
+        <cc:local-out id="CallObtainWEXAccessToken" store-message="none" routes-response-to="CallDataLoad" endpoint="vm://INT_OneNet_Stocks_to_WD_Extend_Inbound/ObtainWEXAccessToken"/>
+        <cc:local-out id="PIM-ParseTokenEndpointResponse" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Triggered from ParseTokenEndpointResponse Async'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="ParseTokenEndpointResponse">
+            <cc:steps>
+                <cc:json-to-xml id="ConvertResponse"/>
+                <cc:validate-exp id="ValidateToken">
+                    <cc:expression failure-message="No access token was returned from the WCP token endpoint!">parts[0].xpathB('root/data/access_token')</cc:expression>
+                </cc:validate-exp>
+                <cc:eval id="SetToken">
+                    <cc:expression>props['p.wcp.access.token'] = parts[0].xpath('root/data/access_token')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-ParseTokenEndpointResponse"/>
+        </cc:async-mediation>
+        <cc:http-out id="RequestAccessToken" routes-response-to="ParseTokenEndpointResponse" endpoint="@{props['ia.wcp.token.endpoint']}" http-method="POST"/>
+        <cc:local-out id="PIM-ConstructTokenRequest" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Triggered from ConstructTokenRequest Async'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="ConstructTokenRequest" routes-to="RequestAccessToken" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="WriteTokenMessageBody" output-mimetype="application/x-www-form-urlencoded">
+                    <cc:message>
+                        <cc:text>grant_type=client_credentials&amp;tenant_alias=@{props['ia.wcp.tenant.alias']}</cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-ConstructTokenRequest"/>
+        </cc:async-mediation>
+        <cc:local-out id="PIM-SetTokenRequestHeaders" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Triggered from SetTokenRequestHeaders Async'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="SetTokenRequestHeaders" routes-to="ConstructTokenRequest">
+            <cc:steps>
+                <cc:write id="WritePreEncodedAuthHeader">
+                    <cc:message>
+                        <cc:text>@{props['ia.wcp.client.id'] + ':' + props['ia.wcp.client.secret']}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:base64-encode id="EncodeAuthHeader" output="message" input="message"/>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="ID @{parts[0].text}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-SetTokenRequestHeaders"/>
+        </cc:async-mediation>
+        <cc:local-in id="ObtainWEXAccessToken" routes-to="SetTokenRequestHeaders"/>
+        <cc:local-out id="Note-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:send-error id="global-error-handler" rethrow-error="false" routes-to="Note-Error"/>
+        <cc:async-mediation id="DataSegregation">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="INT_SegregateRows_XSLT_Inbound.xsl"/>
+                <cc:copy id="Copy" output="variable" output-variable="SegregatedData"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['xsltstep.messages_Reg']=props['xsltstep.messages']</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="MergeMaster" routes-to="DataSegregation" collate-when="true" force-batch-when="props['input.batch']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;Aggregated></cc:header-text>
+        <cc:footer-text>&lt;/Aggregated></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="GetInputFile" routes-to="MergeMaster">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="wd.retrieve.var"/>
+                <cc:csv-to-xml id="CsvToXml" format="rfc4180" useFirstLineAsHeader="true"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['input.batch']=true</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="WorkdayOutRestElig" routes-response-to="MergeMaster" extra-path="@{intsys.reportService.getExtrapath('Purchase_Item_Rpt')}?format=simplexml"/>
+        <cc:async-mediation id="ReportSimp" routes-to="MergeMaster">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="INT_ExistingStockReportSimp_XSLT_Inbound.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="WorkdayOutRestExist" routes-response-to="ReportSimp" extra-path="@{intsys.reportService.getExtrapath('Existing_Stocks')}"/>
+        <cc:workday-out-rest id="WorkdayOutRestLocation" routes-response-to="MergeMaster" extra-path="@{intsys.reportService.getExtrapath('Locations_Rpt')}?format=simplexml"/>
+        <cc:route id="Route">
+            <cc:all-strategy/>
+            <cc:sub-route name="LocationReport" routes-to="WorkdayOutRestLocation"/>
+            <cc:sub-route name="ExistItemReport" routes-to="WorkdayOutRestExist"/>
+            <cc:sub-route name="PIReport" routes-to="WorkdayOutRestElig"/>
+            <cc:sub-route name="InputFile" routes-to="GetInputFile"/>
+        </cc:route>
+        <cc:local-in id="DataSegregator" routes-to="Route"/>
+        <cc:async-mediation id="AsyncMediation20">
+            <cc:steps>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:http-out id="MakeWCPRequest010" routes-response-to="AsyncMediation20" endpoint="@{props['ia.wcp.custom.endpoint']}allGoodsRequisitionPurchaseItemStockDetails?bulk=true" http-method="PATCH"/>
+        <cc:local-out id="PIM-HandleResponse00101" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Loading BO'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="PatchStockExist" routes-to="MakeWCPRequest010" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>{&quot;data&quot;:</cc:text>
+                        <cc:message-content/>
+                        <cc:text>}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="Bearer @{props['p.wcp.access.token']}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse00101"/>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator10" routes-to="PatchStockExist">
+            <cc:size-batch-strategy batch-size="100"/>
+            <cc:json-collater/>
+        </cc:aggregator>
+        <cc:splitter id="Splitter50" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="Aggregator10"/>
+            <cc:json-splitter json-path="$.StockExist[*]"/>
+        </cc:splitter>
+        <cc:local-out id="PIM-HandleResponse001000" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Transforming JSON'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="StocksExistTrans" routes-to="Splitter50">
+            <cc:steps>
+                <cc:xml-to-json id="XmlToJson" schema-url="INT_StockExist_XSD.xsd"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse001000"/>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator0" routes-to="StocksExistTrans">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;data></cc:header-text>
+        <cc:footer-text>&lt;/data></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:splitter id="Splitter0" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="Aggregator0"/>
+            <cc:xml-stream-splitter xpath="Request/StockExist"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation2">
+            <cc:steps>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:http-out id="MakeWCPRequest01" routes-response-to="AsyncMediation2" endpoint="@{props['ia.wcp.custom.endpoint']}allGoodsRequisitionPurchaseItemStockDetails?bulk=true" http-method="POST"/>
+        <cc:local-out id="PIM-HandleResponse0010" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Loading BO'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="LoadStockNotExist" routes-to="MakeWCPRequest01" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>{&quot;data&quot;:</cc:text>
+                        <cc:message-content/>
+                        <cc:text>}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="Bearer @{props['p.wcp.access.token']}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse0010"/>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator1" routes-to="LoadStockNotExist">
+            <cc:size-batch-strategy batch-size="100"/>
+            <cc:json-collater/>
+        </cc:aggregator>
+        <cc:splitter id="Splitter5" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="Aggregator1"/>
+            <cc:json-splitter json-path="$.StockNotExist[*]"/>
+        </cc:splitter>
+        <cc:local-out id="PIM-HandleResponse00100" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Transforming JSON'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="StocksNotExistTrans" routes-to="Splitter5">
+            <cc:steps>
+                <cc:xml-to-json id="XmlToJson" schema-url="INT_StockNotExist_XSD.xsd"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse00100"/>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator" routes-to="StocksNotExistTrans">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;data></cc:header-text>
+        <cc:footer-text>&lt;/data></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:splitter id="Splitter" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="Aggregator"/>
+            <cc:xml-stream-splitter xpath="Request/StockNotExist"/>
+        </cc:splitter>
+        <cc:route id="Route0">
+            <cc:all-strategy/>
+            <cc:sub-route name="StocksNotExist" routes-to="Splitter"/>
+            <cc:sub-route name="StockExist" routes-to="Splitter0"/>
+        </cc:route>
+        <cc:local-out id="PIM-SplitError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Occured in Data Load Trigger'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="LoadPrep" routes-to="Route0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="SegregatedData"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-SplitError"/>
+        </cc:async-mediation>
+        <cc:local-in id="DataLoad" routes-to="LoadPrep"/>
+        <cc:local-out id="CallDataLoad" store-message="none" routes-response-to="ErrorLogGeneration" endpoint="vm://INT_OneNet_Stocks_to_WD_Extend_Inbound/DataLoad"/>
+        <cc:local-out id="PutIntegrationMessage1" execute-when="props['xsltstep.messages_Reg'].size() > 0" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Check the Error Log for more details on the rejected rows'"/>
+        </cc:local-out>
+        <cc:async-mediation id="ErrorLogGeneration" routes-to="PutIntegrationMessage1" execute-steps-when="props['xsltstep.messages_Reg'].size() > 0">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>Employee ID,  Error Message&#xD;
+@{props['xsltstep.messages_Reg'].toString()}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:text-excel id="TextExcel" output-mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="text2excel"/>
+                <cc:store id="Store" output="variable" output-variable="ErrorOutput" expiresIn="P180D" title="INT_OneNet_Stocks_to_WD_Extend_Inbound_Error_Log.xlsx"/>
+            </cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

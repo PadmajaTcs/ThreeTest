@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:error-handler-plugin="http://www.mulesoft.org/schema/mule/error-handler-plugin"
+	 xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/error-handler-plugin http://www.mulesoft.org/schema/mule/error-handler-plugin/current/mule-error-handler-plugin.xsd">
+	<error-handler name="Global_Error_Handler">
+		<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="6fdf6e16-82b2-484c-9057-4307c52cfd51">
+			<error-handler-plugin:on-error doc:name="Global Error Processor" doc:id="14d0925b-9147-493f-b825-135fb1431370" config-ref="Error_Handler_Plugin_Config" previousErrors="#[error.errorMessage.payload default []]"/>
+			<set-variable value="#[payload.code]" doc:name="httpStatus" doc:id="97057da7-c897-4119-9f88-c932576964f3" variableName="httpStatus"/>
+			<set-variable value="#[payload]" doc:name="originalPayload" doc:id="a299cbf7-e0ab-4f7e-ab96-100954ce9a63" variableName="originalPayload"/>
+			<choice doc:name="Choice" doc:id="41228022-07c7-4957-b7ed-ccf7c9588a7c" >
+				<when expression='#[vars.sentEmail == "true"]'>
+					<logger level="INFO" doc:name="Logger" doc:id="5bb5ff2d-c696-4505-ad5c-09489f7e444f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Email with the actual error is already sent&quot; &#10;}]" />
+				</when>
+				<otherwise >
+					<flow-ref doc:name="enotification" doc:id="8bf555ce-c521-4d28-865b-3571d2e72a01" name="enotification"/>
+				
+</otherwise>
+			</choice>
+			<set-variable value='#["true"]' doc:name="sentEmail" doc:id="58a8f97f-9c3d-4ac2-812e-3346e96b7f9d" variableName="sentEmail"/>
+			<set-payload value="#[vars.originalPayload]" doc:name="SetOriginalPayload" doc:id="c590c251-b7a9-4bd7-b658-40547da05190" />
+		</on-error-propagate>
+	</error-handler>
+			<flow name="enotification" doc:id="44feeb25-5f7e-46d1-8361-4d60595f4b4e" >
+<!-- [STUDIO:"emailSubject"]		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [EH] [Int#&quot; ++ (vars.azurestorageDATA.intid default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="0e92c345-a38b-405c-9a97-207fabb30049" variableName="emailSubject" /> [STUDIO] -->
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Error Handler] [Error]&quot;]" doc:name="emailSubject" doc:id="ec1205dd-0ac9-4e83-aa41-b10706f683cd" variableName="emailSubject" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.sendemailDefault.FromAddress]" doc:name="emailFromAddress" doc:id="b3728cfc-94ba-4b95-9e74-5357e9c434b2" variableName="fromAddress" />
+		<ee:transform doc:name="emailToAddress" doc:id="f8e6bcee-0e68-4028-a5e2-a0d306b857ae" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="toAddress" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.globalconfigvariable.Notifications.sendemailDefault.ToAddress default "" as String splitBy(';')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+<!-- [STUDIO:"Prepare email body"]		<ee:transform doc:name="Prepare email body" doc:id="e1c946b9-3ef8-41cc-8296-24231ea38853" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.azurestorageDATA.intid as String default ""),
+	IntegrationAction: (vars.azurestorageDATA.action default ""),
+	Messageinfo: "Error from global error handling",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails: "<br>client_id=" ++ (vars.eventHeaders.'client_id' default "") ++ "<br>",
+	filename: "/eapi-bms-proxy-hq/implementation/src/main/mule/config/error-handling.xml",
+	MessageUniqueId: "8a53c6c8-635f-404b-912b-80f2fb04b69c"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+		<ee:transform doc:name="Prepare email body" doc:id="a6b97b83-8109-4548-ab76-c718d7f244f4">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "",
+	IntegrationAction: "",
+	Messageinfo: "Error from global error handling",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails: "<br>client_id=" ++ (vars.eventHeaders.'client_id' default "") ++ "<br>",
+	filename: "/eapi-bms-proxy-hq/implementation/src/main/mule/config/error-handling.xml",
+	MessageUniqueId: "e0d31d25-4446-4464-80d4-33dccc8f8833"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="0a3c1666-f64b-4104-b295-a43220fee245" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			
+</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="6e5cb598-6b2c-4b03-aae0-4a3f8bc0e859" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="d967b6c0-75bf-4e97-a852-2a8c45dc4dee" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	
+</flow>	
+	
+	
+	
+</mule>

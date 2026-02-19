@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="delinquent-travel-request-flagging-scheduler-flow" doc:id="e42421f4-e82c-42f2-8a7f-7b5ed920a2f5" maxConcurrency="1">
+    <scheduler doc:name="daily once" doc:id="cb683504-7f62-403a-905d-eabf25575cca">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.delinquentTravelRequestFlagging}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="0abbdc6a-6882-46f3-971d-7731410a2ea3">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="start sync?" doc:id="5ba81190-8c78-4ff7-94dd-3d380b291b01">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.delinquentTravelRequestFlagging as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start gsm to concur" doc:id="7e548590-a406-450f-af10-4688aee18662" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Delinquent Travel Request flagging to Concur started&quot;&#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int1056" doc:id="555ff497-ed5f-4aa3-8aeb-95fd225cb759">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1056",
+	"action": "Sync Delinquent Travel Request flagging from GSM to Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/delinquentTravelRequestFlagging/delinquentTravelRequestFlagging.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="c0ba2b3e-1e4f-4323-9979-89561f0ec4af" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="d831a209-1f82-4f6a-9044-6ef1a4b4de5c" name="azurestorageFlow"/>
+        <flow-ref doc:name="implementation flow" doc:id="09686103-196d-4ac6-bb8a-490631dc7d39" name="delinquent-travel-request-flagging-implementation"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler delinquent travel request flagging" doc:id="f7c694e8-ae7d-4ae9-9fd6-7e6362a26ab1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Delinquent Travel Request flagging because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end delinquent travel request flagging update to concur" doc:id="7b4f51d2-b418-42df-abd9-a51e6cb95aa4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Delinquent Travel Request flagging to Concur ended&quot;&#10;}]"/>
+  </flow>
+  <flow name="delinquent-travel-request-flagging-implementation" doc:id="eb2fb207-c672-41b7-afa0-b78d1e000505">
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="f94da990-2fee-4354-b6ca-4530a587554a" variableName="batchId"/>
+    <set-variable value="${integrationId.1056}" doc:name="int id" doc:id="9a1eb60f-36d6-4431-8e32-ec6384f2718b" variableName="intId"/>
+    <set-variable value="#[now()]" doc:name="current date timestamp" doc:id="f068f785-8f6c-4e0d-8401-35e2a24f0b11" variableName="currentDateTime"/>
+    <set-variable value="#[{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.delinquentTravelRequestFlagging.getTime.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.delinquentTravelRequestFlagging.getTime.action'),&#10;}]" doc:name="query params for os invocation" doc:id="892e1c48-007c-49c8-8344-9475b67f7422" variableName="eventQueryParams"/>
+    <flow-ref doc:name="fetch last run timestamp" doc:id="3f91a0c6-0d44-41a8-a758-9aff6c37cfec" name="retrieve-last-rundateTime-from-os" target="lastRunDate" targetValue="#[payload.objectproperties.lastdatetimerun[0]]"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId,&#10;  lastRunDate: vars.lastRunDate&#10; }]" doc:name="query params from gsm invocation" doc:id="64378745-6166-49f0-b723-232b98462fe5" variableName="queryParams"/>
+    <flow-ref doc:name="fetch data from gsm" doc:id="36c28301-1087-443d-9265-593313094345" name="request-sapi-gsm-genericoutbound"/>
+    <set-variable value="#[[]]" doc:name="gsm status update array" doc:id="52f10c26-07f3-43fd-86ab-0fad877974a2" variableName="gsmStatusUpdate"/>
+    <choice doc:name="records found?" doc:id="e1305192-c5aa-4468-ab41-935a778371d9">
+      <when expression="#[sizeOf(payload) &gt; 0]">
+        <foreach doc:name="For Each" doc:id="ddacdebb-f62a-45dd-aa2f-03b76c05c9f6" collection="#[payload]">
+          <try doc:name="Try" doc:id="6cf2dc16-4887-4628-a307-f04d9148bbcc">
+            <set-variable value="#[payload.vendorId]" doc:name="vendor id" doc:id="43e913df-1eab-4786-8462-5c70d52c7532" variableName="vendorId"/>
+            <set-variable value="#[&quot;employeeNumber eq &quot; ++ vars.vendorId]" doc:name="filter" doc:id="9d2b9c25-370f-4e43-ab53-9bae8c8a0fa2" variableName="filter"/>
+            <flow-ref doc:name="get userdetails from concur" doc:id="5f962e81-e95d-4e62-b729-83924a6a68cb" name="get-userdetails-concur" target="concurUserResponse"/>
+            <choice doc:name="user exist?" doc:id="33a9d5db-45b8-47d1-b24d-c7c4a4009f2d">
+              <when expression="#[vars.concurUserResponse.totalResults &gt; 0]">
+                <ee:transform doc:name="transform to concur users upsert format" doc:id="30b78779-ce55-47f8-a8e3-38b9404f2294">
+                  <ee:message>
+                    <ee:set-payload resource="dwl/mapping/delinquentTravelRequestFlagging/concur_users_mapping.dwl"/>
+                  </ee:message>
+                </ee:transform>
+                <set-variable value="#[vars.concurUserResponse.Resources[0].id]" doc:name="extract user id" doc:id="6cd49f19-6fec-4965-a63a-56019f648605" variableName="userId"/>
+                <flow-ref doc:name="patch user in concur" doc:id="c4e83367-6a9f-43e9-9a58-eb9d3baf1aff" name="patch-user-concur"/>
+                <ee:transform doc:name="append sucessfull record to gsmstatusupdate array" doc:id="85150ad8-453b-4f71-a162-d7b27e4df832">
+                  <ee:message>
+</ee:message>
+                  <ee:variables>
+                    <ee:set-variable resource="dwl/mapping/delinquentTravelRequestFlagging/append_success_records.dwl" variableName="gsmStatusUpdate"/>
+                  </ee:variables>
+                </ee:transform>
+              </when>
+              <otherwise>
+                <ee:transform doc:name="append failed record to gsmstatusupdate array" doc:id="c0f7f5be-1304-4d24-8d3a-9b63641c497c">
+                  <ee:message>
+</ee:message>
+                  <ee:variables>
+                    <ee:set-variable resource="dwl/mapping/delinquentTravelRequestFlagging/append_non_existing_user.dwl" variableName="gsmStatusUpdate"/>
+                  </ee:variables>
+                </ee:transform>
+              </otherwise>
+            </choice>
+            <error-handler>
+              <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b53935b8-1b3c-4cf5-a3a2-b9e46265533c" type="ANY">
+                <ee:transform doc:name="append failed record to gsmstatusupdate array" doc:id="2b24d77d-a106-4fda-aae5-8cb45d4ead18">
+                  <ee:message>
+</ee:message>
+                  <ee:variables>
+                    <ee:set-variable resource="dwl/mapping/delinquentTravelRequestFlagging/append_failed_user.dwl" variableName="gsmStatusUpdate"/>
+                  </ee:variables>
+                </ee:transform>
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </foreach>
+        <choice doc:name="checking for records failed or not" doc:id="129279e2-b837-4528-9eb8-9d5f6ce95f5a">
+          <when expression="#[%dw 2.0&#10;output application/json&#10;---&#10;&#10;(sizeOf(vars.gsmStatusUpdate filter ((item, index) -&gt; &#10;    item.status==&quot;F&quot;))) &gt; 0]">
+            <flow-ref doc:name="prepare email details deliquent travel profile" doc:id="8041b9d6-6cd4-4f1d-9ef5-e8e345425eaf" name="prepare-email-details-deliquent-travel-profile"/>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="no failed records" doc:id="0f45a0a0-df2d-460c-9aa1-cb07bb01b417" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No failed records in current run&quot;&#10;}]"/>
+          </otherwise>
+        </choice>
+        <scatter-gather doc:name="process parallelly" doc:id="949b4322-60f8-498e-af62-51d885b6635d">
+          <route>
+            <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId&#10; }]" doc:name="query params from gsm invocation" doc:id="3b97f57c-6b97-492e-ba81-2ed38e3bdffd" variableName="statusQueryParams"/>
+            <ee:transform doc:name="transform to gsm outbound schema" doc:id="014054b0-67e1-4286-a497-da71c151c86e">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240620 - abhishek sonavane - original version - maps in generic gsm outbound schema
+ */
+output application/json
+---
+{
+	"items":vars.gsmStatusUpdate
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <flow-ref doc:name="update statuses to gsm" doc:id="060e9e24-cc68-42c6-91a0-1c1a36af5fc0" name="request-sapi-gsm-genericoutboundstatus"/>
+          </route>
+          <route>
+            <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.delinquentTravelRequestFlagging.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.delinquentTravelRequestFlagging.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;: Mule::p('objecstoretypes.delinquentTravelRequestFlagging.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="b98d856c-24f4-4d6d-ae9c-b34ba347d69f"/>
+            <flow-ref doc:name="update last run timestamp" doc:id="e78fab03-460c-48dd-9af4-39617238b6dc" name="store-last-rundateTime-to-os"/>
+          </route>
+        </scatter-gather>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no records found" doc:id="fabeb528-4804-4b57-8c1d-f1f9a85342ec" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records found to process&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="on error propogate" doc:id="2a828cd5-f6dd-495a-82fb-fca80968901f">
+        <flow-ref doc:name="prepare email details deliquent travel profile" doc:id="7fd3aff8-a182-4bb6-9d14-a9f95a45734f" name="prepare-email-details-deliquent-travel-profile"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="prepare-email-details-deliquent-travel-profile" doc:id="5daf5384-6b9a-4d0f-a050-264ff6ed9d7c">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1056] [Delinquent Travel Request - Flagging] [Error]&quot;]" doc:name="email subject" doc:id="007a7d48-f01f-413c-b77d-9abec493a61b" variableName="emailSubject"/>
+    <set-variable value="${email.delinquentTravelRequestFlagging.fromAddress}" doc:name="from address" doc:id="043dece0-f631-4def-88ee-750e32809cf5" variableName="fromAddress"/>
+    <set-variable value="#[(&#10;(vars.globalconfigvariable.Notifications.SAP.delinquentTravelRequestFlaggingMuleToAddress splitBy &quot;;&quot;) ++&#10;(vars.globalconfigvariable.Notifications.SAP.delinquentTravelRequestFlaggingConcurToAddress splitBy &quot;;&quot;)&#10;) distinctBy $]" doc:name="to address" doc:id="13f6d326-39bd-4717-95f9-bf12d55cab2f" variableName="toAddress"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;var tableStyle = &quot;style = \&quot;border: 2px solid black; border-collapse: collapse; padding: 5px\&quot;&quot;&#10;var failureRecordsForNotification = (vars.gsmStatusUpdate filter ((item, index) -&gt; item.status==&quot;F&quot;)) default []&#10;var failureRecordsTable = if(!isEmpty(failureRecordsForNotification))&#10;(   &#10;    &quot;&#10;&#10;&lt;table &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;&lt;thead&gt;&lt;tr&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Transaction Type&lt;/th&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Vendor ID&lt;/th&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Error Reason&lt;/th&gt;&lt;/thead&gt;&lt;tbody&gt;&quot;&#10;    ++&#10;    (valuesOf(failureRecordsForNotification groupBy ($.transactionType)&#10;        mapObject ((value, key, index) -&gt; &#10;            (key): (value map (&#10;                &quot;&lt;tr&gt;&lt;td &quot; &#10;                ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ $.transactionType ++ &#10;                &quot;&lt;td &quot; ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ $.uniqueId ++ &#10;                &quot;&lt;/td&gt;&lt;td &quot; ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ ($.reason default &quot;&quot;) ++ &#10;                &quot;&lt;/td&gt;&quot;&#10;            )) joinBy  &quot;&quot;&#10;        )) joinBy(&quot;&quot;)&#10;    )&#10;    ++&#10;    &quot;&lt;/tbody&gt;&lt;/table&gt;&quot;&#10;) else &quot;&quot;&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1056&quot;,&#10; integrationAction: &quot;Delinquent Travel Request - Flagging&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;) ++ &quot; - &quot;  ++ (error.errorMessage.payload.previousErrors.errordescription default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred during the process.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;) ++ failureRecordsTable,&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/delinquentTravelRequestFlagging/delinquentTravelRequestFlagging.xml&quot;,&#10; messageUniqueId: &quot;d62f5d09-279d-446d-a6df-3f914b55cd77&quot;&#10; }]" doc:name="email content details" doc:id="5f783a00-cdc0-4aa4-a87a-272e35cc5d32" variableName="emailContentDetails"/>
+    <ee:transform doc:name="email body" doc:id="479cdc75-2e76-4e71-a72a-e5363593eb53">
+      <ee:message>
+					</ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="b701a56a-c652-4baf-824b-67e82eaac15f" name="sendEmail" target="emailResponse"/>
+  </sub-flow>
+</mule>

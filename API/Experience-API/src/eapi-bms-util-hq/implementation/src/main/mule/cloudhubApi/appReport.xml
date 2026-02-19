@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth" xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd 
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd
+http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+	<flow name="app-report" doc:id="54ce9041-c544-4024-bfc2-7c2a28f55f7b" maxConcurrency="1">
+		<scheduler doc:name="Apps report scheduler" doc:id="2890ca31-3c0f-4e68-b4ed-affe5a679cce" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.appsReport}" />
+			</scheduling-strategy>
+		</scheduler>
+		<logger level="INFO" doc:name="apps report start" doc:id="9edfdd54-21ca-4b7b-b388-7b2146af71ac" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Applications report start&quot;&#10;}]" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="32840515-7e51-486a-8a98-6e37f9d4829f">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="b440b97e-896d-427e-909e-c612c890c425" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.applicationsReport as String == "On"]'>
+				<flow-ref doc:name="get apps from cloudhub" doc:id="38d9aaf6-ba32-42f7-848e-7792b45c7709" name="get-apps" />
+				<flow-ref doc:name="apps-email" doc:id="a53dd343-6bd5-4041-adb1-a6ae2940ae55" name="apps-email" />
+				<logger level="INFO" doc:name="apps report end" doc:id="014159eb-371d-4668-9fa7-f9d028555295" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Applications report completed successfuly&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Do not execute scheduler" doc:id="df768bbb-218a-4215-ab66-e3bd1c7faa21" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Applications report&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<flow-ref doc:name="remove vars" doc:id="09c8a3da-b7b3-45ea-8770-ae0db4fd68bb" name="remove-vars" />
+		<error-handler>
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="2b9cdeae-63e9-4f40-98bb-bf67d89d539b" >
+				<logger level="INFO" doc:name="error logger" doc:id="48e3bfd1-6873-416d-b444-c35063826f07" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.errorMessage.payload..message[-1] default error.description&#10;}]" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="get-apps" doc:id="329faea6-5f4f-492a-af4e-3679772351c5" >
+		<ee:transform doc:name="config" doc:id="ed176a3a-025e-4763-a34f-336102040752" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="config" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	envIds: [
+		p('anypoint.envId.dev'),
+		p('anypoint.envId.sit'),
+		p('anypoint.envId.uat'),
+		p('anypoint.envId.pro')	
+	],
+    orgId: p('anypoint.ordId')
+}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="token" doc:id="d9632682-ea9a-4d3f-8de0-b4f4611a05b5" name="request-token" target="token" targetValue='#["Bearer " ++ payload.access_token]' />
+		<foreach doc:name="for each env get active apps" doc:id="81f7e777-b32a-4a91-8394-c22bc6cb615a" collection="#[vars.config.envIds]" >
+			<ee:transform doc:name="store env" doc:id="3c845b9f-df56-48b9-8d57-c79a34e7c7ad">
+				<ee:message />
+				<ee:variables>
+					<ee:set-variable variableName="env" ><![CDATA[%dw 2.0
+output application/java
+---
+payload match {
+  case "${anypoint.envId.dev}" -> "DEV"
+  case "${anypoint.envId.sit}" -> "SIT"
+  case "${anypoint.envId.uat}" -> "UAT"
+  case "${anypoint.envId.pro}" -> "PRO"
+}]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<http:request method="GET" doc:name="request applications" doc:id="c855ab79-b7e2-4009-82a3-e07b3dfd2818" config-ref="HTTP_Request_configuration" path="${cloudhub.applications.path}">
+				<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token,
+	"X-ANYPNT-ENV-ID": payload
+}]]]></http:headers>
+			</http:request>
+			<ee:transform doc:name="apps" doc:id="5a2ac526-46b4-4cdd-be8b-85c31102807e" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Strings
+var activeApps = (payload groupBy ($.status != "UNDEPLOYED"))[true]
+var filterApps = activeApps filter (!($.domain matches (/^.*((eapi-operationalrates-spm-hq)|(v2))|(net-validator-tools).*/)))
+---
+filterApps map {
+	Application: substringBefore($.domain, "hq") ++ "hq",
+	Env: vars.env,
+    vCore: $.workers."type".weight,
+    Workers: $.workers.amount,
+    Runtime: $.muleVersion.version	
+
+}
+]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+			<ee:transform doc:name="apps acc" doc:id="982d40b1-42c5-4bb0-acc4-a9e6364cbf0a" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="apps" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.apps default [] ++ [payload]]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+	</sub-flow>
+	<sub-flow name="apps-email" doc:id="5f20dd59-4962-4092-8bf6-e9dbc235593c" >
+		<set-variable value='#["Applications Report " ++ now() as String {format: "y-MM-dd"}]' doc:name="email subject" doc:id="32a897c0-f625-47d8-bf51-ab58395e70c0" variableName="emailSubject" />
+		<set-variable value="${email.fromAddress}" doc:name="email from address" doc:id="7806fe8c-016f-4307-9f0d-c5c65f6307ca" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.applicationsReport default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="44705575-68b7-4d45-8fe4-5188aea77b60" variableName="toAddress" />
+		<set-variable value='#["ApplicationsReport.xlsx"]' doc:name="attachmentName" doc:id="e0844742-1eaa-455e-b54e-70b66bbea2e4" variableName="attachmentName" />
+		<ee:transform doc:name="emailAttachment" doc:id="56d26903-f6fb-4ce4-a107-efd488789396" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailAttachment" ><![CDATA[output application/xlsx header = true
+import try from dw::Runtime
+var activeApps = (flatten(vars.apps) groupBy ($.status != "UNDEPLOYED"))[true]
+var groupByApp = activeApps groupBy $.Application
+var distinctApis =  keysOf(groupByApp)
+
+// check if we have data for apis in each env and add if missing
+var availableEnvs = ["DEV", "SIT", "UAT", "PRO"]
+var envsToAdd = (flatten(distinctApis map (value) -> (availableEnvs -- groupByApp[value].Env) map ($ ++";" ++ value))) map {
+      "Application": ($ splitBy(";"))[1],
+      "Env": ($ splitBy(";"))[0],
+      "vCore": 'n/a',
+      "Workers": 'n/a',
+      "Runtime": 'n/a'
+    }
+var updatedPayload = activeApps ++ envsToAdd 
+var updatedPayloadGroup = updatedPayload groupBy $.Application
+
+//compliant check for workers, cores and runtime
+//values in PRO have to be >= than in DEV, SIT or UAT
+fun getProp (api,env,field) = (updatedPayloadGroup[api] filter ($.Env == env))."$(field)"[0]  
+
+var compliantAtt = ["vCore", "Workers", "Runtime"]
+fun checkCompliant (api) = compliantAtt map do {
+    var devProp = getProp(api,"DEV",$) 
+    var sitProp = getProp(api,"SIT",$)
+    var uatProp = getProp(api,"UAT",$)
+    var proProp = getProp(api,"PRO",$)
+    ---
+    ($ ++ "Compliant"): if (try(() -> devProp as Number).success) 
+        checkMissingEnvNumber(proProp, devProp)
+    and checkMissingEnvNumber(proProp, sitProp)
+    and checkMissingEnvNumber(proProp, uatProp)    
+    else       
+        checkMissingEnvString(proProp, devProp)
+    and checkMissingEnvString(proProp, sitProp)
+    and checkMissingEnvString(proProp, uatProp)         
+} 
+
+fun checkMissingEnvNumber (env1, env2) = (env1 == 'n/a') or (env2 == 'n/a') or (env1 >= env2)
+
+fun checkMissingEnvString (env1, env2) = (env1 == 'n/a') or (env2 == 'n/a') or (env1 == env2)
+
+var compliant = distinctApis map (checkCompliant($) reduce ($++$$) ++ {
+    app: $
+}) groupBy $.app
+---
+Applications: (updatedPayload map ($ ++ compliant[$.Application][0] - "app")) orderBy ($.Application ++ $.Env)]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="e588fb74-9b39-4087-9d07-97ede47be466" name="sendEmail" />
+	</sub-flow>
+</mule>

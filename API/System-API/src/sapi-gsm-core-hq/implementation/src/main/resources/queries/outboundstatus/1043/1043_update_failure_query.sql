@@ -1,0 +1,1 @@
+UPDATE XXWHO_ITEM_WAC_OUTBOUND_STG SET status_flag= 'F',ERROR_MESSAGE = :errorMessage WHERE BATCH_ID = :batchId AND ITEM_NAME = :itemName

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="unexchangeratesFlow" doc:id="1b9bdea5-9f68-4ec2-8de6-b44c7ea7af6e" >
+		<logger level="INFO" doc:name="Start Get unexchangeRates" doc:id="09175187-fcf3-4711-b92d-dfa93992e421" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Get unexchangeRates&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Call PAPI unexchangeRates" doc:id="80dcc869-e397-4944-a142-bef8460f13d9" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.unexchangeRates.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmsproxy.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmsproxy.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[%dw 2.0
+/*
+* 20250325 - Marius Paraschiv + Add new parameters based on requirement
+*/
+output application/java
+---
+{
+    ("effectiveTimestamp" : vars.eventQueryParams.effectiveTimestamp) if (vars.eventQueryParams.effectiveTimestamp != null),
+	("fromCurrency" : vars.eventQueryParams.fromCurrency) if (vars.eventQueryParams.fromCurrency != null),
+	("toCurrency" : vars.eventQueryParams.toCurrency) if (vars.eventQueryParams.toCurrency != null),
+	("system" : vars.eventQueryParams.system) if (vars.eventQueryParams.system != null),
+	(page : vars.eventQueryParams.page) if (vars.eventQueryParams.page != null),
+	(pageSize : vars.eventQueryParams.pageSize) if (vars.eventQueryParams.pageSize != null),
+	(asOf : vars.eventQueryParams.asOf) if (vars.eventQueryParams.asOf != null)
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Get unexchangeRates" doc:id="a19ca490-1fec-4219-b273-8881dccfe33c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Get unexchangeRates&quot; &#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="504d7df9-5524-4adb-957c-dcb34c4c928c" when='#[error.errorMessage.payload.errorType == "WD:UNKNOWN_CURRENCY"]' >
+				<ee:transform doc:name="Set Error Response" doc:id="e869d74d-085b-47c5-94fc-dff0f87a4ad5" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "code": 500,
+    "errorType": "GSM:UNKNOWN_CURRENCY",
+    "message": error.errorMessage.payload.message,
+    "correlationId": correlationId,
+    "timestamp": now(),
+    "detail": error.errorMessage.payload.detail
+}]]></ee:set-payload>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="httpStatus" ><![CDATA[500]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

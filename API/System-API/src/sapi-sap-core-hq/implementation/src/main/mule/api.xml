@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   ">
+    <apikit:config name="sapi-sap-core-hq-config" api="resource::3f50a308-b636-4db8-84be-c62ad0c4dd31:sapi-sap-core-hq:1.0.26:raml:zip:sapi-sap-core-hq.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <flow name="sapi-sap-core-hq-main">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="${api.path}">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="c73c5730-5feb-4f8d-b74c-e76ff323a281" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': payload default &quot;&quot;, &#xA;'message': &quot;ENTRY POINT: sapi-sap-core main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (b0e9da5e-cbd4-4a00-93bd-63f55b34951f)&quot;&#xA;}]" />
+        <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="91263eb3-d28b-4bd1-bad1-7a7e4590bcef" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="c666aaa6-6412-4b01-9832-040f68670b70" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="d39354ba-2d4c-4b27-8099-8502b340d6fc">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <apikit:router config-ref="sapi-sap-core-hq-config" />
+    </flow>
+    <flow name="sapi-sap-core-hq-console">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="sapi-sap-core-hq-config" />
+    </flow>
+    <flow name="get:\bmscheck:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="9a27e6a0-d5b8-44b4-aae2-6507bc6310a7" name="bmscheckFlow" />
+        <!-- [STUDIO:"Transform Message"]<ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  message: "Error 400 Bad Request",
+  description: "Resquets made incorrectly",
+  url: ""
+}&#93;&#93;></ee:set-payload>
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    </flow>
+    <flow name="put:\items:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="list-updateFlow" doc:id="c4246c19-14a7-4562-b1df-7427054a1bcb" name="update-Flow" />
+    </flow>
+    <flow name="delete:\items:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="list-delete-Flow" doc:id="af765507-b016-408e-8bdf-63f733da1b6e" name="delete-Flow" />
+    </flow>
+    <flow name="get:\items:sapi-sap-core-hq-config">
+        <flow-ref doc:name="get list items flow reference" doc:id="1e6b111a-7450-4b6e-a9cb-03797c3da954" name="get-list-v4-item-details" />
+    </flow>
+    <flow name="post:\items:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="list-create-Flow" doc:id="d21fa484-e362-4e62-b9b8-46fea8a95484" name="create-Flow" />
+    </flow>
+    <flow name="post:\syncOrgUnitHierarchy:application\json:sapi-sap-core-hq-config">
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "Resquets made incorrectly",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\exchangeRatesToSAP:sapi-sap-core-hq-config">
+        <flow-ref doc:name="sync-unexchangeRatesToSAP" doc:id="353f313c-9f94-4af9-8ab0-cfdc2bf3a542" name="sync-unexchangeRatesToSAP" />
+    </flow>
+    <flow name="put:\travellerprofile\(uuid):application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Flow ref to update traveller profile" doc:id="7bb093ac-b8b4-48eb-8fa9-e9cde89501bf" name="update-traveller-profile" />
+    </flow>
+    <flow name="post:\travellerprofile:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Flow ref to create traveller profile" doc:id="9bd70b3a-cea9-4f0b-94b4-50b049f268a7" name="create-traveller-profile" />
+    </flow>
+    <flow name="get:\travellerprofile:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Flow ref to get traveller profile" doc:id="0337b239-9653-4f52-b8d4-fcef635ef3ed" name="get-traveller-profile" />
+    </flow>
+    <flow name="put:\travelrequests\(id):sapi-sap-core-hq-config">
+        <flow-ref doc:name="Update Travel Request" doc:id="5a43c35c-3ea1-4282-912c-5a775dfc0af8" name="travelRequest-putSub_Flow" />
+    </flow>
+    <flow name="get:\travelrequests\(id)\expenses:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Get Expense" doc:id="c0d46bbf-d15b-4e85-b81a-da5f0c4aa968" name="expensesSub_Flow" />
+    </flow>
+    <flow name="get:\users:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Get User" doc:id="ee2d4818-21c5-494a-93f4-9d34b2bc3df4" name="user-getSub_Flow" />
+    </flow>
+    <flow name="get:\travelrequests\(id):sapi-sap-core-hq-config">
+        <flow-ref doc:name="Get Travel Request" doc:id="3f3ffff6-fc68-4c8f-a533-7f6f56570b2d" name="travelRequestSub_Flow" />
+    </flow>
+    <flow name="post:\travelrequests:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Change Travel Request Status" doc:id="062eb07a-946a-46ba-af09-04d55ae015ed" name="travelRequest-postSub_Flow" />
+    </flow>
+    <flow name="get:\travelrequests:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Get Travel Requests" doc:id="a8eabf4c-1e10-4bf1-8570-723037811a3f" name="travelRequests-flow" />
+    </flow>
+    <flow name="get:\travelrequests\expense\(id):sapi-sap-core-hq-config">
+        <flow-ref doc:name="Get expense" doc:id="9ffedbf5-cd17-4b30-b9b1-6af168bdacf8" name="expense-getSubFlow" />
+    </flow>
+    <flow name="get:\usersbyemployee:sapi-sap-core-hq-config">
+        <flow-ref doc:name="User Employee" doc:id="5fbeaccc-195e-4fac-92de-d4cd3f94b450" name="user-employee" />
+    </flow>
+    <flow name="post:\travelrequestsbyuser:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Travel by user" doc:id="5d0b61f4-4969-4016-a575-2a3913d9d791" name="travel-userid" />
+    </flow>
+    <flow name="get:\cashAdvances\(travelId):sapi-sap-core-hq-config">
+        <flow-ref doc:name="Flow Reference Cash Advances" doc:id="4a3e0ad7-7d64-4918-a5e0-953702e59b6b" name="cashAdvances" />
+    </flow>
+    <flow name="get:\detailsCashAdvances\(travelId):sapi-sap-core-hq-config">
+        <flow-ref doc:name="Flow Reference Cash Details" doc:id="c6adc4a6-0387-47c1-82e0-373da896932c" name="cashDetails" />
+    </flow>
+    <flow name="patch:\users:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Update User" doc:id="df91e01c-b541-4357-90f1-6bd7002c1a41" name="user-patchSub_Flow" />
+    </flow>
+    <flow name="get:\spendusers:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Get Spend User Details" doc:id="0a8b874b-9d08-4a0e-94a5-476cdb4f01c0" name="spend-user-getSub_Flow" />
+    </flow>
+    <flow name="delete:\itemsbulk:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Bulk Delete" doc:id="41d39fa9-1ef5-4417-ac8d-d7f11d995f6e" name="bulk-deleteSub_Flow" />
+    </flow>
+    <flow name="patch:\itemsbulk:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Bulk update" doc:id="c9c899be-97e2-439d-addc-4b318aa72534" name="bulk-updateSub_Flow" />
+    </flow>
+    <flow name="post:\itemsbulk:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Bulk Insert" doc:id="28e03f31-9e06-40f0-b675-fafc0f918908" name="bulk-insertSub_Flow" />
+    </flow>
+    <flow name="post:\requests\(id)\expenses:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="Flow travel expenses" doc:id="a8a23fbb-cf2d-440b-824d-bd037d7bb13e" name="travel-expenses" />
+    </flow>
+    <flow name="post:\projectapprovers2concur:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="project approvers to concur flow" doc:id="1f85469a-b0e3-46f6-8181-f270b7181bd1" name="post-project-approvers-to-concur" />
+    </flow>
+    <flow name="get:\listiddetails:sapi-sap-core-hq-config">
+        <flow-ref doc:name="get listiddetails concur" doc:id="43b8b24f-946a-49b7-b950-6fa71be49efc" name="get-listiddetails-concur" />
+    </flow>
+    <flow name="get:\travelagencydetails\(id):sapi-sap-core-hq-config">
+        <flow-ref doc:name="get travel agency details flow reference" doc:id="64f9eeb3-132e-44dd-bb33-343bd5c387ac" name="get-travel-agency-details" />
+    </flow>
+    <flow name="get:\expensereports:sapi-sap-core-hq-config">
+        <flow-ref doc:name="get expense reports flow" doc:id="7ed712b3-92b9-4b7b-9d9f-b7508518309c" name="get-expense-reports-flow" />
+    </flow>
+    <flow name="post:\expensereports:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="post expense reports flow" doc:id="6106fa38-ee37-4c57-b4e7-57f8bf336d52" name="post-expense-reports-flow" />
+    </flow>
+    <flow name="get:\financials:sapi-sap-core-hq-config">
+        <flow-ref doc:name="get financials concur" doc:id="dc250e96-58d7-460f-b543-5ba1ff4cffd5" name="get-financials-concur" />
+    </flow>
+    <flow name="post:\financials\paymentconfirmation:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="post paymentconfirmation concur" doc:id="1c1fc95a-4d87-4099-b014-3d6f734a6831" name="post-paymentconfirmation-concur" />
+    </flow>
+    <flow name="post:\financials\postingconfirmation:application\json:sapi-sap-core-hq-config">
+        <flow-ref doc:name="post postingconfirmation concur" doc:id="4dd1811f-f967-46b1-8843-9e1776757f6e" name="post-postingconfirmation-concur" />
+    </flow>
+    <flow name="get:\financials\(transactiontype):sapi-sap-core-hq-config">
+        <set-variable value="#[attributes.uriParams.'transactiontype']" doc:name="transaction type" doc:id="e949e197-663a-4076-b69c-181b22b66115" variableName="transactionType" />
+        <flow-ref doc:name="get financials concur" doc:id="eb01189a-7cff-4dd6-babd-82c1d445ac8e" name="get-financials-concur" />
+    </flow>
+    <flow name="post:\financials\(transactiontype)\acknowledgement:application\json:sapi-sap-core-hq-config">
+        <set-variable value="#[attributes.uriParams.'transactiontype']" doc:name="transaction type" doc:id="8fd3204d-1b14-403e-9c51-c29d05629715" variableName="transactionType" />
+        <flow-ref doc:name="post acknowledgement concur" doc:id="86c57394-f7ec-489f-931b-c0eb95f4d6a8" name="post-acknowledgement-concur" />
+    </flow>
+    <flow name="post:\financials\(transactiontype)\paymentconfirmation:application\json:sapi-sap-core-hq-config">
+        <set-variable value="#[attributes.uriParams.'transactiontype']" doc:name="transaction type" doc:id="2418b64f-bf38-47d4-9cbd-a34fcda17951" variableName="transactionType" />
+        <flow-ref doc:name="post payment confirmation concur" doc:id="085b6500-72b1-446e-95a8-0829fe507304" name="post-paymentconfirmation-concur" />
+    </flow>
+    <flow name="post:\financials\(transactiontype)\postingconfirmation:application\json:sapi-sap-core-hq-config">
+        <set-variable value="#[attributes.uriParams.'transactiontype']" doc:name="transaction type" doc:id="24acb74b-2017-4534-b144-e2e028679d56" variableName="transactionType" />
+        <flow-ref doc:name="post posting confirmation concur" doc:id="b5161a77-70c0-47c9-bdfc-2610d7a0fc08" name="post-postingconfirmation-concur" />
+    </flow>
+    <flow name="get:\travelusers:sapi-sap-core-hq-config">
+        <flow-ref doc:name="get travel user details" doc:id="296ace95-3aea-49c2-b1ba-c3398086a152" name="travel-users-subflow" />
+    </flow>
+    <flow name="get:\items\(itemId)\children:sapi-sap-core-hq-config">
+		<flow-ref doc:name="get item children details" doc:id="424c8a17-a3e7-4a45-b33d-ee99f18b77de" name="get-item-children"/>
+    </flow>
+</mule>

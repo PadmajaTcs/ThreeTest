@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="coupa-get-settlements" doc:id="ae78abf5-f29a-43b0-a6b3-e52e800945d8" >
+		<flow-ref doc:name="Get Token" doc:id="ba4fc957-c85c-4d91-9345-cad9179cfcb8" name="get-coupa-token" target="coupaToken" />
+		<http:request method="GET" doc:name="Get Settlements Coupa" doc:id="4d7a35f0-67fd-4cba-9f77-42c32ccece60" config-ref="CoupaCtm_HTTP_Request_configuration" path="${coupa.config.settlements.path}" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Bearer " ++ vars.coupaToken
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	("id[in]": vars.eventQueryParams."id[in]") if(!isEmpty(vars.eventQueryParams."id[in]")),
+	("currency": vars.eventQueryParams.currency) if(!isEmpty(vars.eventQueryParams.currency))
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="Mask sensitive attributes" doc:id="c3fb96d4-8f9c-4ff9-8f07-d9f95953ec3b" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20250611 - Aurelia Cadar - Mask sensitive attributes to not be logged
+ */
+output application/json
+---
+payload map (item) -> 
+  item update {
+    case .account.iban -> "***"
+    case .account.accountNumber -> "***"
+  }]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+</mule>

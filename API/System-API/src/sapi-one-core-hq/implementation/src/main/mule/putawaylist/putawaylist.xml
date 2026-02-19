@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="putawaylist-get" doc:id="f408022a-71cc-40f6-9a82-a4687097672d" >
+		<logger level="INFO" doc:name="Start Putawaylist" doc:id="4922ed01-95ed-442c-8acf-bca01fc4edbf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start putawaylist results&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="cf9b7b85-58bf-4560-85f5-1a01cb993423" variableName="startTime" />
+		<ee:transform doc:name="initiate putawayList" doc:id="f5519572-f4b8-498f-8edf-84c7a6513e8b">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="request"><![CDATA[%dw 2.0
+output application/json
+---
+{
+filters: payload ++ {"putawayListState": ["Draft"]} 
+}
+]]></ee:set-variable>
+				<ee:set-variable variableName="putawayList" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="putawayListLoop" doc:id="81f4da5e-d1f4-4e1d-9827-6eadbb4701c5" name="putawayListLoop" />
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="e3d34c2e-83c2-40b6-94a3-e5795fb012d1" variableName="endTime" />
+		<ee:transform doc:name="Response" doc:id="4d406c96-1688-4726-8162-75f169e8c77d" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere", indent=false
+---
+if (!isEmpty(vars.putawayList))
+{
+	records: sizeOf(vars.putawayList),
+	duration: vars.endTime - vars.startTime,
+	data: vars.putawayList
+}
+else {}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Putawaylist" doc:id="4da9aa91-48f1-44fd-8656-71a7a46b560e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End putawaylist results&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="putawayListLoop" doc:id="c864e5b5-5c61-4822-80a8-34e11e91590b" >
+		<choice doc:name="Choice" doc:id="e93abe2c-c633-4914-ac18-f6f23cc14c03" >
+			<when expression="#[attributes.statusCode == 204]" >
+				<logger level="INFO" doc:name="All PutawayList returned successfully" doc:id="f72f1dce-73d6-4fcd-886f-10a864f4c552" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;All PutawayList returned successfully&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="Request Putawaylist" doc:id="fefa5f60-5d43-41ad-a0c6-2461a044cb82" config-ref="Picklist_HTTP_Request_configuration" path="${one.putawaylist.path}">
+						<reconnect count="3" />
+						<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.request]]]></http:body>
+						<http:headers ><![CDATA[#[output application/java
+---
+{
+	Authorization : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+					</http:request>
+				<ee:transform doc:name="acc results" doc:id="0defced3-9d7d-4a81-801d-6bb4447656a8" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="request" ><![CDATA[%dw 2.0
+output application/json
+---
+if (!isEmpty(payload))
+vars.request - "cursor" ++ {
+	cursor: payload.cursor default null
+}
+else null
+]]></ee:set-variable>
+						<ee:set-variable variableName="putawayList" ><![CDATA[%dw 2.0
+output application/json
+---
+if (!isEmpty(payload))
+  vars.putawayList ++ payload.records map {
+  	organization: $.organization,
+  	site: $.site,
+  	putawayListNo: $.putawayListNo,
+  	state: $.state,
+  	location: $.location,
+  	putawayLines: $.putawayLines map {
+  		putawayLineNo: $.putawayLineNo,
+  		toLocation: $.toLocation,
+  		item: {
+  			enterpriseName: $.item.enterpriseName,
+  			name: $.item.name,
+  			qtyAmount: $.qtyAmount,
+  			qtyUOM: $.qtyUOM,
+  			state: $.state
+  		},
+  		lPN: $.lPN
+  	}
+  }
+  else
+  vars.putawayList]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="putawayListLoop" doc:id="e9d73764-c16b-4981-9dff-b7fd8ddad915" name="putawayListLoop" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="putaway-transfer" doc:id="43a8d6ae-3216-48fe-b263-898cfccb95c5" >
+		<logger level="INFO" doc:name="Start Putaway Transfer" doc:id="b42c9f73-55ef-4cb8-8e47-31b1d597b0c5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Putaway Transfer results&quot;&#10;}]" />
+		<ee:transform doc:name="group by action" doc:id="42ce36f0-bf00-4016-a89b-d36e1ca0f602" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload.records groupBy isEmpty($.lpnNumber)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<scatter-gather doc:name="Scatter-Gather" doc:id="1b5ef68d-9726-45f4-bc2b-8c7ff7858431" >
+			<route >
+				<choice doc:name="Choice" doc:id="898d1398-885d-4dc4-85bc-a170e6a340c9">
+			<when expression='#[!isEmpty(payload["false"])]'>
+				<ee:transform doc:name="request" doc:id="71a99a9b-e761-4e17-995e-6a8d60b1804e">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+records: payload["false"]]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<http:request method="POST" doc:name="Request full transfer" doc:id="d4df1744-e9a7-47af-a512-6beb499a2a59" config-ref="Picklist_HTTP_Request_configuration" path="${one.putawayFull.path}">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+		</http:request>
+			</when>
+		</choice>
+			</route>
+			<route >
+				<choice doc:name="Choice" doc:id="9e37c155-af06-4592-9ea7-b898a0de42a6">
+			<when expression='#[!isEmpty(payload["true"])]'>
+				<ee:transform doc:name="request" doc:id="0b05fc83-4470-4a64-8c0b-d952a0a148cc">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+records: payload["true"] map ($ - 'extraAttributes' ++ {
+    extraAttributes: {
+        value: $.extraAttributes
+    }
+})]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<http:request method="POST" doc:name="Request partial transfer" doc:id="4c1f2040-ac0b-484e-9ad5-d5174814014e" config-ref="Picklist_HTTP_Request_configuration" path="${one.putawayPartial.path}">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+payload]]]></http:body>
+							<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+				</http:request>
+			</when>
+		</choice>
+			</route>
+		</scatter-gather>
+		<ee:transform doc:name="response" doc:id="a261b6cd-8c38-47ee-8148-6dc34f0a2537" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Putaway Transfer" doc:id="ae5a7ee8-dbd9-4a39-8f4d-573dc314efa8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Putaway Transfer results&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="putaway-write" doc:id="4c79d467-b187-4a56-a8be-1eed46d62aa3" >
+		<logger level="INFO" doc:name="Start Putaway Write" doc:id="cdede795-a0e5-4494-87cf-71e8c59d20f2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Putaway Write results&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="155e1a01-12f2-426e-97d6-6d42156693ce" variableName="startTime" />
+		<choice doc:name="Choice" doc:id="27abfe1c-1d46-46ff-9db2-1512933bb64a" >
+			<when expression='#[payload.records[0].action == "Close"]'>
+				<http:request method="POST" doc:name="Request putaway close" doc:id="96ec640d-c06f-416c-a1d0-adb3083ddae8" config-ref="Picklist_HTTP_Request_configuration" path="${one.putawayCloseLine.path}">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+records: payload.records map $ - "action"]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.oneCore.config.clientSecret"),
+	"Authorization" : vars.eventQueryParams.loginToken,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.oneCore.config.clientId")
+}]]]></http:headers>
+		</http:request>
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="Request putaway update" doc:id="b12a5ed8-e4a5-46e6-980b-552b32aa5d94" config-ref="Picklist_HTTP_Request_configuration" path="${one.putawayUpdateLine.path}">
+							<reconnect count="3" />
+							<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+records: payload.records map $ - "action"]]]></http:body>
+							<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.oneCore.config.clientSecret"),
+	"Authorization" : vars.eventQueryParams.loginToken,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.oneCore.config.clientId")
+}]]]></http:headers>
+						</http:request>
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="75e50bba-b8d8-40c2-9d19-e31f18de8e6c" variableName="endTime" />
+		<ee:transform doc:name="response" doc:id="d35f06a0-6394-4eea-a496-92ba22bcfe69" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Putaway Write" doc:id="d24b1c2d-3c50-4eab-afb8-287f3e3c7cf8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Putaway Write results&quot; &#10;}]" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="wrapperFlow" doc:id="952ed89b-8fd9-42bb-bb10-9f9fd65995f3" >
+		<ee:transform doc:name="Transform Message" doc:id="f08adcea-8ec2-43e4-80d6-c69d4520a93c" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="wrappercfg" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<!-- [STUDIO:"Read allowed client ID"]<set-variable value='#[vars.globalconfigvariable.wrapper.clientidallowed default "abc"&#93;' doc:name="Read allowed client ID" doc:id="0c8084a0-8d1c-4a14-bff4-f5aaa7299e3e" variableName="clientidallowedtousewrapper"/> [STUDIO] -->
+		<!-- [STUDIO:"Get client ID from header"]<set-variable value="#[vars.eventHeaders.'client_id' default &quot;123&quot;&#93;" doc:name="Get client ID from header" doc:id="c6df1d50-b9e0-443e-bc9a-a73add09f99f" variableName="clientidfromheader" /> [STUDIO] -->
+		<!-- [STUDIO:"Choice"]<choice doc:name="Choice" doc:id="21ddae94-d60d-4656-90e6-bc5737178e55" >
+			<when expression="vars.clientidallowedtousewrapper == vars.clientidfromheader">
+				<logger level="INFO" doc:name="Logger" doc:id="b1155f1d-e14d-4932-b9f0-5bc6497ca533" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Logger" doc:id="45397add-dadd-4f4d-9bbc-4888043381dd" />
+			</otherwise>
+		</choice> [STUDIO] -->
+		<ee:transform doc:name="check if client is allowed to use wrapper" doc:id="e98163f8-eca1-4067-94bb-eca3e6c7965e" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="clientidallowedtousewrapper" ><![CDATA[%dw 2.0
+output application/java
+var clientsidallowed = vars.globalconfigvariable.wrapper.clientidsallowed default null
+var clientid = vars.eventHeaders.'client_id' default "123"
+---
+clientsidallowed contains clientid
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="8c830299-6101-460c-a527-f91d9a7c854b" >
+			<when expression='#[vars.clientidallowedtousewrapper == true]'>
+				<choice doc:name="Choice" doc:id="5bc4f4c4-6fe8-4fcf-b00f-af6d7d0586ae">
+			<when expression='#[vars.wrappercfg.api.name == "papi-connector"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="Call papi-connector" doc:id="923682ad-285a-4e6b-abb5-899138c070a4" config-ref="HTTP_Request_configuration_PAPI_CONNECTOR" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "sapi-sap"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="Call sapi-sap" doc:id="a07aa5bc-ab97-4de1-97c0-337ee5614095" config-ref="HTTP_Request_configuration_SAPI_SAP" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "papi-bms-core"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="Call papi-bms-core" doc:id="8d404b82-454a-4034-9558-0633648b11a1" config-ref="HTTP_Request_configuration_PAPI_BMS" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "papi-bms-scheduler"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="Call papi-bms-scheduler" doc:id="c1ff3503-8501-49d4-811a-a48b86f15ab5" config-ref="HTTP_Request_configuration_PAPI_SCHEDULER" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "sapi-gsm"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="Call sapi-gsm" doc:id="f4cb3a71-f6ab-4171-9d45-215c39384589" config-ref="HTTP_Request_configuration_SAPI_GSM" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "sapi-workday"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="call sapi-workday" doc:id="92f69f1a-00de-492b-9cde-5815690fe10f" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "sapi-extsys"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="call sapi-extsys" doc:id="470ce09b-4d83-40cb-a28a-9dc7fbc8132e" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "sapi-salesforce"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="call sapi-salesforce" doc:id="4d6ad605-eae3-4761-986b-dc0de09c2227" config-ref="HTTP_Request_configuration_SAPI_SALESFORCE" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "sapi-one"]'>
+				<http:request method="#[vars.wrappercfg.api.method]" doc:name="Call sapi-one" doc:id="e692b298-ae05-4c9b-a832-0f2bc418dc83" config-ref="HTTP_Request_configuration_SAPI_ONE" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='#[vars.wrappercfg.api.name == "papi-sfplatformevent"]'>
+						<http:request method="#[vars.wrappercfg.api.method]" doc:name="Call papi-sfplatformeveny" doc:id="ec97674c-f3f6-4f1c-bbb3-ce297e63aeca" config-ref="HTTP_Request_configuration_PAPI_SFPLATFORMEVT" path="#[vars.wrappercfg.api.path]">
+					<reconnect count="3" />
+					<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+				</http:request>
+			</when>
+			<when expression='vars.wrappercfg.api.name == "papi-bms-eventqueue"'>
+						<http:request method="#[vars.wrappercfg.api.method]" doc:name="Call papi-eventqueue" doc:id="48a8edea-69c2-4f3f-9fac-66306c19e39c" config-ref="HTTP_Request_configuration_PAPI_BMS_EVENTQUEUE" path="#[vars.wrappercfg.api.path]">
+							<reconnect count="3" />
+							<http:body><![CDATA[#[vars.wrappercfg.api.body]]]></http:body>
+							<http:headers><![CDATA[#[output application/java
+---
+{
+	("X-CORRELATION-ID" : vars.wrappercfg.api.correlationid) if (vars.wrappercfg.api.correlationid != ""),
+	("client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("original_client_id" : vars.wrappercfg.credentials.client_id) if (vars.wrappercfg.credentials.client_id != ""),
+	("client_secret" : vars.wrappercfg.credentials.client_secret) if (vars.wrappercfg.credentials.client_secret != ""),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for'
+}]]]></http:headers>
+							<http:query-params><![CDATA[#[output application/java
+---
+vars.wrappercfg.api.queryparameters]]]></http:query-params>
+						</http:request>
+					</when>
+					<otherwise>
+				<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	"message": "API not mapped"&#10;}]' doc:name="Set Payload" doc:id="e9e19c50-76cb-427f-a8c8-e0cedee26eb3" />
+			</otherwise>
+		</choice>
+			</when>
+			<otherwise >
+				<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	"message": "Client ID not allowed to use the wrapper"&#10;}]' doc:name="Set Payload" doc:id="86572c7d-8fb7-4cf4-a90d-3e9004f9346c" />
+			</otherwise>
+		</choice>
+<!-- [STUDIO:"Logger"]		<logger level="INFO" doc:name="Logger" doc:id="c058ed23-99d0-44f5-99d0-7ea1f740b72d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': payload &#10;}]" /> [STUDIO] -->
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	"message": "Success",&#10;	"result": payload&#10;}]' doc:name="Set Payload1" doc:id="e4d66aad-e772-4362-b47e-00855a770e37" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="a2c31930-eafc-41a8-b50c-5b3aad1defce" >
+				<ee:transform doc:name="Transform Message" doc:id="4790cffe-4211-4d0f-bbd8-db7ece9c5f48">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+error]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="wrappercfg"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	"message": "Error",&#10;	"result": payload&#10;}]' doc:name="Set Payload" doc:id="b02f7521-d120-425f-ae25-cfa9683d4331" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

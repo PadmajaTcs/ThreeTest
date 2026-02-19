@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="po-payments-and-invoices-flow" doc:id="e81c2b7a-e766-4826-8d97-bf6beb77a800" >
+		<logger level="INFO" doc:name="start of po payments and invoices post flow" doc:id="65838812-dc6d-4d28-a578-b5c5c0cc8745" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of poPaymentsAndInvoices flow&quot; &#10;}]" />
+		<set-variable value="#[payload]" doc:name="save payload" doc:id="2d8e6adc-256f-41c1-8141-aded5c0e4849" variableName="orginalPayload"/>
+		<http:request method="GET" doc:name="papi call to get token" doc:id="eaecf6bd-d5c2-4430-a776-c86a815bb0a2" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" target="accessToken" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect frequency="${poPaymentsAndInvoices.reconnection.frequency}" count="${poPaymentsAndInvoices.reconnection.attempts}"/>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.workday.config.clientId"),
+"original_client_id" : (vars.eventHeaders.'original_client_id' default "")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"objecttype": p("objecstoretypes.poPaymentsAndInvoices.type"),
+	"action": p("objecstoretypes.poPaymentsAndInvoices.targetSystem")
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="request payload" doc:id="74d52e57-5d33-43d0-ae9c-b147d6b95b8f">
+				<ee:message>
+				</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/poPaymentsAndInvoices/requestPayload.dwl" variableName="orginalPayload" />
+			</ee:variables>
+			</ee:transform>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[]]" doc:name="store response" doc:id="44085cb5-bb1c-45e4-a0ad-3aa93041e4c7" variableName="storeResponse"/>
+		<foreach doc:name="For Each" doc:id="b312c668-dc7a-48ee-915f-8846f39fe5bf" collection="#[vars.orginalPayload]">
+			<set-variable value="#[payload.purchaseOrderLine.id]" doc:name="set purchase order line id" doc:id="bc809fa1-a8f8-4eb9-a1f4-b42374d0be66" variableName="purchaseOrderLineId"/>
+			<try doc:name="Try" doc:id="6ddcfce8-c56b-480e-a6a3-8b2c8100cdce" >
+				<http:request method="POST" doc:name="request workday po payments and invoices" doc:id="e5aedc74-e78f-43d6-a135-1aa0b547c36c" config-ref="HTTP_Request_configuration_PoPaymentsAndInvoices" path="${workday.poPaymentsAndInvoices.path}">
+				<reconnect frequency="${poPaymentsAndInvoices.reconnection.frequency}" count="${poPaymentsAndInvoices.reconnection.attempts}"/>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	Authorization : "Bearer " ++ vars.accessToken[0].objectproperties.access_token
+}]]]></http:headers>
+					<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"updateIfExists" : true
+}]]]></http:query-params>
+			</http:request>
+				<ee:transform doc:name="response payload" doc:id="9fff179c-34e7-44a5-8f90-057b044489ac" >
+					<ee:message >
+						<ee:set-payload resource="dwl/mapping/poPaymentsAndInvoices/successPayloadResponse.dwl" />
+					</ee:message>
+				</ee:transform>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="c9447a08-c934-4fe1-bf51-a60f4da3559e" >
+						<ee:transform doc:name="error payload" doc:id="8b164c63-c6c4-4179-816e-d357b3e2ab43" >
+							<ee:message >
+								<ee:set-payload resource="dwl/mapping/poPaymentsAndInvoices/errorPayloadResponse.dwl" />
+							</ee:message>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+			<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.storeResponse + payload]" doc:name="store response" doc:id="ba9ea589-f4a9-4d60-ade6-310c7ab8ebbd" variableName="storeResponse"/>
+		</foreach>
+		<set-payload value="#[vars.storeResponse]" doc:name="response payload" doc:id="99c8615a-d3d9-4f57-b6df-a42e5a27a39c" />
+		<logger level="INFO" doc:name="end of po payments and invoices post flow" doc:id="7e93c02b-8034-4a2a-9ec0-ae17d4a111b9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of poPaymentsAndInvoices-post flow&quot; &#10;}]" />
+	</flow>
+</mule>

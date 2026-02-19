@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="travel-profiles-to-spm-scheduler-flow" doc:id="0ff2e3b0-96ef-4e5d-acd8-2cad42582252" maxConcurrency="1">
+    <scheduler doc:name="travel profiles scheduler" doc:id="e941a2ed-94d2-4ef0-93c7-2558b6d62a48">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.azure2spm.travelProfilesToSpm}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="a8ea0fba-f965-4029-80ff-242fe39f85b4">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler is on?" doc:id="97667afe-7155-457f-8670-26eed28fbd06">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.travelProfilesToSpm as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start of travelprofilestospm sync flow" doc:id="c0024a3f-e6c7-4fb3-bd65-18ebff56718c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of Travel Profiles to SPM Scheduler flow&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table" doc:id="aac2766d-b08f-4784-b999-bb789de696cd">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT327bAA",
+	"action": "Synchronize Travel Profiles to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/implementation/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="d37a3412-a48f-4a26-9fbe-1a62ae5e9f55" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="14af8ad1-977d-4291-b0a3-1a80b7ddc549" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync travel profiles to spm" doc:id="35849cc7-c3cb-4549-a027-3758a6649867" name="sync-travel-profiles-to-spm-flow"/>
+        <logger level="INFO" doc:name="end of travelprofilestospm sync flow" doc:id="edcdb350-c36c-4bc0-9dcd-8531c77bf2f5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of Travel Profiles to SPM Scheduler flow&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler" doc:id="459ed7a0-c81e-414d-b329-9b5518456273" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Travel Profiles to SPM Scheduler aborted&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="sync-travel-profiles-to-spm-flow" doc:id="1a09d278-231f-4e82-8bc9-36e1ae3fcccd" >
+		<set-variable value="${integrationId.327baa}" doc:name="integration id" doc:id="6610184c-a92b-4463-9b06-e136b560b9cf" variableName="intId" />
+		<set-variable value="#[uuid()]" doc:name="batch id" doc:id="7e76221e-8dcd-42ac-93ab-91cf5372824e" variableName="batchId" />
+		<set-variable value="get-travel-profiles-azure" doc:name="Retrieve data Flow" doc:id="4083aa62-951b-4cbd-b073-da6fc3780b95" variableName="workdayFlow" />
+		<set-variable value='#[Mule::p("integrationname.referencedata.travellerProfileSpm")]' doc:name="integrationid" doc:id="dfa599aa-38a0-4d74-82a6-b527f04ab41d" variableName="integrationid" />
+		<set-variable value="${file::dwl/mapping/travelProfilesToSpm/supplier.dwl}" doc:name="mappingLogic" doc:id="912a0fdc-69f8-4e17-8d81-2152587c0149" variableName="mappingLogic" />
+		<set-variable value="SPM_Supplier__c" doc:name="spmObjectType" doc:id="50f9362d-1501-4a36-b987-9a18c5d3fcf7" variableName="spmObjectType" />
+		<set-variable value="SPM_ExternalID__c" doc:name="spmExternalId" doc:id="67e17426-b19c-447f-a32b-9812ec76e46d" variableName="spmExternalId" />
+		<set-variable value="spm" doc:name="systemName" doc:id="fc863828-d353-4630-8d41-88f05580786d" variableName="systemName" />
+		<flow-ref doc:name="Batch Processing" doc:id="0bd4188e-0093-498e-a86f-22dcf27064b0" name="generic-workday-batch-process" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="e45933fa-0603-4d87-9a77-d9d9676e9906" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [Travel Profile Updates] [ERROR]&quot;]" doc:name="email subject" doc:id="fe84dd03-c8f4-4ec9-ab0a-dcd08aae35e6" variableName="emailSubject" />
+				<set-variable value='#["noreply-int" ++ vars.intId ++ "@bms.who.int"]' doc:name="from address" doc:id="460b5b4b-6fe5-42dc-911c-e7c95e1a7c58" variableName="fromAddress" />
+				<choice doc:name="partial success?" doc:id="8a4fb042-dd96-43cf-b78b-1013b1824a72" >
+					<when expression='#[(((error.errorType.namespace) ++ ":" ++ (error.errorType.identifier default "")) == "AZURE_CUSTOM:FAILURE")]' >
+						<set-variable value="#[vars.globalconfigvariable.Notifications.SPM.travelProfilesMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="f6c80fad-583e-410d-89f0-033e2a48dee5" variableName="toAddress" />
+					</when>
+					<when expression='#[(((error.errorType.namespace) ++ ":" ++ (error.errorType.identifier default "")) == "SPM_CUSTOM:FULL_FAILURE") or (((error.errorType.namespace) ++ ":" ++ (error.errorType.identifier default "")) == "SPM_CUSTOM:PARTIAL_FAILURE") or (((error.errorType.namespace) ++ ":" ++ (error.errorType.identifier default "")) == "SPM_CUSTOM:FAILURE")]' >
+						<set-variable value="#[vars.globalconfigvariable.Notifications.SPM.travelProfilesSpmToAddress ++ &quot;;&quot; ++ vars.globalconfigvariable.Notifications.SPM.travelProfilesMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="1bd5d0ee-e14f-4407-b51e-e31129c9773d" variableName="toAddress" />
+					</when>
+					<otherwise >
+						<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: "ERROR",&#10;  integrationId: "327bAA",&#10;  integrationAction: "Synchronization of Travel Profiles to SPM",&#10;  messageInfo: ((error.description default "") ++ if(error.errorMessage.payload.message != null) ("&lt;br&gt;"  ++ (error.errorMessage.payload.message default "")) else ""),&#10;  messageDetails: "Error occurred during the process",&#10;  transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;  ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;  fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml",&#10;  messageUniqueId: "78afeca3-6d96-4d57-9e02-ced461fceeb2"&#10;}]' doc:name="email content details" doc:id="9a22431d-bedf-4932-acca-ecde3cc1e583" variableName="emailContentDetails" />
+						<set-variable value="#[vars.globalconfigvariable.Notifications.SPM.travelProfilesMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="5a8db2f5-550b-4491-8ac9-340742ea4341" variableName="toAddress" />
+					</otherwise>
+				</choice>
+				<ee:transform doc:name="email body" doc:id="735479a2-3773-48bb-8218-a19669b3ee8b" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="f5ac75eb-6574-4bb5-95e2-b9d2fcc9224c" name="sendEmail" target="emailResponse" />
+				<set-variable value="#[200]" doc:name="http status" doc:id="34e4ead0-e815-4d16-9afa-5385cc362c53" variableName="httpStaus" />
+				<logger level="INFO" doc:name="end of travelprofilestospm sync flow" doc:id="e740377c-4a33-499c-8bf2-2eda4d7fd2d6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of Travel Profiles to SPM Scheduler flow&quot; &#10;}]" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="get-travel-profiles-azure" doc:id="cffb375b-b4f5-4a98-8545-93c3fdce0adc" >
+		<set-variable value='#[output application/java&#10;/*&#10; &#10; * 20250610 - purbayan saha - added query parameters related to sapi extsys call&#10; * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties&#10; * 20251120 - aurelia cadar - modified query params for generic sql flow&#10; */ &#10;---&#10;{&#10; "data": "int" ++ (vars.intId default "")&#10;}]' doc:name="query params for http request" doc:id="bd4e1a93-05c1-45fc-8f45-4b744e1b6473" variableName="queryParams" />
+		<try doc:name="try" doc:id="923d8acd-839d-4dc3-a259-a45f1cdf90d2" >
+			<http:request method="GET" doc:name="Request to retrieve travel profiles" doc:id="9c616f52-ba49-4370-b1f3-39a02cdb3f1d" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.sql.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+				<reconnect count="3" />
+				<http:headers ><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : vars.eventHeaders.'original_client_id' default "",
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.bmsScheduler.config.clientId")
+    
+}]]]></http:headers>
+				<http:query-params ><![CDATA[#[vars.queryParams]]]></http:query-params>
+			</http:request>
+			<error-handler >
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="504248ba-a7e4-48b9-bc4d-d14ff2efb181" >
+					<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: "ERROR",&#10; integrationId: "327bAA+",&#10; integrationAction: "Synchronization of Travel Profile Updates to SPM",&#10; messageInfo: ((error.description default "") ++ if ( error.errorMessage.payload.message != null ) ("&lt;br&gt;" ++ (error.errorMessage.payload.message default "")) else ""),&#10; messageDetails: "Error occured during the retrieval of records from Azure DB",&#10; transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10; fileName: "/papi-bms-scheduler-hq/implementation/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml",&#10; messageUniqueId: "7ca61a03-df19-4e7d-ba3d-64dfcaae5af8"&#10;}]' doc:name="email content details" doc:id="0ce2f877-73ac-49ae-868a-61add6b895a3" variableName="emailContentDetails" />
+					<raise-error doc:name="azure failure on retrieval" doc:id="ed13f67f-6250-4e03-90f2-7a019e55346f" type="AZURE_CUSTOM:FAILURE" />
+				</on-error-propagate>
+			</error-handler>
+		</try>
+	</sub-flow>
+	<!-- [STUDIO:"sync-travel-profiles-to-spm-flow"]<flow name="sync-travel-profiles-to-spm-flow" doc:id="9e3757a3-058a-4955-9c0a-4d0b6d004cb6">
+    <set-variable value="${integrationId.327baa}" doc:name="integration id" doc:id="4a4b66ab-10f6-4f86-af9b-c1a19f78e011" variableName="intId"/>
+    <set-variable value="#[uuid()&#93;" doc:name="batch id" doc:id="e58f6051-28a4-46a4-9eb5-33bcdda7e665" variableName="batchId"/>
+    <set-variable value="#[output application/java&#10;/*&#10; &#10; * 20250610 - purbayan saha - added query parameters related to sapi extsys call&#10; * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties&#10; */ &#10;&#45;&#45;-&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;transactionName&quot;: p('$(vars.intId).travelProfilesTransactionName')&#10;}&#93;" doc:name="query params for http request" doc:id="9f3d7b33-c9d5-4343-8c9a-37934d06a28e" variableName="queryParams"/>
+    <try doc:name="try" doc:id="8b1b06d5-b1d9-4fab-85e2-51d9db47faea">
+      <http:request method="GET" doc:name="Request to retrieve travel profiles" doc:id="7c5dd9c5-541b-4025-a19a-fd05afefb762" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.travelProfilesToSpm.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" target="azureResponse">
+        <reconnect count="3"/>
+        <http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : vars.eventHeaders.'original_client_id' default "",
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.bmsScheduler.config.clientId")
+    
+}&#93;&#93;&#93;></http:headers>
+        <http:query-params><![CDATA[#[vars.queryParams&#93;&#93;&#93;></http:query-params>
+      </http:request>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="fb816dfd-bc81-4ec0-9b89-5b2d801ff078">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;327bAA+&quot;,&#10; integrationAction: &quot;Synchronization of Travel Profile Updates to SPM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Error occured during the retrieval of records from Azure DB&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml&quot;,&#10; messageUniqueId: &quot;7ca61a03-df19-4e7d-ba3d-64dfcaae5af8&quot;&#10;}&#93;" doc:name="email content details" doc:id="2e232ce7-4a21-4f22-a3c3-46ee64f7afbb" variableName="emailContentDetails"/>
+          <raise-error doc:name="azure failure on retrieval" doc:id="04c92a87-920d-400a-a99f-2db1f54e9676" type="AZURE_CUSTOM:FAILURE"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <set-variable value="#[vars.azureResponse.id&#93;" doc:name="id from azure db" doc:id="e9c9674f-511c-40d5-942d-2f1c0e5437c0" variableName="idFromAzure"/>
+    <choice doc:name="is data available?" doc:id="7b181573-9b3c-40a1-9fa1-a166bbd8d9e0">
+      <when expression="#[sizeOf(vars.azureResponse)&gt;0&#93;">
+        <set-variable value="#[vars.azureResponse&#93;" doc:name="upsert request body" doc:id="0b4eb58e-7437-4a1d-b8d7-46a4e6f5f3f9" variableName="sfUpsertBody"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;/*&#10; * 20250610 - purbayan saha - added query parameters related to Salesforce generic upsert call&#10; */ &#10;&#45;&#45;-&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;systemName&quot;: p('$(vars.intId).systemName'),&#10; &quot;transactionName&quot;: p('$(vars.intId).transactionName')&#10;}&#93;" doc:name="spm upsert query parameters" doc:id="7cdcd5f1-ff29-4417-8a11-1c862bb81e37" variableName="sfUpsertQueryParams"/>
+        <try doc:name="try" doc:id="63018b16-75b0-48ad-859d-b3513821ef49">
+          <flow-ref doc:name="upsert supplier updates to spm" doc:id="50ab64a9-14c2-4332-947a-762e1812d442" name="upsert-to-salesforce" target="spmUpsertResponse"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="40ad47c5-7bcc-470b-80db-35726a478a62">
+              <set-variable value="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;327bAA+&quot;,&#10;  integrationAction: &quot;Synchronization of Travel Profile Updates to SPM&quot;,&#10;  messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.message != null) (&quot;&lt;br&gt;&quot;  ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10;  messageDetails: &quot;Error occured during the upsertion of records to SPM&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml&quot;,&#10;  messageUniqueId: &quot;b48fcc3e-fc38-4d17-bf98-cd2d528b421c&quot;&#10;}&#93;" doc:name="email content details" doc:id="3968ecff-c525-4a84-a012-42fdb8c79050" variableName="emailContentDetails"/>
+              <raise-error doc:name="spm failure on upsert" doc:id="ce18416e-8201-47bf-8378-2d133be05f69" type="SPM_CUSTOM:FAILURE"/>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <ee:transform doc:name="record upsert status" doc:id="7c39af71-a1a2-4c72-8686-32353ff4676b">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/travelProfilesToSpm/327baa_spmupsert_failedrecords.dwl" variableName="failedRecords"/>
+            <ee:set-variable resource="dwl/mapping/travelProfilesToSpm/327baa_spmupsert_passedrecords.dwl" variableName="passedRecords"/>
+          </ee:variables>
+        </ee:transform>
+        <set-payload value="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10; &quot;count&quot; : sizeOf(vars.idFromAzure),&#10; &quot;countSuccess&quot; : sizeOf(vars.passedRecords),&#10; &quot;countFailure&quot; : sizeOf(vars.failedRecords),&#10; &quot;passedRecords&quot;: vars.passedRecords,&#10; &quot;failedRecords&quot;: vars.failedRecords&#10;}&#93;" doc:name="success count" doc:id="b49d5d60-2973-44b5-be5a-3cbfe70765cb"/>
+        <choice doc:name="full failure or partial failure?" doc:id="6279c68a-7a3b-4f5f-8ad9-fdb14192787b">
+          <when expression="#[sizeOf(vars.failedRecords) == sizeOf(vars.idFromAzure)&#93;">
+            <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;&#45;&#45;-&#10;vars.failedRecords map({&#10; &quot;ID&quot;: $.&quot;id&quot;,&#10; &quot;ERROR_REASON&quot;: $.&quot;errorReason&quot;&#10;})&#93;" doc:name="email attachment" doc:id="8199db34-0211-46ea-a68e-dc626b2f4be9" variableName="emailAttachment"/>
+            <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;&#93;" doc:name="attachment name" doc:id="519fda39-cfaa-4469-ac40-957a69e434e3" variableName="attachmentName"/>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;327bAA&quot;,&#10;  integrationAction: &quot;Synchronization of Travel Profiles to SPM&quot;,&#10;  messageInfo: &quot;&quot;,&#10;  messageDetails: &quot;Full failure occurred during the process for the records attached in the attachment&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml&quot;,&#10;  messageUniqueId: &quot;1184b75b-6cef-46fc-bab5-c08cc3a8593e&quot;&#10;}&#93;" doc:name="email content details" doc:id="2900e8b0-82cc-4b51-8d2c-33ba070e4ba3" variableName="emailContentDetails"/>
+            <raise-error doc:name="full failure on upsert to spm" doc:id="4bca8815-852b-43ab-a58b-c7f3366a6539" type="SPM_CUSTOM:FULL_FAILURE"/>
+          </when>
+          <when expression="#[sizeOf(vars.failedRecords) &gt; 0&#93;">
+            <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;&#45;&#45;-&#10;vars.failedRecords map({&#10; &quot;ID&quot;: $.&quot;id&quot;,&#10; &quot;ERROR_REASON&quot;: $.&quot;errorReason&quot;&#10;})&#93;" doc:name="email attachment" doc:id="4dc07ced-3d41-4c01-80d9-9703968e3b81" variableName="emailAttachment"/>
+            <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;&#93;" doc:name="attachment name" doc:id="e98e5dac-703c-47f2-bf3a-5a8f1afb679b" variableName="attachmentName"/>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;327bAA&quot;,&#10;  integrationAction: &quot;Synchronization of Travel Profiles to SPM&quot;,&#10;  messageInfo: &quot;&quot;,&#10;  messageDetails: &quot;Partial failure occurred during the process for the records attached in the attachment&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml&quot;,&#10;  messageUniqueId: &quot;be74868c-c2b0-4ced-a712-f48c98165400&quot;&#10;}&#93;" doc:name="email content details" doc:id="f2ef83dd-d3e6-4a06-b69a-1fc9c01317f8" variableName="emailContentDetails"/>
+            <raise-error doc:name="partial failure on upsert to spm" doc:id="7158b451-4933-4770-a39c-b08082fc44a0" type="SPM_CUSTOM:PARTIAL_FAILURE"/>
+          </when>
+        </choice>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no data available" doc:id="492699cf-ce57-433e-8735-a910b968f78d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No Travel Profile updates available in Azure DB&quot; &#10;}&#93;"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="8bab2235-4515-474a-bef1-d10725b6c732">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ vars.intId ++ &quot;&#93; [Travel Profile Updates&#93; [ERROR&#93;&quot;&#93;" doc:name="email subject" doc:id="95a217f9-56e3-40e5-ad5d-9a9442642efb" variableName="emailSubject"/>
+        <set-variable value="#[&quot;noreply-int&quot; ++ vars.intId ++ &quot;@bms.who.int&quot;&#93;" doc:name="from address" doc:id="14125f94-da83-4a17-8af3-fce24435fed9" variableName="fromAddress"/>
+        <choice doc:name="partial success?" doc:id="d9b2352c-3912-483c-b3f3-ff0586fc01fc">
+          <when expression="#[(((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;AZURE_CUSTOM:FAILURE&quot;)&#93;">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.travelProfilesMuleToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="to address" doc:id="7626968d-7fb7-44a0-9d5e-b5eb21f38119" variableName="toAddress"/>
+          </when>
+          <when expression="#[(((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;SPM_CUSTOM:FULL_FAILURE&quot;) or (((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;SPM_CUSTOM:PARTIAL_FAILURE&quot;) or (((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;SPM_CUSTOM:FAILURE&quot;)&#93;">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.travelProfilesSpmToAddress ++ &quot;;&quot; ++ vars.globalconfigvariable.Notifications.SPM.travelProfilesMuleToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="to address" doc:id="618ad33a-36d9-4ef2-8fd9-877eaa50036a" variableName="toAddress"/>
+          </when>
+          <otherwise>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;327bAA&quot;,&#10;  integrationAction: &quot;Synchronization of Travel Profiles to SPM&quot;,&#10;  messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.message != null) (&quot;&lt;br&gt;&quot;  ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10;  messageDetails: &quot;Error occurred during the process&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/travelProfilesToSpm/travelProfilesToSpm.xml&quot;,&#10;  messageUniqueId: &quot;78afeca3-6d96-4d57-9e02-ced461fceeb2&quot;&#10;}&#93;" doc:name="email content details" doc:id="fa309f3a-dfa3-49f4-8f31-da488ba14fd7" variableName="emailContentDetails"/>
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.travelProfilesMuleToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="to address" doc:id="7a92ca0c-d239-4ecd-8cca-be73fc92c377" variableName="toAddress"/>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="email body" doc:id="23110c65-eba1-403a-b203-cd6067acde05">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="send email" doc:id="98ea7728-22b4-4671-a396-e00601a75c28" name="sendEmail" target="emailResponse"/>
+        <set-variable value="#[200&#93;" doc:name="http status" doc:id="74c7fcec-5037-4de4-889e-6ab7b5ef9379" variableName="httpStaus"/>
+        <logger level="INFO" doc:name="end of travelprofilestospm sync flow" doc:id="c5dc4ede-2447-4498-88ef-81274d6456d0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of Travel Profiles to SPM Scheduler flow&quot; &#10;}&#93;"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow> [STUDIO] -->
+</mule>

@@ -1,0 +1,1 @@
+{call apps.XXWHO_GOODS_REG_ONE_INT_PKG.XXWHO_DELETE_DUP_REQ(:p_run_id, :p_err_message)}

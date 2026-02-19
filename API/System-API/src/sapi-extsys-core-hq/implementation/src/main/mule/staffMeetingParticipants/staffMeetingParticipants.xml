@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	<flow name="staff-meeting-participants-flow" doc:id="94ee0449-6cde-4b16-96b0-268dd8fc5e4d" >
+		<logger level="INFO" doc:name="start posting staff meeting participants to cvent" doc:id="92316ef3-fab5-454b-810d-93140071101b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start posting staff meeting participants to CVENT flow&quot;&#10;}]"/>
+		<set-variable value='${integrationIds.481aa}' doc:name="int id" doc:id="50b0905d-fcec-4f28-bc79-15dbaa6ae256" variableName="intId"/>
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;action&quot;: Mule::p('objecstoretypes.cvent.targetSystem'),&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.cvent.type')&#10;}]" doc:name="query params to invoke object store" doc:id="78261de3-840e-417b-a246-871be89b3aa8" variableName="queryParams"/>
+		<flow-ref doc:name="fetch access token " doc:id="365fd6b7-483e-488c-b4f8-157150210b9a" name="get-token-from-object-store" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]" />
+		<flow-ref doc:name="process flow" doc:id="e76abec3-dbc4-4214-bbe7-76dc9ccb0345" name="process-staff-meeting-participants" targetValue="#[vars.processResponse]"/>
+		<choice doc:name="invoke bulk job?" doc:id="7b2bceaf-85e8-4a94-928d-d048166a260c" >
+			<when expression="#[sizeOf(vars.processResponse filter (isEmpty($.uniqueId))) &gt; 0]">
+				<set-payload value="#[output application/json&#10;---&#10;payload.payload filter (isEmpty($.uniqueId))]" doc:name="input payload for bulk job invocation" doc:id="77629fcd-442f-4895-8dd9-3a88d425998e" />
+				<flow-ref doc:name="generic cvent bulk job orchestration" doc:id="5de03a9b-b98d-4a2e-8096-a24e2226c981" name="invoke-cvent-bulk-job" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no need to invoke cvent bulk job" doc:id="5faa55fa-5205-4ba0-8b16-beeb0a29a440" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No need to invoke Cvent bulk job as all the records failed during the initial process&quot;&#10;}]"/>
+			</otherwise>
+		</choice>
+		<choice doc:name="all records processed successfully?" doc:id="c5d60024-c076-4a94-878f-c85fcf68ec7b" >
+			<when expression="#[!isEmpty(vars.processResponse filter (isEmpty($.uniqueId)))]">
+				<set-payload value="#[output application/json&#10;var res = (vars.responsePayload) default []&#10;var processError = (vars.processResponse filter ($.status == 'F')) default []&#10;---&#10;res map((item, index) -&gt;{&#10;	uniqueId: (vars.processResponse filter ($.cventId == item.cventId)).whoSupplierId[0],&#10;	status: item.status,&#10;	reason: item.reason default &quot;&quot;&#10;}) ++ processError]" doc:name="response payload" doc:id="c1e186ba-229d-485f-bb41-a121424826e5" />
+				<logger level="INFO" doc:name="end posting staff meeting participants to cvent" doc:id="4f12bf05-e328-4b8f-83a2-1a52be6855a4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End posting staff meeting participants to CVENT&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="partial failure error" doc:id="9ad8f84c-600f-49a0-b48f-c59246cfbc5d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Partial error while posting staff meeting participants to CVENT&quot;&#10;}]"/>
+				<raise-error doc:name="partial failure" doc:id="1c402329-f123-4eb0-b7b0-d81ce09a22a9" type="CVENT_CUSTOM:PARTIAL_FAILURE" description="Failure while updating one or more records"/>
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="725dfd28-2296-441a-aafb-d9beb48ab15f">
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [481AA] [Staff Meeting Participants to CVENT] ERROR&quot;]" doc:name="email subject" doc:id="44c4b946-d654-4810-9993-3ff7dc94010d" variableName="emailSubject" />
+				<set-variable value="${email.staffMeetingParticipants.fromAddress}" doc:name="from address" doc:id="f96e2b36-d101-42cf-bc3e-30abaab67f7d" variableName="fromAddress" />
+				<choice doc:name="partial success?" doc:id="ab109092-a4c5-49c1-bb7d-1497b404814c">
+					<when expression='#[((error.errorType.namespace) ++ ":" ++ (error.errorType.identifier default "")) == "CVENT_CUSTOM:PARTIAL_FAILURE"]'>
+						<set-variable value='#[output application/json&#10;var multipleRecordsFailure = (((vars.processResponse default []) filter ($.reason contains  "Multiple records")).uniqueId) default []&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "481AA+",&#10;	integrationAction: "Staff Meeting Participants updation to CVENT",&#10;	messageInfo: (error.description default ""),&#10;	messageDetails: "Partial failure occurred while updating the records to Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default "") ++&#10;	"&lt;br&gt;Job Ids: " ++ ((vars.errorBulkJobIds joinBy ", ") default "") ++&#10;	(if(!isEmpty(multipleRecordsFailure))&#10;	("&lt;br&gt;Additional failures:&lt;br&gt;&lt;p&gt;Following records failed due to multiple contacts available in cvent.&lt;/p&gt;&lt;p&gt;" ++&#10;	multipleRecordsFailure joinBy(","))&#10;	else ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/staffMeetingParticipants/staffMeetingParticipants.xml",&#10;	messageUniqueId: "b8d4ad18-0f5b-40d0-9c3a-921c2c4ef312"&#10;}]' doc:name="email content details" doc:id="fa6b8262-c3d8-4ac4-aff4-b0decca68b55" variableName="emailContentDetails" />
+						<set-variable value='#[((vars.globalconfigvariable.Notifications.CVENT.staffMeetingParticipantsMuleToAddress splitBy ";") ++ (vars.globalconfigvariable.Notifications.CVENT.staffMeetingParticipantsCventToAddress splitBy ";")) distinctBy $]' doc:name="to address" doc:id="01bbf875-104b-4025-a1cb-5751e8204b00" variableName="toAddress" />
+					</when>
+					<otherwise>
+						<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "481AA+",&#10;	integrationAction: "Staff Meeting Participants updation to CVENT",&#10;	messageInfo: if(!isEmpty(vars.actualError)) vars.actualError.description else (error.description default ""),&#10;	messageDetails: "Error occurred while updating the records to Cvent.", &#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt; &#10;	&lt;br&gt;Batch Id: " ++ (vars.eventQueryParams.batchId default "") ++&#10;	(if(!isEmpty(vars.errorBulkJobIds))("&lt;br&gt;Job Ids: " ++ (vars.errorBulkJobIds joinBy ", ")) else ""),&#10;	fileName:  "/sapi-extsys-core-hq/implementation/src/main/mule/staffMeetingParticipants/staffMeetingParticipants.xml",&#10;	messageUniqueId: "72047ef2-6cc5-4e1e-8988-2a548c6a61a1"&#10;	}]' doc:name="email content details" doc:id="4d88ceb7-6625-4d1c-b6c6-9054eb9f11d4" variableName="emailContentdetails" />
+						<set-variable value='#[((vars.globalconfigvariable.Notifications.CVENT.staffMeetingParticipantsMuleToAddress splitBy ";") ++ (vars.globalconfigvariable.Notifications.CVENT.staffMeetingParticipantsCventToAddress splitBy ";")) distinctBy $]' doc:name="to address" doc:id="ec9545a5-7fee-493f-b3c2-26d1c0a2d572" variableName="toAddress" />
+					</otherwise>
+				</choice>
+				<set-payload value="#[output application/json&#10;var res = (vars.responsePayload) default []&#10;var processError = (vars.processResponse filter ($.status == 'F')) default []&#10;---&#10;res map((item, index) -&gt;{&#10;	uniqueId: (vars.processResponse filter ($.cventId == item.cventId)).whoSupplierId[0],&#10;	status: item.status,&#10;	reason: item.reason default &quot;&quot;&#10;}) ++ processError]" doc:name="response payload" doc:id="db672bd7-c9f1-4741-bbb0-63bc45465f25" />
+				<ee:transform doc:name="email body" doc:id="5a6b5530-c4a6-4126-9270-a5f2f00ecac3">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="088bc98f-c06a-423f-9466-c9e4ea5a0bb0" name="sendEmail" target="emailResponse" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="process-staff-meeting-participants" doc:id="6f5043b2-2a82-4e27-8d0b-3ffa0dc10e56" >
+		<logger level="INFO" doc:name="start posting staff meeting participants to cvent" doc:id="3720689e-fe31-41e1-9a38-98b30174ef5b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start processing staff meeting participants to CVENT&quot;&#10;}]" />
+		<parallel-foreach doc:name="Parallel For Each" doc:id="15902014-1c52-40b5-8598-a555acf1a7b6" collection="#[payload]" maxConcurrency="${cvent.properties.481aa.maxConcurrency}">
+			<try doc:name="Try" doc:id="1c260d43-cdcf-4b40-9240-9d967472919a">
+						<set-variable value="#[payload]" doc:name="gsm payload" doc:id="b7ed3398-aac7-44f6-9f52-d78cfac23463" variableName="gsmPayload" />
+				<set-variable value="#[output application/json&#10;---&#10;{&#10;	filter: &quot;deleted eq 'false' and email eq '&quot; ++ vars.gsmPayload.userName ++ &quot;'&quot;&#10;}]" doc:name="query params for contacts invocation" doc:id="497ccd03-800a-41aa-8219-9ffcc9134f73" variableName="queryParams" />
+				<flow-ref doc:name="fetch contacts from cvent" doc:id="9715b09f-a1d8-4d1d-b688-5e0a253f0c2d" name="retrieve-contacts" />
+				<choice doc:name="process decision" doc:id="03a8fc8c-6f2f-486f-be5e-9d0df6ee3e7a" >
+					<when expression="#[isEmpty(payload)]">
+						<logger level="INFO" doc:name="contact does not exists in cvent" doc:id="1beafd47-61d5-43bb-b0b2-8b839974b747" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Contact does not exist in Cvent. New contact will be created.&quot;&#10;}]" />
+						<ee:transform doc:name="transform payload for post contact" doc:id="bea9ddf9-830a-40c8-90fd-8b62bc050997">
+						<ee:message>
+								<ee:set-payload resource="dwl/mapping/staffMeetingParticipants/create_contact.dwl" />
+						</ee:message>
+					</ee:transform>
+						<flow-ref doc:name="flow reference to post contacts" doc:id="7c3bf700-80f2-4518-ae76-13e8c77d097a" name="invoke-post-contacts" />
+						<choice doc:name="Choice" doc:id="fb14f29a-1c0f-43c3-acf3-d6b32817bfb9" >
+							<when expression="#[payload[0].status == 201]">
+								<ee:transform doc:name="payload for bulk api" doc:id="8ee05dbe-ce95-4f0f-af2a-a40bef40ba16">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"cventId": payload[0].data.id,
+	"affiliation": "WHO",
+	"costCenter": vars.gsmPayload.costCenter,
+	"dateOfBirth": vars.gsmPayload.dateOfBirth ++ 'Z',
+	"dutyStation": vars.gsmPayload.dutyStationName,
+	"entity": vars.gsmPayload.entity,
+	"correspondenceLanguage": vars.gsmPayload.correspondenceLanguage,
+	"position": vars.gsmPayload.jobProfileName,
+	"region": vars.gsmPayload.region,
+	"status": vars.gsmPayload.supplierStatus,
+	"supplierType": vars.gsmPayload.supplierClassification,
+	"title": vars.gsmPayload.title,
+	"travelerCapacity": "Staff",
+	"unitName": vars.gsmPayload.orgUnit,
+	"wdIntegrationStatus": if(vars.gsmPayload.supplierStatus == "Active") "Supplier Approved" else "Supplier Deactivated",
+	"whoSupplierId": vars.gsmPayload.vendorId,
+	"supplierEmailId": vars.gsmPayload.supplierEmailId,
+	"fundedTraveler": "Yes"
+}]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+							</when>
+							<otherwise >
+								<logger level="INFO" doc:name="contact creation failed" doc:id="96d1486a-c903-40a7-bf5e-57672d128e37" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;failed to create contact in CVENT&quot;&#10;}]"/>
+								<set-payload value='#[output application/json&#10;---&#10;{&#10;	uniqueId: vars.gsmPayload.vendorId,&#10;	status: "F",&#10;	reason: payload[0].data.message&#10;}]' doc:name="failure payload" doc:id="0792fbaa-0bf8-4822-9ed5-3e7730c84b6b" />
+							</otherwise>
+						</choice>
+					</when>
+					<when expression="#[sizeOf(payload) &gt; 1]">
+						<logger level="INFO" doc:name="multiple records found" doc:id="d092586b-aad1-4358-9c8f-5108f55ddf65" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Multiple errors found. Contact update will not happen.&quot;&#10;}]"/>
+						<set-payload value='#[output application/json&#10;---&#10;{&#10;	uniqueId: vars.gsmPayload.vendorId,&#10;	status: "F",&#10;	reason: "Multiple records found under the same user name."&#10;}]' doc:name="error response" doc:id="d775a696-bf2c-48bd-b316-24747e304dbb" />
+					</when>
+					<otherwise>
+						<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;cventId&quot;: payload[0].id,&#10;	&quot;affiliation&quot;: &quot;WHO&quot;,&#10;	&quot;costCenter&quot;: vars.gsmPayload.costCenter,&#10;	&quot;dateOfBirth&quot;: vars.gsmPayload.dateOfBirth ++ 'Z',&#10;	&quot;dutyStation&quot;: vars.gsmPayload.dutyStationName,&#10;	&quot;entity&quot;: vars.gsmPayload.entity,&#10;	&quot;correspondenceLanguage&quot;: vars.gsmPayload.correspondenceLanguage,&#10;	&quot;position&quot;: vars.gsmPayload.jobProfileName,&#10;	&quot;region&quot;: vars.gsmPayload.region,&#10;	&quot;status&quot;: vars.gsmPayload.supplierStatus,&#10;	&quot;supplierType&quot;: vars.gsmPayload.supplierClassification,&#10;	&quot;title&quot;: vars.gsmPayload.title,&#10;	&quot;travelerCapacity&quot;: &quot;Staff&quot;,&#10;	&quot;unitName&quot;: vars.gsmPayload.orgUnit,&#10;	&quot;wdIntegrationStatus&quot;: if(vars.gsmPayload.supplierStatus == &quot;Active&quot;) &quot;Supplier Approved&quot; else &quot;Supplier Deactivated&quot;,&#10;	&quot;whoSupplierId&quot;: vars.gsmPayload.vendorId,&#10;	&quot;supplierEmailId&quot;: vars.gsmPayload.supplierEmailId,&#10;	&quot;fundedTraveler&quot;: &quot;Yes&quot;&#10;}]" doc:name="payload for bulk api" doc:id="d9c2597c-d341-4275-b2bc-eb5019e926e0" />
+					</otherwise>
+				</choice>
+				<error-handler>
+							<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="14d67156-cf37-4b36-a93f-c6d88f9444c1">
+								<set-payload value='#[output application/json&#10;---&#10;{&#10;	uniqueId: vars.gsmPayload.vendorId,&#10;	status: "F",&#10;	reason: error.description&#10;}]' doc:name="failure payload" doc:id="92e3ff89-537f-4440-a4d6-3a4d99b52a7a" />
+							</on-error-continue>
+						</error-handler>
+					</try>
+		</parallel-foreach>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload.payload]" doc:name="parallel for each response" doc:id="7b88085c-4b2f-45bd-b1ad-cb10f5ee707f" variableName="processResponse"/>
+		<logger level="INFO" doc:name="end posting staff meeting participants to cvent" doc:id="ab790270-235a-4625-9063-883e4ca551f5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End processing staff meeting participants to CVENT&quot;&#10;}]" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="process-one-outbound-schedular" doc:id="688a2f1b-0459-4bf3-9603-627509127920" maxConcurrency="1">
+    <scheduler doc:name="process one outbound scheduler " doc:id="7a5ae8b5-14f3-449a-9474-2fc05b646d98">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.oneOutbound}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="e5fc1b3e-2a3f-4e07-a6c9-abbd0c7a8425">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="d5167558-c8b1-4af5-bf7c-b75f490ee335">
+      <when expression="#[vars.globalconfigvariable.Schedulers.ONE.oneOutbound as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled process one outbound" doc:id="2110d3f9-f802-43d7-a8c7-21a254b6b942" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled process One Outbound&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table" doc:id="5086dac1-48a1-41c9-b372-ef6cc4c1df1a">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": p('genericOneOutbound.integrationId'),
+	"action": "Process one outbound from One",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/processOneOutbound/processOneOutbound.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="1ca0de4e-48fa-46d8-b531-7b9e03d5efe9" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="cf44a141-7976-4b23-aa36-bd4d8925d770" name="azurestorageFlow"/>
+        <flow-ref doc:name="process one outbound" doc:id="c6e64bce-83ad-429e-8abb-5377715893d6" name="request-process-one-outbound"/>
+        <logger level="INFO" doc:name="end scheduled process one outbound" doc:id="1f0c42f7-629a-4980-875d-52230af319b3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End scheduled process One Outbound&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduled process one outbound" doc:id="56d8038f-b2ca-49d4-a9d4-3e6bac451e12" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled process One Outbound because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="request-process-one-outbound" doc:id="a4ca2c55-f470-4a4d-a82d-3ce5862044bc">
+    <logger level="INFO" doc:name="call to process one outbound" doc:id="d102bff3-5c4c-43d5-bacf-5c23c0393086" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call process one outbound of PAPI https://&quot; ++ p('papi.connectors.config.host') ++ &quot;:&quot; ++ p('papi.connectors.config.port') ++ p('papi.connectors.config.basePath') ++ p('papi.connectors.resources.oneOutbound.path') &#10;}]"/>
+    <http:request method="POST" doc:name="process one outbound" doc:id="d83469d3-8527-4f13-8c60-2cb2f9382854" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.oneOutbound.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="end call to process one outbound" doc:id="60d8c68b-042b-454a-9ee5-4df6e297bc81" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End call to process one outbound&quot;&#10;}]"/>
+  </sub-flow>
+</mule>

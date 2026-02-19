@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:tracking="http://www.mulesoft.org/schema/mule/ee/tracking"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/ee/tracking http://www.mulesoft.org/schema/mule/ee/tracking/current/mule-tracking-ee.xsd">
+	<sub-flow name="attachmenttopo" doc:id="3e7f0b90-4926-4b2b-9c42-21c6f3ffaaae" >
+		<logger level="INFO" doc:name="Before Call attachmenttopo" doc:id="51a07ef0-6ddd-422d-a5d7-08a196d1698f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Call PAPI attachmenttopo: HTTPS://${papi.connector.config.host}:${papi.connector.config.port}${papi.connector.config.basePath}${papi.connector.resources.attachmenttopo.path}&quot;&#10;}]" />
+		<ee:transform doc:name="request" doc:id="6908c126-31e7-48ee-8447-c5e5091694c6" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Strings
+var jsonPayload = read(payload.^raw , 'application/xml')
+---
+jsonPayload.Report_Data.Report_Entry
+ mapObject {
+        (camelize($$)) : $
+    }
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="Call PAPI connectors attachmenttopo" doc:id="25456b5f-ec8b-402b-a61b-e7d34a9b4d21" config-ref="HTTP_Request_configuration_PAPI_CONNECTOR" path="${papi.connector.resources.attachmenttopo.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id": vars.eventHeaders.client_id,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<ee:transform doc:name="response" doc:id="6767963f-6296-4a0d-80cc-edff4454a701" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns xsd http://www.w3.org/2001/XMLSchema
+ns wd urn:com.workday/report/CR_INT490_Purchase_Order_Shipment_Instructions
+---
+wd#Report_Data  : {
+	wd#Message: payload.message
+}
+        ]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="httpStatus" ><![CDATA[%dw 2.0
+output application/java
+---
+if (payload.message == "SUCCESS")
+200
+else
+400]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End ZetesProxy Event" doc:id="8c0c82b5-2fe6-4f66-b570-bb4094ed3794" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Call PAPI attachmenttopo: HTTPS://${papi.connector.config.host}:${papi.connector.config.port}${papi.connector.config.basePath}${papi.connector.resources.attachmenttopo.path}&quot;&#10;}]" />
+	</sub-flow>	
+	
+</mule>

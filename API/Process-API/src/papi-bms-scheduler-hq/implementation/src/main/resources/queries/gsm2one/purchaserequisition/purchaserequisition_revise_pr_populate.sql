@@ -1,0 +1,1 @@
+{call apps.XXWHO_GOODS_REG_ONE_INT_PKG.XXWHO_SUBMITTED_PR_INFO_POP_TAB(:p_run_id, :p_registration_id)}

@@ -1,0 +1,1 @@
+Select * from  apps.XXWHO_SUBMITTED_REG_INFO_TBL where status = :status_flag and run_id = :p_run_id

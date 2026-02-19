@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="payment-method-bank-accounts-scheduler-flow" doc:id="602919a1-03c2-44b4-8593-8a23292bde4e" maxConcurrency="1">
+    <scheduler doc:name="every 30 mins" doc:id="d701a1f7-2b91-4b19-b377-cced77906beb">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.paymentMethodBankAccounts}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="6160e9c1-7e7c-44a6-b20b-2ca7c69b5321">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="start sync?" doc:id="ffb0cd69-7d4f-4b97-bdc9-8cf8c956ccc8">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.paymentMethodBankAccounts as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start gsm to concur" doc:id="8c7074b4-dedf-4f0b-8494-117205120665" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Payment Method and Bank Accounts to Concur started&quot;&#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int1053" doc:id="38bc1cb9-f034-4c19-b109-7b3f90228014">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1053",
+	"action": "Sync Payment Method and Bank Accounts from GSM to Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/paymentMethodBankAccounts/paymentMethodBankAccounts.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="4f141456-d7e4-46b1-91e8-2eca3d3f1d9f" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="3ad372c5-9f75-4f09-8020-f60ffec21314" name="azurestorageFlow"/>
+        <flow-ref doc:name="implementation flow" doc:id="2e8cec15-5ba8-4cf3-9a18-1ee045a876aa" name="payment-method-bank-accounts-implementation"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler payment method and bank accounts" doc:id="3cdd3cc8-e593-42d4-a932-e902dac7c88c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Payment Method and Bank Accounts because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end bank account and payment method update to concur" doc:id="d4c92c00-6793-45ca-b677-daf1e8835568" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Payment Method and Bank Account to Concur ended&quot;&#10;}]"/>
+  </flow>
+  <flow name="payment-method-bank-accounts-implementation" doc:id="6b70a6a2-3f6c-4d15-8395-888af60e5965">
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="84103588-f64e-4113-b06c-8a00f50fcbb4" variableName="batchId"/>
+    <set-variable value="${integrationId.1053}" doc:name="int id" doc:id="d3350a7f-fa16-4d67-aaa2-bc4f4e683d5f" variableName="intId"/>
+    <set-variable value="#[now()]" doc:name="current date timestamp" doc:id="6136b00a-c8c2-46d3-9d5e-7fa0da7ce24d" variableName="currentDateTime"/>
+    <set-variable value="#[{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.paymentMethodBankAccounts.getTime.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.paymentMethodBankAccounts.getTime.action'),&#10;}]" doc:name="query params for os invocation" doc:id="f7fbac34-6cc6-4a05-8ef4-3744f03a0025" variableName="eventQueryParams"/>
+    <flow-ref doc:name="fetch last run timestamp" doc:id="8b4b73be-9021-4938-956c-f977cbcb3c42" name="retrieve-last-rundateTime-from-os" target="lastRunDate" targetValue="#[payload.objectproperties.lastdatetimerun[0]]"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId,&#10;  lastRunDate: vars.lastRunDate&#10; }]" doc:name="query params from gsm invocation" doc:id="324d4fd4-9454-4f67-bce2-807ac8a21e77" variableName="queryParams"/>
+    <flow-ref doc:name="fetch data from gsm" doc:id="f45bd859-732e-4ebb-8b9f-f62bf73b8dcb" name="request-sapi-gsm-genericoutbound"/>
+    <set-variable value="#[[]]" doc:name="gsm status update array" doc:id="a23ed584-34e4-4452-833c-86416e194f22" variableName="gsmStatusUpdate"/>
+    <choice doc:name="records found?" doc:id="b8cb4de4-0ea9-421d-851c-b228b4d487ae">
+      <when expression="#[sizeOf(payload) &gt; 0]">
+        <foreach doc:name="For Each" doc:id="4f8c0f77-27f6-4b22-9878-eb2497e44c22" collection="#[payload]">
+          <try doc:name="Try" doc:id="980a896c-a4d1-4269-9cf7-6d2f0242a995">
+            <set-variable value="#[payload.vendorId]" doc:name="vendor id" doc:id="14307ace-1097-4597-b49d-b6c962b64706" variableName="vendorId"/>
+            <set-variable value="#[&quot;employeeNumber eq &quot; ++ vars.vendorId]" doc:name="filter" doc:id="adaaf282-e7c4-4124-a3ff-e82848ffaeba" variableName="filter"/>
+            <flow-ref doc:name="get userdetails from concur" doc:id="45064728-00f9-4302-86f7-725f466f6c6b" name="get-userdetails-concur" target="concurUserResponse"/>
+            <choice doc:name="user exist?" doc:id="43b9b040-def8-467f-a2f6-ef8eb5483c72">
+              <when expression="#[vars.concurUserResponse.totalResults &gt; 0]">
+                <ee:transform doc:name="transform to concur users upsert format" doc:id="8980b4c6-4134-499e-923b-b347245a634c">
+                  <ee:message>
+                    <ee:set-payload resource="dwl/mapping/paymentMethodBankAccounts/concur_users_mapping.dwl"/>
+                  </ee:message>
+                </ee:transform>
+                <set-variable value="#[vars.concurUserResponse.Resources[0].id]" doc:name="extract user id" doc:id="397b566c-3bfa-4743-b436-d1f3d07ce261" variableName="userId"/>
+                <flow-ref doc:name="patch user in concur" doc:id="ae89a13e-28fa-4648-850e-b2038cb48004" name="patch-user-concur" target="payload"/>
+                <ee:transform doc:name="append sucessfull record to gsmstatusupdate array" doc:id="21cc304c-6154-4981-a64b-4a9067071f00">
+                  <ee:message>
+</ee:message>
+                  <ee:variables>
+                    <ee:set-variable resource="dwl/mapping/paymentMethodBankAccounts/append_success_records.dwl" variableName="gsmStatusUpdate"/>
+                  </ee:variables>
+                </ee:transform>
+              </when>
+              <otherwise>
+                <ee:transform doc:name="append failed record to gsmstatusupdate array" doc:id="ea80c9bc-e03c-45fc-bf0a-d09d44b04ca5">
+                  <ee:message>
+</ee:message>
+                  <ee:variables>
+                    <ee:set-variable resource="dwl/mapping/paymentMethodBankAccounts/append_non_existing_user.dwl" variableName="gsmStatusUpdate"/>
+                  </ee:variables>
+                </ee:transform>
+              </otherwise>
+            </choice>
+            <error-handler>
+              <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ac050ea0-8640-4c40-85db-e8c56e098e23" type="ANY">
+                <ee:transform doc:name="append failed record to gsmstatusupdate array" doc:id="0647ff9d-18e2-44b8-b3af-e7714cb289d9">
+                  <ee:message>
+</ee:message>
+                  <ee:variables>
+                    <ee:set-variable resource="dwl/mapping/paymentMethodBankAccounts/append_failed_user.dwl" variableName="gsmStatusUpdate"/>
+                  </ee:variables>
+                </ee:transform>
+              </on-error-continue>
+            </error-handler>
+          </try>
+        </foreach>
+        <choice doc:name="checking for records failed or not" doc:id="e5266f6e-7de5-43fa-9aa0-e37e494d4bf9">
+          <when expression="#[%dw 2.0&#10;output application/json&#10;---&#10;&#10;(sizeOf(vars.gsmStatusUpdate filter ((item, index) -&gt; &#10;    item.status==&quot;F&quot;))) &gt; 0]">
+            <flow-ref doc:name="prepare email details payment method bank accounts" doc:id="f9f7d3af-01a0-4faa-9311-667f60843d95" name="prepare-email-details-payment-method-bank-accounts"/>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="no failed records" doc:id="dd972e0e-a570-4929-8556-d7eff62605d2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No failed records in current run&quot;&#10;}]"/>
+          </otherwise>
+        </choice>
+        <scatter-gather doc:name="process parallelly" doc:id="fe09d962-0941-497f-acc7-b711c7ab9add">
+          <route>
+            <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId&#10; }]" doc:name="query params from gsm invocation" doc:id="c53ad09b-b002-4d01-b3bc-414bc35c5ff5" variableName="statusQueryParams"/>
+            <ee:transform doc:name="transform to gsm outbound schema" doc:id="7107b167-084e-420a-8783-119e71ad549c">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240609 - abhishek sonavane - original version - maps in generic gsm outbound schema
+ */
+output application/json
+---
+{
+	"items":vars.gsmStatusUpdate
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <flow-ref doc:name="update statuses to gsm" doc:id="2adae2ae-c8bf-4620-ba29-06de3c122af7" name="request-sapi-gsm-genericoutboundstatus"/>
+          </route>
+          <route>
+            <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.paymentMethodBankAccounts.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.paymentMethodBankAccounts.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;: Mule::p('objecstoretypes.paymentMethodBankAccounts.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="3391a7a6-ed42-47f4-b7d8-cf4c7fa9f3eb"/>
+            <flow-ref doc:name="update last run timestamp" doc:id="abdde5a6-6c9d-4c57-9b62-325e2de40cf7" name="store-last-rundateTime-to-os"/>
+          </route>
+        </scatter-gather>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no records found" doc:id="d8b75817-b495-4ea0-aee7-9a5933d7efbd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records found to process&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="on error propogate" doc:id="87a7c946-fcf5-4cff-a09c-5a781d947aca">
+        <flow-ref doc:name="prepare email details payment method bank accounts" doc:id="0388c168-7c80-47cb-96d8-fd3df24268b1" name="prepare-email-details-payment-method-bank-accounts"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="prepare-email-details-payment-method-bank-accounts" doc:id="8c3bf5dc-5c78-4ecb-b9d9-28f28875d378">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1053] [Payment Method and Bank Accounts] [Error]&quot;]" doc:name="email subject" doc:id="a87e2b9f-3e3c-4536-9aed-0c6ba2f8745e" variableName="emailSubject"/>
+    <set-variable value="${email.paymentMethodBankAccounts.fromaddress}" doc:name="from address" doc:id="4f20e4ed-90bd-44a6-a9e4-ae9dbb5442a0" variableName="fromAddress"/>
+    <set-variable value="#[(&#10;(vars.globalconfigvariable.Notifications.SAP.paymentMethodBankAccountsMuleToAddress splitBy &quot;;&quot;) ++&#10;(vars.globalconfigvariable.Notifications.SAP.paymentMethodBankAccountsConcurToAddress splitBy &quot;;&quot;)&#10;) distinctBy $]" doc:name="to address" doc:id="c2d95661-8eb6-423b-ac4b-de83ac139fd2" variableName="toAddress"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;var tableStyle = &quot;style = \&quot;border: 2px solid black; border-collapse: collapse; padding: 5px\&quot;&quot;&#10;var failureRecordsForNotification = (vars.gsmStatusUpdate filter ((item, index) -&gt; item.status==&quot;F&quot;)) default []&#10;var failureRecordsTable = if(!isEmpty(failureRecordsForNotification))&#10;(   &#10;    &quot;&#10;&#10;&lt;table &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;&lt;thead&gt;&lt;tr&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Transaction Type&lt;/th&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Vendor ID&lt;/th&gt;&lt;th &quot; &#10;    ++ tableStyle ++ &#10;    &quot;&gt;Error Reason&lt;/th&gt;&lt;/thead&gt;&lt;tbody&gt;&quot;&#10;    ++&#10;    (valuesOf(failureRecordsForNotification groupBy ($.transactionType)&#10;        mapObject ((value, key, index) -&gt; &#10;            (key): (value map (&#10;                &quot;&lt;tr&gt;&lt;td &quot; &#10;                ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ $.transactionType ++ &#10;                &quot;&lt;td &quot; ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ $.uniqueId ++ &#10;                &quot;&lt;/td&gt;&lt;td &quot; ++ tableStyle ++ &quot;&gt;&quot; &#10;                ++ ($.reason default &quot;&quot;) ++ &#10;                &quot;&lt;/td&gt;&quot;&#10;            )) joinBy  &quot;&quot;&#10;        )) joinBy(&quot;&quot;)&#10;    )&#10;    ++&#10;    &quot;&lt;/tbody&gt;&lt;/table&gt;&quot;&#10;) else &quot;&quot;&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1053&quot;,&#10; integrationAction: &quot;Payment Method and Bank Accounts update to concur&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;) ++ &quot; - &quot;  ++ (error.errorMessage.payload.previousErrors.errordescription default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred during the process.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;) ++ failureRecordsTable,&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/paymentMethodBankAccounts/paymentMethodBankAccounts.xml&quot;,&#10; messageUniqueId: &quot;629719e8-a54e-4a1a-a1f4-4d50adc052b3&quot;&#10;}]" doc:name="email content details" doc:id="a8b956d8-07ff-41f9-8751-db43d9a826bb" variableName="emailContentDetails"/>
+    <ee:transform doc:name="email body" doc:id="e545c326-fb1c-463d-892b-32b4335b2456">
+      <ee:message>
+					</ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="9109c4ce-d4a8-4b6c-b093-96eaed3fa65b" name="sendEmail" target="emailResponse"/>
+  </sub-flow>
+</mule>

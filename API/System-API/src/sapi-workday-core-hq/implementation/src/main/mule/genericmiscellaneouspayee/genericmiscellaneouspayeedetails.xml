@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="genericmiscellaneouspayeedetailsFlow" doc:id="5d41bdd6-5606-4b8f-9585-c0254e7fd4c4" >
+		<logger level="INFO" doc:name="Before Workday Call" doc:id="8360e503-86c4-4272-9242-3c8dc93a3443" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Calling Workday to get Generic Miscellaneous Payee Details&quot; &#10;}]" />
+		<ee:transform doc:name="Generic Miscellaneous Payee Details Request" doc:id="17ee467e-894a-498c-a53a-81b44dc6b91d">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/xml
+ns ns0 http://schemas.xmlsoap.org/soap/envelope/
+ns ns01 http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns ns02 urn:com.workday/bsvc
+---
+{
+	ns0#Envelope: {
+		ns0#Header: {
+			ns01#Security @(ns0#mustUnderstand: 1): {
+				ns01#UsernameToken: {
+					ns01#Username: p('workday.genericmiscellaneouspayee.username'),
+					ns01#Password @(Type: "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText"): p('secure::workday.genericmiscellaneouspayee.password')
+				}
+			}
+		},
+		ns0#Body: {
+			ns02#Get_Miscellaneous_Payees_Request @(version: "v41.0"): {
+				ns02#Request_References: {
+					ns02#Miscellaneous_Payee_Reference: {
+						ns02#ID @("ns02:type": "Miscellaneous_Payee_ID"): vars.eventQueryParams.miscellaneousPayeeID
+					}
+				},
+				ns02#Response_Filter: {
+					ns02#Page: 1,
+					ns02#Count: 100
+				},
+				ns02#Response_Group: {
+					ns02#Include_Reference: true,
+					ns02#Include_Payee_Details: true
+				}
+			}
+		}
+	}
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="82976475-3b05-4775-b30b-77681daccd5d" variableName="calculateduration_startTime"/>
+		<http:request method="POST" doc:name="Call Workday" doc:id="7f4aff94-e2fb-496b-9d92-3af6ccb6f0ae" config-ref="WD_GenericMiscellaneousPayee_HTTP_Request_configuration" path="${workday.genericmiscellaneouspayee.path}" >
+			<reconnect count="3" />
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="97125678-eb2f-49ec-aee1-796b5b85b9dc" variableName="calculateduration_endTime" />
+		<ee:transform doc:name="Generic Miscellaneous Payee Details Response" doc:id="af7bf049-1399-465c-8e40-337321bc9a0d">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+ns ns0 urn:com.workday/bsvc
+ns ns02 http://schemas.xmlsoap.org/soap/envelope/
+---
+{
+	status: "Success",
+ 	wdid:payload.ns02#Envelope.ns02#Body.ns0#Get_Miscellaneous_Payees_Response.ns0#Request_References.ns0#Miscellaneous_Payee_Reference.*ns0#ID[?($.@"type" == "WID")] joinBy ("") default "",
+ 	miscellaneousPayeeID:payload.ns02#Envelope.ns02#Body.ns0#Get_Miscellaneous_Payees_Response.ns0#Request_References.ns0#Miscellaneous_Payee_Reference.*ns0#ID[?($.@"type" == "Miscellaneous_Payee_ID")] joinBy ("") default ""
+
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="additional info to the payload output" doc:id="9c778b1c-1c3d-4e07-8c4a-d63e872fb068">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240119 - jerome carton - additional info to the payload output
+ */
+output application/json
+var data =Mule::p('workday.genericmiscellaneouspayee.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+//var dateinpast = now() - 'PT1H'
+var defaultdate = now()
+---
+{
+	//"records": sizeOf(payload.positionId),
+	"tenant": (result default[])[0],
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": payload
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="After Workday call" doc:id="5d97df4c-9e5b-4f58-b17e-9c2384be74e3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Calling Workday to get Generic Miscellaneous Payee Details&quot; &#10;}]" />
+	</flow>
+</mule>

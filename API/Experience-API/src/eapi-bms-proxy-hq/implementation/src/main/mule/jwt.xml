@@ -1,0 +1,279 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ ">
+	<flow name="jwtFlow" doc:id="ca11fe2f-4a23-4f90-b700-05bb5d7fe96f" >
+		<logger level="INFO" doc:name="Log vars.eventHeaders.Authorization" doc:id="0f0d0141-175e-4cbb-864a-0cc331b9edf1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Authorization&quot; ++ (vars.eventHeaders.&quot;Authorization&quot; default &quot;&quot;) &#10;}]" />
+		<ee:transform doc:name="Transform Message" doc:id="06f09604-81f7-4aa8-b8d3-7d74b27a5574" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="jwtpayload" ><![CDATA[%dw 2.0
+/*
+ * 2023-05-03: Jerome Carton : Decrypt jwt token
+ * 2024-07-18: Jerome Carton : use a default valid token
+ */
+import fromBase64 from dw::core::Binaries
+import * from dw::core::Strings
+output application/json
+var authorization = (vars.eventHeaders.'Authorization' default "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c")
+var token = authorization[7 to sizeOf(authorization) - 8]
+var splitPayload = (token splitBy ".")
+
+fun fromBase64Url(token) = do {
+  var formatedToken = (token replace '_' with ('/')) replace "-" with ("+")
+  ---
+  (sizeOf(formatedToken) mod 4) match {
+    case 0 -> fromBase64(formatedToken)
+    case 3 -> fromBase64(formatedToken ++ "=")
+    case 2 -> fromBase64(formatedToken ++ "==")
+  }
+}
+---
+{
+  header: read(fromBase64Url(splitPayload[0]), "application/json"),
+  body: read(fromBase64Url(splitPayload[1]), "application/json")
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+<!-- [STUDIO:"Set Payload"]		<set-payload value='#[{&#10;    "header": {&#10;        "typ": "JWT",&#10;        "alg": "RS256",&#10;        "x5t": "-KI3Q9nNR7bRofxmeZoXqbHZGew",&#10;        "kid": "-KI3Q9nNR7bRofxmeZoXqbHZGew"&#10;    },&#10;    "body": {&#10;        "aud": "api://cafb21fa-ec17-4598-b7a1-23d7e3213305",&#10;        "iss": "https://sts.windows.net/f610c0b7-bd24-4b39-810b-3dc280afb590/",&#10;        "iat": 1682442492,&#10;        "nbf": 1682442492,&#10;        "exp": 1682447065,&#10;        "acr": "1",&#10;        "aio": "ATQAy/8TAAAAnU4q8r1Xnh42V6ilNG3pmZdWhU2zRAvrzoymJZ5lQhG8Cjk0QB8N3W3IKooPAQTE",&#10;        "amr": [&#10;            "wia"&#10;        ],&#10;        "appid": "8d16c53a-265b-471b-86aa-83dbf2f985ac",&#10;        "appidacr": "1",&#10;        "family_name": "CARTON",&#10;        "given_name": "Jerome Noel",&#10;        "ipaddr": "158.232.3.17",&#10;        "name": "CARTON, Jerome Noel",&#10;        "oid": "52461ca5-dd5c-4adf-8ef8-d301e4517e8d",&#10;        "onprem_sid": "S-1-5-21-1446143339-2250552318-1255726049-323809",&#10;        "rh": "0.AUcAt8AQ9iS9OUuBCz3CgK-1kPoh-8oX7JhFt6Ej1-MhMwVHAE0.",&#10;        "scp": "Person_Read",&#10;        "sub": "6Zc_LqBsWyJ4qBjVSDIcC1halgHKDfx_V3DvLpGMcd8",&#10;        "tid": "f610c0b7-bd24-4b39-810b-3dc280afb590",&#10;        "unique_name": "cartonj@who.int",&#10;        "upn": "cartonj@who.int",&#10;        "uti": "LzQIgIk79E28-y5pbZIwAA",&#10;        "ver": "1.0"&#10;    }&#10;}]' doc:name="Set Payload" doc:id="be87058d-5fd5-4c43-9bc0-b1cf37f6419d" /> [STUDIO] -->
+<!-- [STUDIO:"jwtupn"]		<set-variable value="#[payload.body.upn]" doc:name="jwtupn" doc:id="c7f54242-f5f4-41c8-8cc9-5ac38cd86a71" variableName="jwtupn"/> [STUDIO] -->
+<!-- [STUDIO:"jwtappid"]		<set-variable value="#[payload.body.jwtappid]" doc:name="jwtappid" doc:id="2c4211eb-399b-489e-bc0a-02a290d6fe53" variableName="jwtappid" /> [STUDIO] -->
+		<logger level="INFO" doc:name="Log jwt details" doc:id="03dab071-da6f-4101-a134-08a009ceebe7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;jwt: appid=&quot; ++ (vars.jwtpayload.body.appid default &quot;&quot;) ++ &quot;, upn=&quot; ++ (vars.jwtpayload.body.upn default &quot;&quot;) ++ &quot;, unique_name=&quot; ++ (vars.jwtpayload.body.unique_name default &quot;&quot;) ++ &quot;, email=&quot; ++ (vars.jwtpayload.body.email default &quot;&quot;) ++ &quot;, scp=&quot; ++ (vars.jwtpayload.body.scp default &quot;&quot;) &#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="89f8589c-e729-4051-98f2-961b4a75669d" >
+				<logger level="ERROR" doc:name="Log error message" doc:id="38e24b35-bce5-464a-b257-713d85174985" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error in decoding jwt token&quot; &#10;}]" />
+				<ee:transform doc:name="Transform Message" doc:id="55aafdb6-db86-4236-bb10-f87099804db5" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="jwtpayload" ><![CDATA[%dw 2.0
+/*
+ * 2023-05-03: Jerome Carton : Decrypt jwt token
+ * 2023-10-18: Jerome Carton : Set empty token
+ */
+output application/json
+---
+{
+	  "header": {
+	  },
+	  "body": {
+	  }	  
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="jwtFlow_checkauthorization" doc:id="2cf93e07-17d6-4905-a71d-c68be78e9a4a" >
+		<logger level="INFO" doc:name="Logger" doc:id="09e0beba-d912-4ec0-81a3-7fc8431d4f98" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;START jwt check authorization for endpoint &quot; ++ (vars.endpointnametobecheckedforjwt default &quot;&quot;) &#10;}]" />
+		<ee:transform doc:name="open" doc:id="56645de7-30e7-4962-af85-493c3f211f10">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="authorizationforendpoint_open" ><![CDATA[%dw 2.0
+output application/json
+var allowed = (vars.globalconfigvariable.authorization filter ($.endpoint == vars.endpointnametobecheckedforjwt )).allowed
+---
+allowed flatMap (item) -> 
+    item filter (entry) -> entry.jwt == "open"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="automation requets" doc:id="7859654b-d253-4009-871d-e0cbe7c9da21">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="automationRequest"><![CDATA[%dw 2.0
+output application/java
+---
+vars.jwtpayload.body.appid == vars.globalconfigvariable.AutomationRequest.clientId]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="scp" doc:id="9ad4550e-938b-497d-af33-4be86e324507" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="authorizationforendpoint_scp" ><![CDATA[%dw 2.0
+output application/json
+var allowed = (vars.globalconfigvariable.authorization filter ($.endpoint == vars.endpointnametobecheckedforjwt )).allowed
+---
+allowed flatMap (item) -> 
+    item filter (entry) -> entry.jwt == "scp"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="roles" doc:id="e3b026e8-788c-42e6-8b53-50c1088c4a81">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="authorizationforendpoint_roles" ><![CDATA[%dw 2.0
+output application/json
+var allowed = (vars.globalconfigvariable.authorization filter ($.endpoint == vars.endpointnametobecheckedforjwt )).allowed
+---
+allowed flatMap (item) -> 
+    item filter (entry) -> entry.jwt == "roles"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<!-- [STUDIO:"check if authorized"]		<ee:transform doc:name="check if authorized" doc:id="3d13036b-b0c9-4fd6-b99a-c7feac3b92d6" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="jwtvalidroleorscp" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 2023-11-01: Jerome CARTON: added to manage multiple values
+ * 2023-10-18: Jerome CARTON: check if we are authorized
+ * 	authorizationforendpoint_scp contains the configuration for scp authorization (delegated permission) from the global.config file
+ * 	authorizationforendpoint_roles contains the configuration for roles authorization (application permission) from the global.config file
+ * 		For the both above, .jwt will contain either scp or roles
+ * 						and .value will contain the name of the permission. It must be one value.
+ *  vars.jwtpayload.body contains the JWT from the client
+ * 		I expect 2 attributes: .scp for delegated permission (scope) or .roles for application permission
+ */
+&#45;&#45;-
+if (vars.authorizationforendpoint_open[0].jwt == "open")
+	true
+else if ((vars.authorizationforendpoint_scp[0].jwt == "scp") and (vars.jwtpayload.body.scp contains vars.authorizationforendpoint_scp[0].value))
+	true
+else if ((vars.authorizationforendpoint_roles[0].jwt == "roles") and (vars.jwtpayload.body.roles contains vars.authorizationforendpoint_roles[0].value))
+	true
+else
+	false
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+<!-- [STUDIO:"log how it is authorized"]		<ee:transform doc:name="log how it is authorized" doc:id="eecd4149-84d3-443b-9ce2-1e7dfad41c85">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="jwtvalidroleorscp_why"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 2023-11-18: Jerome CARTON: log why it was authorized
+ */
+&#45;&#45;-
+if (vars.authorizationforendpoint_open[0].jwt == "open")
+	"authorized through open"
+else if ((vars.authorizationforendpoint_scp[0].jwt == "scp") and (vars.jwtpayload.body.scp contains vars.authorizationforendpoint_scp[0].value))
+	"authorized through scp with scope " ++ (vars.authorizationforendpoint_scp[0].value default "")
+else if ((vars.authorizationforendpoint_roles[0].jwt == "roles") and (vars.jwtpayload.body.roles contains vars.authorizationforendpoint_roles[0].value))
+	"authorized through roles with role " ++ (vars.authorizationforendpoint_roles[0].value default "")
+else
+	"not authorized"
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+		<ee:transform doc:name="check if authorized new version" doc:id="6b5210f4-45be-4e48-b8e2-b6b099b122f7">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="jwtvalidforroles" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 2023-11-01: Jerome CARTON: added to manage multiple values
+ * 2023-10-18: Jerome CARTON: check if we are authorized
+ * 	authorizationforendpoint_scp contains the configuration for scp authorization (delegated permission) from the global.config file
+ * 	authorizationforendpoint_roles contains the configuration for roles authorization (application permission) from the global.config file
+ * 		For the both above, .jwt will contain either scp or roles
+ * 						and .value will contain the name of the permission. It must be one value.
+ *  vars.jwtpayload.body contains the JWT from the client
+ * 		I expect 2 attributes: .scp for delegated permission (scope) or .roles for application permission
+ */
+var rolesfromjwt = (vars.jwtpayload.body.roles map {"jwt": "roles", "value": $}) default [{ "jwt": "roles", "value": "VALUE WILL NOT MATCH"}]
+var rolesfromconfig = (vars.authorizationforendpoint_roles default [{ "jwt": "roles", "value": "ENSURE THAT IT WILL NOT MATCH"}])
+
+var arrayofscp = (vars.jwtpayload.body.scp default "") splitBy(" ")
+var scpfromjwt = (arrayofscp map {"jwt": "scp", "value": $}) default [{ "jwt": "scp", "value": "VALUE WILL NOT MATCH"}]
+var scpfromconfig = (vars.authorizationforendpoint_scp default [{ "jwt": "scp", "value": "ENSURE THAT IT WILL NOT MATCH"}])
+
+var openfromjwt = [{ "jwt": "open"}]
+var openfromconfig = (vars.authorizationforendpoint_open default [{ "jwt": "open", "value": "ENSURE THAT IT WILL NOT MATCH"}])
+
+---
+{	
+	"data_calculated":
+	{
+		"config":
+		{
+			"rolesfromconfig": rolesfromconfig,
+			"scpfromconfig": scpfromconfig,
+			"openfromconfig": openfromconfig
+		},
+		"jwt":
+		{
+			"rolesfromjwt": rolesfromjwt,
+			"arrayofscp": arrayofscp,
+			"scpfromjwt": scpfromjwt,
+			"openfromconfig": openfromconfig,
+			"openfromjwt": openfromjwt
+		}
+	},
+	"data_original":
+	{
+		"rolesfromjwt_original": vars.jwtpayload.body.roles ,
+		"rolesfromconfig_original": vars.authorizationforendpoint_roles,
+		"scpfromjwt_original": vars.jwtpayload.body.scp,
+		"scpfromconfig_original": vars.authorizationforendpoint_scp,
+		"openfromconfig_original": vars.authorizationforendpoint_open
+	}
+}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="check if authorized new version1" doc:id="eb1b2cd8-53e1-473a-ab59-158a89aafe4a">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="jwtvalidforroles_output" ><![CDATA[%dw 2.0
+output application/json
+---
+if (((vars.jwtvalidforroles.data_calculated.jwt.rolesfromjwt -- vars.jwtvalidforroles.data_calculated.config.rolesfromconfig) == vars.jwtvalidforroles.data_calculated.jwt.rolesfromjwt ) == false)
+{
+	"allowed": true,
+	"authorizedby": "Roles",
+	"jwt":
+	{
+		"roles": vars.jwtvalidforroles.data_original.rolesfromjwt_original,
+		"scp": vars.jwtvalidforroles.data_original.scpfromjwt_original
+	}
+}	
+else if (((vars.jwtvalidforroles.data_calculated.jwt.scpfromjwt -- vars.jwtvalidforroles.data_calculated.config.scpfromconfig) == vars.jwtvalidforroles.data_calculated.jwt.scpfromjwt ) == false)
+{
+	"allowed": true,
+	"authorizedby": "SCP",
+	"jwt":
+	{
+		"roles": vars.jwtvalidforroles.data_original.rolesfromjwt_original,
+		"scp": vars.jwtvalidforroles.data_original.scpfromjwt_original
+	}
+}	
+else if (((vars.jwtvalidforroles.data_calculated.jwt.openfromjwt -- vars.jwtvalidforroles.data_calculated.config.openfromconfig) == vars.jwtvalidforroles.data_calculated.jwt.openfromjwt ) == false)
+{
+	"allowed": true,
+	"authorizedby": "open",
+	"jwt":
+	{
+		"roles": vars.jwtvalidforroles.data_original.rolesfromjwt_original,
+		"scp": vars.jwtvalidforroles.data_original.scpfromjwt_original
+	}
+}	
+else
+{
+	"allowed": false,
+	"authorizedby": "",
+	"jwt":
+	{
+		"roles": vars.jwtvalidforroles.data_original.rolesfromjwt_original,
+		"scp": vars.jwtvalidforroles.data_original.scpfromjwt_original
+	}
+}	
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="bee7d1f0-1d19-411c-ae7b-efdc2bea2a9b" >
+			<when expression="#[vars.jwtvalidforroles_output.allowed == false]">
+				<logger level="INFO" doc:name="Logger" doc:id="27d58f50-93a9-4e7e-9be2-44563d74314f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Non-authorized! &quot; ++ (vars.endpointnametobecheckedforjwt default &quot;&quot;) ++ &quot; &quot; ++ (vars.jwtvalidroleorscp_why default &quot;&quot;) &#10;}]" />
+				<raise-error doc:name="Raise error" doc:id="59a99f31-66c5-411e-8da3-082804ed653b" type="ANY" description="JWT is not valid"/>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Logger" doc:id="bff5eb76-c3d0-4fc3-bda7-362ec47273e8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Authorized! &quot; ++ (vars.endpointnametobecheckedforjwt default &quot;&quot;) ++ &quot; &quot; ++ (vars.jwtvalidforroles_output.authorizedby default &quot;&quot;) &#10;}]" />
+			</otherwise>
+		</choice>
+	</flow>
+</mule>

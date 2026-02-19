@@ -1,0 +1,411 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="bmscheckFlow" doc:id="77ed5222-5ad9-4c5e-98ff-7790408d99ae" >
+		<logger level="INFO" doc:name="Start BMS Check" doc:id="3b3b905b-708c-43bb-a86f-8754de4bf6cc" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start BMS Check&quot; &#10;}]" />
+		<flow-ref doc:name="Test Secured Property" doc:id="a953c362-0e70-4fb5-8d77-662c2440b7b7" name="bmscheckFlow_readsecuredproperty"/>
+		<choice doc:name="Choice" doc:id="6063971e-f8ca-4e8d-9904-0a8effe0f169" >
+			<when expression='#["connections" == vars.eventQueryParams.action]'>
+				<flow-ref doc:name="Test Connection workday" doc:id="3e645223-d64c-4bd0-bcab-e3abc2c2d76c" name="bmscheckFlow_connectionWD_all" />
+
+<!-- [STUDIO:"sftp one"]				<flow-ref doc:name="sftp one" doc:id="9c52579f-effe-4644-9e65-e4eea5d786cd" name="bmscheckFlow_testConnection_wd" /> [STUDIO] -->
+			</when>
+			<otherwise >
+				<set-variable value='#["Not tested"]' doc:name="Copy_of_Set Variable" doc:id="05b40114-abc8-44dd-a109-7038f1670d4e" variableName="connectionstatus" />
+			</otherwise>
+		</choice>
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	APIName: &quot;sapi-workday-core-hq&quot;,&#10;    APIPhase: &quot;phase 3.0&quot;,&#10;	DateTime: now() &gt;&gt; &quot;Europe/Paris&quot;,&#10;	ReadSecuredProperty: vars.securedpropvalue,&#10;	ChecksftpWD: vars.connectionstatus,&#10;	Env: Mule::p('mule.env'),&#10;	Action: vars.eventQueryParams.action,&#10;	GlobalConfig: vars.globalconfigvariable&#10;}]" doc:name="Set Payload" doc:id="417c4dd9-7aec-4473-8a57-f6f572d2a6ef" />
+		<logger level="INFO" doc:name="End BMS Check" doc:id="2fadebc8-c910-4b73-bf3c-61ca7bfed662" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End BMS Check&quot; &#10;}]" />
+	
+</flow>
+	<flow name="bmscheckFlow_readsecuredproperty" doc:id="91e2537d-7f8b-4950-a535-e06e70331028" >
+		<set-variable value='#[Mule::p("secure::sapi.workday.config.appname")]' doc:name="Set Variable" doc:id="fb3e898d-3b27-42ee-8b98-fcefaef53cb7" variableName="securedpropvalue"/>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="0d2f99fe-0ab2-42d6-a527-902a07cd0d5c" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="fc63aed0-779e-4593-adda-1457f6b8102a" variableName="securedpropvalue" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+<!-- [STUDIO:"bmscheckFlow_testConnection"]	<flow name="bmscheckFlow_testConnection" doc:id="9fda6ec3-0905-47ba-8c91-4f5ea389ae97" >
+		<http:request method="GET" doc:name="Request Workday Get Workers" doc:id="9d85b3f9-dca2-499e-bf18-9f689dde1b9e" config-ref="Person_Workday_HTTP_Request_configuration" path="${workday.resources.workers.path}" >
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	("primaryWorkEmail" : "test@who.int"),
+	("format" : "json")
+	
+}]]]></http:query-params>
+		</http:request>
+		<set-variable value='#["OK"]' doc:name="Set Variable" doc:id="e3e29098-30d1-41b7-971f-a0cac52d9dc4" variableName="connectionstatus" />
+		<set-variable value="#[payload]" doc:name="Set Variable1" doc:id="570e9444-8c21-4cb3-89f8-4e19d43b6c7c" variableName="connectionpayload" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="93b9ff15-ad99-4a78-a511-f86e9016051a" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="66351b7e-dc5a-434c-b26b-4afa45929c84" variableName="connectionstatus" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;	Error: "Error while calling papi-bms-core-hq - check the logs"&#10;}]' doc:name="Set Variable1" doc:id="036c0eed-4c40-4b17-9e50-ad11e961ef35" variableName="connectionpayload" />
+				<logger level="ERROR" doc:name="Log error description" doc:id="365f4c68-2408-427f-880c-ab845cb3e6c2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			</on-error-continue>
+		</error-handler>
+	</flow> [STUDIO] -->
+	<flow name="bmscheckFlow_connectionWD_all" doc:id="785ac6dc-91f2-4ba8-b1ac-964c5cf23ccd" >
+		<ee:transform doc:name="Transform Message" doc:id="2ed6c50a-41d8-4b20-bff1-0c9dff2965bf" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="wdjsonarrayurls" ><![CDATA[%dw 2.0
+output application/json
+---
+[
+	{
+		"config":
+		{
+			"httprequestconfiguration": "Leave_Events_Absences_Workday_HTTP_Request_configuration",
+			"url": Mule::p('workday.host') ++ Mule::p('workday.basePath')  ++ Mule::p('workday.leaveevents.absence.path'),
+			"username": Mule::p('workday.leaveevents.absence.username')
+		}
+	},
+	{
+		"config":
+		{
+			"httprequestconfiguration": "Leave_Events_TimeOff_Workday_HTTP_Request_configuration",
+			"url": Mule::p('workday.host') ++ Mule::p('workday.basePath')  ++ Mule::p('workday.leaveevents.timeoff.path'),
+			"username": Mule::p('workday.leaveevents.timeoff.username')
+		}
+	},
+	{
+		"config":
+		{
+			"httprequestconfiguration": "Compensation_Grades_HTTP_Request_configuration",
+			"url": Mule::p('workday.host') ++ Mule::p('workday.basePath')  ++ Mule::p('workday.compensationgrades.path'),
+			"username": Mule::p('workday.compensationgrades.username')
+		}
+	},
+	{
+		"config":
+		{
+			"httprequestconfiguration": "Generic_Worktag_HTTP_Request_configuration",
+			"url": Mule::p('workday.host') ++ Mule::p('workday.basePath')  ++ Mule::p('workday.genericworktag.path'),
+			"username": Mule::p('workday.genericworktag.username')
+		}
+	},
+	{
+		"config":
+		{
+			"httprequestconfiguration": "HTTP_Request_configuration_Generics_Locations",
+			"url": Mule::p('workday.host') ++ Mule::p('workday.basePath')  ++ Mule::p('workday.locations.path'),
+			"username": Mule::p('workday.locations.username')
+		}
+	}
+]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+<!-- [STUDIO:"debug mode - remove me!"]		<ee:transform doc:name="debug mode - remove me!" doc:id="db3db203-fe1f-4865-94a4-fa32c76918b4">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="wdjsonarrayurls"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+[
+	{
+		"config":
+		{
+			"httprequestconfiguration": "Person_Workday_HTTP_Request_configuration",
+			"url": Mule::p('workday.host') ++ Mule::p('workday.basePath')  ++ Mule::p('workday.worker.pathemail'),
+			"username": Mule::p('workday.worker.username')
+		}
+	}
+]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+		<ee:transform doc:name="output message" doc:id="fe3933f5-20b7-4ed4-9814-93c6516efe2d" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="connectionstatus_WD" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="fd215e3c-d134-4571-98f5-e4b9d2627274" collection="#[vars.wdjsonarrayurls]" rootMessageVariableName="wdjsonurl">
+			<set-variable value="#[payload]" doc:name="Current item" doc:id="3994bce1-5c99-42ab-84fd-cc401a302d48" variableName="foreachwdcurrentitem"/>
+			<flow-ref doc:name="Flow Reference" doc:id="e3b852a9-ebf3-403f-968e-5739f8ad55cd" name="bmscheckFlow_connectionWD_eachtest"/>
+			<ee:transform doc:name="output message" doc:id="fb14e679-6c4e-4861-acdc-c7e0443cf804">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="connectionstatus_WD"><![CDATA[%dw 2.0
+output application/json
+---
+(vars.connectionstatus_WD default []) ++ [
+	{ 
+		"name": (vars.foreachwdcurrentitem.config.httprequestconfiguration default ""),
+		"status": (vars.wdconnectionsizeofpayloadresult.status default ""),
+		"sizeof": (vars.wdconnectionsizeofpayloadresult.sizeof default ""),
+		"url": (vars.foreachwdcurrentitem.config.url default ""),
+		"username": (vars.foreachwdcurrentitem.config.username default "")
+	}
+]
+]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+		</foreach>
+		<ee:transform doc:name="connectionstatus" doc:id="03bd81d7-cbd3-47ec-9dfc-a61536a7a490" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="connectionstatus" ><![CDATA[%dw 2.0
+output application/json
+---
+(vars.connectionstatus_WD default {})]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="3d04c767-133a-49bd-bb6e-10381f8289d5" >
+				<ee:transform doc:name="output message" doc:id="cd2b276f-7c34-45ce-95f7-e1f295bbe658" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="connectionstatus_WD" ><![CDATA[%dw 2.0
+output application/json
+---
+(vars.connectionstatus_WD default []) ++ [
+	{ 
+		"name": (vars.foreachwdcurrentitem.config.httprequestconfiguration default ""),
+		"status": "error: " ++ (error.description default ""),
+		"url": (vars.foreachwdcurrentitem.config.url default ""),
+		"username": (vars.foreachwdcurrentitem.config.username default "")
+	}
+]]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_connectionWD_eachtest" doc:id="17d85677-f94a-4cd3-ba01-4d2c4b344615" >
+		<choice doc:name="Choice" doc:id="cfe2dfa4-2f8a-4c82-9262-221f164f325a" >
+				<when expression='#[payload.config.httprequestconfiguration == "Leave_Events_Absences_Workday_HTTP_Request_configuration"]'>
+					<http:request method="GET" doc:name="Leave_Events_Absences_Workday_HTTP_Request_configuration" doc:id="d33d6326-858e-45f8-b62b-55b97f60e79f" config-ref="Leave_Events_Absences_Workday_HTTP_Request_configuration" path="${workday.leaveevents.absence.path}">
+				<reconnect count="3" />
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+				<http:query-params><![CDATA[#[output application/java
+---
+{	
+	("Organizations!WID" : "76d84c7e365a1011fdcc43dad46d0000"),
+	("End_Date" : "2023-03-22-07:00"),
+	("Start_Date" : "2023-01-01-08:00")
+	
+}]]]></http:query-params>
+			</http:request>
+				<ee:transform doc:name="Transform Message" doc:id="f3656535-db7a-4645-b5d2-6c257d18f676">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="wdconnectionsizeofpayloadresult" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"sizeof": sizeOf(payload.Report_Data.Report_Entry),
+	"status": "success"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				</when>
+				<when expression='#[payload.config.httprequestconfiguration == "Leave_Events_TimeOff_Workday_HTTP_Request_configuration"]'>
+					<http:request method="GET" doc:name="Leave_Events_TimeOff_Workday_HTTP_Request_configuration" doc:id="858c8094-5385-4788-b934-1a27d22508ee" config-ref="Leave_Events_TimeOff_Workday_HTTP_Request_configuration" path="${workday.leaveevents.timeoff.path}">
+						<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+						<http:query-params><![CDATA[#[output application/java
+---
+{	
+	("End_Date" : "2023-03-22-07:00"),
+	("Start_Date" : "2023-01-01-08:00")
+	
+}]]]></http:query-params>
+					</http:request>
+				<ee:transform doc:name="Transform Message" doc:id="c5afc3da-3ca3-44af-b332-8096ebb08054" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="wdconnectionsizeofpayloadresult" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"sizeof": sizeOf(payload.Report_Data.Report_Entry),
+	"status": "success"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				</when>
+			<when expression='#[payload.config.httprequestconfiguration == "Compensation_Grades_HTTP_Request_configuration"]'>
+				<http:request method="GET" doc:name="Compensation_Grades_HTTP_Request_configuration" doc:id="41f2443c-7d88-4491-a76e-b6afcd389342" config-ref="Compensation_Grades_HTTP_Request_configuration" path="${workday.compensationgrades.path}">
+					<reconnect count="3" />
+					<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+{
+	"format" : "simplexml"
+}]]]></http:query-params>
+				</http:request>
+				<ee:transform doc:name="Transform Message" doc:id="c05bae9d-6f2b-47a4-943d-65cfd97f0ef2" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="wdconnectionsizeofpayloadresult" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"sizeof": sizeOf(payload.Report_Data.Report_Entry),
+	"status": "success"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<when expression='#[payload.config.httprequestconfiguration == "Generic_Worktag_HTTP_Request_configuration"]'>
+				<http:request method="GET" doc:name="Generic_Worktag_HTTP_Request_configuration" doc:id="dcf18d87-1910-4940-b762-902b7d6688bb" config-ref="Generic_Worktag_HTTP_Request_configuration" path="${workday.genericworktag.path}">
+					<reconnect count="3" />
+					<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+				</http:request>
+				<ee:transform doc:name="Transform Message" doc:id="2917686e-5f49-45e7-a791-31db1479e9d0" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="wdconnectionsizeofpayloadresult" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"sizeof": sizeOf(payload.Report_Data.Report_Entry),
+	"status": "success"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<when expression='#[payload.config.httprequestconfiguration == "HTTP_Request_configuration_Generics_Locations"]'>
+				<http:request method="GET" doc:name="HTTP_Request_configuration_Generics_Locations" doc:id="6ee13982-2d75-4af3-b9a6-ef2dc6135ddb" config-ref="HTTP_Request_configuration_Generics_Locations" path="${workday.locations.path}">
+					<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+import p from Mule
+---
+{
+	("Location_Usages_for_Location!WID" : "46db411c4a5245fbb39834d8b2cba049"),
+	"Hide_Non-Public" : p("workday.locations.requestParam.hideNonPublic") as Number,
+	"format":p("workday.locations.requestParam.format")
+}]]]></http:query-params>
+				</http:request>
+				<ee:transform doc:name="Transform Message" doc:id="588cf973-f5e7-422b-b1b0-d22a2357e36d" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="wdconnectionsizeofpayloadresult" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"sizeof": sizeOf(payload.Report_Data.Report_Entry),
+	"status": "success"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="Transform Message" doc:id="44281668-0a90-41b2-8b6b-8fff03ec8171" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="wdconnectionsizeofpayloadresult" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"sizeof": -1,
+	"status": "Unknown HTT connector"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+			</choice>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="8c2d2de9-09f8-4d32-8691-b16f21d55f52" >
+<!-- [STUDIO:"output message"]				<ee:transform doc:name="output message" doc:id="32585783-a93a-44e8-b2de-2b7e3e30a4b2" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="connectionstatus_WD" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+(vars.connectionstatus_WD default []) ++ [
+	{ 
+		"name": (vars.foreachwdcurrentitem.config.httprequestconfiguration default ""),
+		"status": "error: " ++ (error.description default ""),
+		"url": (vars.foreachwdcurrentitem.config.url default ""),
+		"username": (vars.foreachwdcurrentitem.config.username default "")
+	}
+]]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+				<ee:transform doc:name="Transform Message" doc:id="adae761e-cb76-492b-92af-2cf80b634678" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="wdconnectionsizeofpayloadresult" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"sizeof": -1,
+	"status": "error: " ++ (error.description default "")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+
+
+</mule>

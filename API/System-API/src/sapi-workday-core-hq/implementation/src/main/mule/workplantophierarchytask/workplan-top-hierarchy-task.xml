@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ ">
+	
+	<sub-flow name="workplan-top-hierarchy-taskSub_Flow" doc:id="378acaf3-2f6a-4b8c-b918-6f94c23b8d39" >
+		<logger level="INFO" doc:name="Start Flow Workplan/Top/Hierarchy Task from Workday" doc:id="863ba9bb-950f-4fea-82e3-873f220e29a8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start workplan-top-hierarchy-taskSub_Flow&quot; &#10;}]" />
+		<ee:transform doc:name="Append username and password for Workday Call" doc:id="32fda67a-7887-4a6b-8ab2-d45c74726002" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+---
+payload update {
+    case user at .Envelope.Header.Security.UsernameToken.Username -> 
+    	if (vars.eventQueryParams.intId == p('integrationname.gsmAwardsToWorkday')) "${workday.gsmAwardsToWorkday.username}"
+    	else if (payload.Envelope.Body.Organization_Add_Update.Organization_Data.@Effective_Date == "1900-01-01") "${workday.createOrg.username}" 
+    	else "${workday.workplanToWorkdayProjectsRoleAssignments.username}"
+    case pass at .Envelope.Header.Security.UsernameToken.Password -> 
+    	if (vars.eventQueryParams.intId == p('integrationname.gsmAwardsToWorkday')) "${secure::workday.gsmAwardsToWorkday.password}"
+    	else if (payload.Envelope.Body.Organization_Add_Update.Organization_Data.@Effective_Date == "1900-01-01") "${secure::workday.createOrg.password}" 
+    	else "${secure::workday.workplanToWorkdayProjectsRoleAssignments.password}"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="aebf53b4-23ad-4cf5-95b8-3774afb09fb5" variableName="calculateduration_startTime" />
+		<logger level="INFO" doc:name="Log payload before call to Workday" doc:id="4d7571a8-9d13-439e-a479-a1e09bb7548e" message="#[%dw 2.0&#10;var maskPayload = payload update {&#10;    case .Envelope.Header.Security.UsernameToken.Password -&gt; &quot;***&quot;&#10;}&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before call to Workday to add or update workplan, top or hierarchy task, payload is &quot; ++ write(maskPayload, &quot;application/xml&quot;) &#10;}]" />
+		<http:request method="POST" doc:name="Request Add/Update Workplan/Task/Hierarchy Task" doc:id="743de893-6103-4764-8e21-86d09e07cc01" config-ref="HTTP_Request_Workday_WebService" path="${workday.workplanTopHierarchyTask.path}" >
+			<reconnect count="3" />
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="7f004fb7-f3d3-4894-87cd-a6e24edc3d55" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="End Workday Call" doc:id="722de216-c17f-4a45-a1aa-2712f16e46bb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call. Response is &quot; ++ write(payload, &quot;application/xml&quot;) &#10;}]" />
+		<ee:transform doc:name="prepare-generic-data-tenant-duration" doc:id="5e87a695-9229-486d-98a0-e03c053eb0b7">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="prepareGenericDataTenantDuration" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"outputPath": Mule::p('workday.workplanTopHierarchyTask.path') splitBy('/'),
+	"recordsNumber": sizeOf(payload.Envelope.Body)//TODO check if this can be turned into something generic, as well
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="generic-data-tenant-durationSub_Flow" doc:id="18c6ccf1-8794-45b8-9815-10d614ed830c" name="generic-data-tenant-durationSub_Flow" />
+	</sub-flow>
+
+</mule>

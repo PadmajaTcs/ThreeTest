@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="bulk-insertSub_Flow" doc:id="5f6baa88-e6c4-42ec-9c4f-09a50c12234d" >
+		<set-variable value="#[payload]" doc:name="Save payload" doc:id="82b50a40-1748-456f-8f80-cec4c17a1370" variableName="initialPayload" />
+		<http:request method="GET" doc:name="papi-bms-core-hq Call To Get Token" doc:id="3f269cba-d2d6-41d5-ada0-f63a1f99f10e" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" correlationId="#[correlationId]" sendCorrelationId="ALWAYS">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.sap.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.sap.config.clientId"),
+"original_client_id" : (vars.eventHeaders.'original_client_id' default "")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"objecttype": p("objecstoretypes.sapconcur.type"),
+	"action": p("objecstoretypes.sapconcur.targetsystem")
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="Store Access token &amp; Output Variable" doc:id="166432d8-48c3-49a4-813e-e0daeb61ad99" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/wd2sap/unExchangeRatesToSAP/accessToken.dwl" variableName="accessToken" />
+				<ee:set-variable resource="dwl/wd2sap/unExchangeRatesToSAP/outPutPayloadVariable.dwl" variableName="outputPayload" />
+				<ee:set-variable variableName="failedRecords" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="Sap Call To Bulk Insert" doc:id="70508269-1c24-47ea-a5f8-358fc3f5dfb7" config-ref="HTTP_Request_SAP_CONCUR" path="#[p('sap.bulk.basePath') ++ &quot;/&quot; ++ vars.eventQueryParams.listId ++ p('sap.bulk.path')]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.initialPayload]]]></http:body>
+			<http:headers ><![CDATA[#[output application/json
+---
+{
+	Authorization : "Bearer " ++ vars.accessToken
+}]]]></http:headers>
+		</http:request>
+	</sub-flow>
+</mule>

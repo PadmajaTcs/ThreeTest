@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.37">
+        <cc:workday-in id="StartHere" routes-to="SyncMediation">
+            <cc:integration-system name="XTNDDependentsDataLoad">
+        <cloud:attribute-map-service name="Common Attributes">
+          <cloud:attribute name="Client ID">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Client Secret">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>display-as-password</cloud:display-option>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Refresh Token">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>display-as-password</cloud:display-option>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:service-reference name="XTND - All Dependents for Data Load"/>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:local-out id="GetEventDocuments" routes-response-to="CallGetToken" endpoint="vm://wcc/GetEventDocuments" clone-request="true"><cc:set name="ie.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation" routes-to="PutIntegrationMessage">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="wd.retrieve.variable"/>
+                <cc:store id="Store" output="variable" output-variable="v.store" input="message" title="allDependents.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage" routes-response-to="SyncMediation0" endpoint="vm://wcc/PutIntegrationMessage" clone-request="true"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'DIS Result created.'"/><cc:set name="is.message.detail" value="'Created DIS output and stored to the event.'"/><cc:set name="is.document.variable.name" value="'v.store'"/><cc:set name="is.document.file.name" value="'disAllDependents.xml'"/><cc:set name="is.document.labels" value="'disAllDependents'"/></cc:local-out>
+        <cc:send-error id="global-error-handler" rethrow-error="false" routes-to="Note-Error"/>
+        <cc:local-out id="Note-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:route id="Route">
+            <cc:doc-iterator labels="Data - Full"/>
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation"/>
+        </cc:route>
+        <cc:splitter id="Splitter">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation0"/>
+            <cc:xml-stream-splitter namespaces="tdf urn:com.workday/tdf" xpath="/tdf:Dependents/tdf:allWorkdayDependents" xpath-version="2.0"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation0" routes-to="Aggregator">
+            <cc:steps>
+                <cc:validate-xpath id="ValidateXpath" namespaces="tdf urn:com.workday/tdf" xpath="exists(/tdf:allWorkdayDependents/tdf:Worker/tdf:EmployeeID)" xpath-version="2.0" filter="true"/>
+                <cc:xslt-plus id="XsltPlus" url="XMLToJSON.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.count'] = props['p.count'] +1;</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator" routes-to="AsyncMediation2" collate-when="!props['p.aggregate.now']" force-batch-on-last-message="true" force-batch-when="props['p.count'] == 100 || props['p.aggregate.now']">
+            <cc:size-batch-strategy batch-size="100"/>
+            <cc:message-content-collater>
+        <cc:header-text>{ &quot;data&quot; : [	</cc:header-text>
+        <cc:footer-text>]}</cc:footer-text>
+        <cc:separator>,</cc:separator>
+      </cc:message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation2" routes-to="CallUpdateObject">
+            <cc:steps>
+                <cc:store execute-when="false" id="Store0" output="variable" output-variable="v.store" title="json100_@{props['p.iteration']}.json"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.fullPopulation'] = props['p.fullPopulation'] + props['p.count'];</cc:expression>
+                    <cc:expression>props['p.count'] = 0;</cc:expression>
+                    <cc:expression>// props['p.iteration'] = props['p.iteration'] + 1;</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:http-out id="HttpOut" routes-response-to="AsyncMediation4" endpoint="https://auth.api.workday.com/v1/token" http-method="POST">
+            <cc:http-basic-auth password="@{intsys.getAttribute('Client Secret')}" username="@{intsys.getAttribute('Client ID')}"/>
+        </cc:http-out>
+        <cc:async-mediation id="AsyncMediation3" routes-to="HttpOut">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="v.backup"/>
+                <cc:write id="Write" output-mimetype="application/x-www-form-urlencoded">
+                    <cc:message>
+                        <cc:text>grant_type=refresh_token&amp;refresh_token=@{intsys.getAttribute('Refresh Token')}&amp;client_id=@{intsys.getAttribute('Client ID')}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:set-headers id="SetHeaders" clear-all="true"><cc:remove-headers/><cc:add-headers>
+    <cc:add-header name="Content-Type" value="application/x-www-form-urlencoded"/>
+</cc:add-headers></cc:set-headers>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation4">
+            <cc:steps>
+                <cc:json-to-xml id="JsonToXml"/>
+                <cc:store id="Store" output="variable" output-variable="v.store" title="tokenResponse.xml"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.access_token'] = parts[0].xstream(&quot;root/data/access_token&quot;)</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="GetToken" routes-to="AsyncMediation3"/>
+        <cc:local-out id="CallGetToken" store-message="none" routes-response-to="AsyncMediation7" endpoint="GetToken"/>
+        <cc:local-in id="UpdateObject" routes-to="AsyncMediation5"/>
+        <cc:async-mediation id="AsyncMediation5" routes-to="HttpOut0">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders"><cc:remove-headers/><cc:add-headers>
+    <cc:add-header name="Authorization" value="Bearer @{props['p.access_token']}"/>
+</cc:add-headers></cc:set-headers>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:http-out id="HttpOut0" routes-response-to="AsyncMediation6" endpoint="https://api.workday.com/apps/WHO_Dependent_Status_Application_lmwmzz/v1/extendedDependents?bulk=true" http-method="POST">
+            <cc:rest-binding/>
+        </cc:http-out>
+        <cc:async-mediation id="AsyncMediation6">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="v.store" title="response_@{props['p.iteration']}.json"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.iteration'] = props['p.iteration'] + 1;</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallUpdateObject" store-message="none" endpoint="vm://XTNDDependentsDataLoad/UpdateObject"/>
+        <cc:sync-mediation id="SyncMediation" routes-to="GetEventDocuments" routes-response-to="PutIntegrationMessage0">
+            <cc:request-steps/>
+            <cc:response-steps/>
+        </cc:sync-mediation>
+        <cc:local-out id="PutIntegrationMessage0" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Integration Complete'"/><cc:set name="is.message.detail" value="'Integration completed and processed a population of ' + props['p.fullPopulation']"/></cc:local-out>
+        <cc:local-out id="CallFinalAggregate" store-message="none" execute-when="props['p.count'] > 0" endpoint="FinalAggregate"><cc:set name="p.aggregate.now" value="true"/></cc:local-out>
+        <cc:sync-mediation id="SyncMediation0" routes-to="Splitter" routes-response-to="CallFinalAggregate">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.count'] = 0;</cc:expression>
+                    <cc:expression>props['p.iteration'] = 1;</cc:expression>
+                    <cc:expression>props['p.aggregate.now'] = false</cc:expression>
+                </cc:eval></cc:request-steps>
+            <cc:response-steps/>
+        </cc:sync-mediation>
+        <cc:async-mediation id="AsyncMediation7" routes-to="Route">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.fullPopulation'] = 0;</cc:expression>
+                    <cc:expression> props['p.aggregate.now'] = false;</cc:expression>
+                </cc:eval></cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="FinalAggregate" routes-to="Aggregator"><cc:parameter default="false" name="p.aggregate.now" type="boolean"/></cc:local-in>
+	</cc:assembly>
+
+</beans>

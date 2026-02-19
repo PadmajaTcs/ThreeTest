@@ -1,0 +1,1 @@
+{call apps.XXWHO_GOODS_REG_ONE_INT_PKG.xxwho_create_goods_reg_one(:p_run_id,:p_status,:p_registration_num_gsm,:p_error_mesg)}

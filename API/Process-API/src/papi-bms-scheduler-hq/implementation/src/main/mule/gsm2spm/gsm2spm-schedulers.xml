@@ -1,0 +1,549 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="gsm2spm-expenditure-encumbrances-scheduler" doc:id="700b986b-7687-465b-ab73-b1adb494035d" maxConcurrency="1">
+    <scheduler doc:name="Expenditure encumbrances" doc:id="3f50e542-8b5c-407c-bd62-e012c77de5bb">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.expenditureencumbrances}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="8f5b445f-dcec-4273-bbef-791fefed9dee">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="66b7823d-a6fb-4adb-bae4-955aa3d8b920">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.expenditureencumbrances as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Expenditure encumbrances" doc:id="25550b2a-ce7d-4471-a876-35d178028941" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Expenditure encumbrances&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT27AA" doc:id="90909450-37a9-4fb4-b20a-60a6b1a2e977">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT27AA",
+	"action": "Send expenditure encumbrances",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2spm/gsm2spm-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set default application id" doc:id="63193b3c-1414-4504-bcb3-0b544899194e" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="402ce15a-d131-4c26-af3c-7a8976fb1dbe" name="azurestorageFlow"/>
+        <flow-ref doc:name="Flow expenditure encumbrances" doc:id="883ec164-408c-42d1-bcc8-957ca3658d3d" name="expenditureencumbrances-process-flow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Do not execute scheduler" doc:id="14d43f54-e0fb-433c-95ac-61caa045fcd7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync Expenditure encumbrances&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="51406c1f-c013-45ac-8cbb-6c25665773f1">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [27AA] [GSM Expenditure Encumbrances Reference Data to SPM] [Error]&quot;]" doc:name="Email subject" doc:id="886d7b91-4aeb-42a9-a289-d978842b5726" variableName="emailSubject"/>
+        <set-variable value="#[&quot;noreply-int&quot;++ vars.intId ++ &quot;@bms.who.int&quot;]" doc:name="Email from address" doc:id="9aba202d-ded7-41a3-8c4d-e6394d945460" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.expenditureencumbrancesMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="Email to address" doc:id="49f261d0-b4a4-41b9-9a61-c679b7203345" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="62e721e7-ec2a-4c82-bb2a-61527ce66cc8">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+/*
+* 20251003 - Marius Paraschiv + Update the message details for expenditure encumbrances
+*/
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "27AA",
+	IntegrationAction: "GSM Expenditure Encumbrances Reference Data to SPM",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: if(!isEmpty(payload.message)) payload.message else (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Status: Error <br>
+Batch ID: " ++ (vars.batchId default "") ++ "<br>
+Records Processed: 0 <br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2spm/gsm2spm-schedulers.xml",
+	MessageUniqueId: "4f0ef441-9664-4601-8596-78bc54c65502"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="b84dbfe8-eab4-4f00-be41-373e468795ca">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="d9ab778b-dc1f-4cab-9877-d18dd5264d0f" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-worker-data-scheduler-first-run" doc:id="e62a4ec1-a0c8-4d84-afa3-cfb6c1a14850" maxConcurrency="1">
+    <scheduler doc:name="Worker Data" doc:id="bcdb58c9-67a2-4b48-ab7f-28f183f42adf">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.workerdatafirstrun}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="9b57c777-0d3c-4c90-b2f3-f36c1be3a5c0">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="f134b131-61a4-4e98-bb3d-d6dfbbc5adc9">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.workerData as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Worker Data" doc:id="dd690b81-6203-4935-a94e-abfe5cbf0c37" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Worker Data&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="0842e6ed-42d7-44f5-bf2f-01fe6590b955">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT126c",
+	"action": "Insert GSM Worker Data to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/workerdata/sync-workerdata.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="77e13d7a-c1ad-4120-8bb2-818c5c6ce6c1" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="50bd0cfc-37b1-47b9-a583-d9251cfdb591" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync Worker Data" doc:id="c519e966-d1b7-4988-90bf-81b2b8a4b407" name="sync-workerdata"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Worker Data" doc:id="c0b596a6-85ed-4ba6-ad2b-6eda12f694a5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Worker Data&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="7fbc0eb4-e458-4b78-b8cb-f6db72bd4009">
+        <flow-ref doc:name="Send error email" doc:id="f2062baf-5248-438d-a0c3-d377be36667b" name="send-error-email-workerdata"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-worker-data-scheduler-second-run" doc:id="4bbf2706-c27c-465e-979d-9cfc77f0107b" maxConcurrency="1">
+    <scheduler doc:name="Worker Data" doc:id="5662dd0b-e60f-4c43-b0e5-4f1f039c3c46">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.workerdatasecondrun}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="835306ea-4f31-41f5-bd65-44155cf5e91c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="b15ef4eb-ac78-4468-9481-6e3cc5bd9fcb">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.workerData as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Worker Data" doc:id="55d62d2d-4a1b-4537-9e80-c176a0966235" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Worker Data&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="a42acabf-83cb-42f5-b641-0f384170705d">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT126c",
+	"action": "Insert GSM Worker Data to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/workerdata/sync-workerdata.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="4b15df16-c6c6-4aea-9888-50e32d5115ee" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="060624e5-10a5-46ee-a3b7-29f7cfb9358e" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync Worker Data" doc:id="0754624b-fe9e-4af8-aa6e-c217290054df" name="sync-workerdata"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Worker Data" doc:id="17da36e8-9f49-4cbd-b22e-7562312b9a67" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Worker Data&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ffddc09e-a0d8-4e1a-8a46-9d83182870cd">
+        <flow-ref doc:name="Send error email" doc:id="35d13169-b0fb-4793-b3f5-83e65ff2c528" name="send-error-email-workerdata"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-worker-data-scheduler-create-run" doc:id="b61fbb6d-b59b-4196-830b-8d0dbeb45264" maxConcurrency="1">
+    <scheduler doc:name="Worker Data" doc:id="e55b4e0e-4d5f-4898-acdf-a2df43146f53">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.createrunworkerdata}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="2f628608-76a9-4cc1-b3ad-bf3584432e49">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="d3f75cc8-426d-4ac0-95fe-17b8ac98f1b4">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.workerData as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Worker Data" doc:id="90828a59-3ba4-45f3-9211-350939f432e8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Create Run of Worker Data&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="963e1528-1cff-4366-a0c0-fa12684654c9">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT126c",
+	"action": "Insert GSM Worker Data to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/workerdata/sync-workerdata.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="151a9fa5-d75b-4f2e-8547-b03875b02416" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="67a6e166-5510-4bfe-b098-bd452bb2ba87" name="azurestorageFlow"/>
+        <flow-ref doc:name="Create Pipeline Run" doc:id="847f88c8-91f6-4e71-8c41-151b6087246f" name="workerdata-create-run"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Worker Data" doc:id="899a4cd1-3ad0-403b-8a48-7a5de5bbb6f9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Worker Data&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ae6d7b1d-b08d-4174-a7f4-9969d7827d5d">
+        <flow-ref doc:name="Send error email" doc:id="f5c70954-052e-4491-9fd3-b1c953cf1760" name="send-error-email-workerdata"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-generic-organization-scheduler-create-run" doc:id="35b69da7-c16e-4594-92d4-a4fb6c739ec5" maxConcurrency="1">
+    <scheduler doc:name="Generic Organization" doc:id="cfc6d599-bdb8-4ce1-8081-aca69b329174">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.createrungenericorganization}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="c2f58e9a-81f8-4226-9f77-c51e6c8b4e73">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="613caa85-5db0-4613-b741-e5c7e3cbacf2">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.genericOrganization as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Organization" doc:id="53a8d2bc-517a-4d06-a71b-7f06736538d3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Create Run of Generic Organization&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT365-1" doc:id="bbcb5357-4735-417c-b837-c17c41094650">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT365-1 Temp",
+	"action": "Insert GSM Generic Organization to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/genericorganization/sync-genericorganization.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="74fb4ef5-0e51-48c0-aadd-b5e1feaf5100" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="2150a24a-bc63-4498-9a19-f625274c4e44" name="azurestorageFlow"/>
+        <flow-ref doc:name="Create Pipeline Run" doc:id="59a66049-b17c-4078-a136-00218483ee63" name="genericorganization-create-run"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Organization" doc:id="77eb10e9-af73-4d31-9110-981ed3e7f494" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Generic Organization&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="03f05d31-2dbc-4f25-b7c5-aa86b69cc573">
+        <flow-ref doc:name="Send error email" doc:id="b409ceb3-1e88-4f34-b1fc-eb24487564b9" name="send-error-email-genericorganization"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-generic-organization-scheduler-first-run" doc:id="b4ad2864-2cf2-4036-92c6-b2010bd9d2c8" maxConcurrency="1">
+    <scheduler doc:name="Generic Organization" doc:id="e6b81cfd-93f8-4e87-bffe-1a758cc3a5d6">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.genericorganizationfirstrun}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="22d27024-fdf4-4609-9c6a-5758c0ec0623">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="166b10cf-3da1-492a-afbc-f4ba59c4dd5a">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.genericOrganization as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Organization" doc:id="9fe5eddc-a3c1-4293-86f8-99ab01a3870a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Generic Organization&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT365-" doc:id="115a3861-c04e-4128-9f40-08c8e44bcbbd">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT365-1 Temp",
+	"action": "Insert GSM Generic Organization to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/genericorganization/sync-genericorganization.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="5b55c335-e6f3-43a2-94fe-222209d2d905" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="1e5377ef-23cb-4c10-9f6b-7721ece3bcd5" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync Generic Organization" doc:id="c9273d14-929d-483b-95ea-6ceca113e3b2" name="sync-genericorganization"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Organization" doc:id="e75a5bac-ef03-4e68-ae11-875d0da142a1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Generic Organization&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="360f9d2b-9cbb-4e2f-a0c6-eda35e720193">
+        <flow-ref doc:name="Send error email" doc:id="def625fa-af2f-4f20-adb2-9bd09d4e91ee" name="send-error-email-genericorganization"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-generic-organization-scheduler-second-run" doc:id="d0ff3188-88da-4eb6-9cb4-97963560b00f" maxConcurrency="1">
+    <scheduler doc:name="Generic Organization" doc:id="b8858408-d37f-48fa-a090-cea1609795b8">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.genericorganizationsecondrun}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="3cc2875b-d79d-43c7-bc89-68f21655f248">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="0721470e-0f70-4537-b958-a8adc1a64aad">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.genericOrganization as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Organization" doc:id="1161e693-fce1-4b93-851f-0e10fa2ee76b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Generic Organization&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT365-" doc:id="200da703-a9eb-49a4-8999-5c6afec31b0a">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT365-1 Temp",
+	"action": "Insert GSM Generic Organization to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/genericorganization/sync-genericorganization.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="0f46a896-bdb7-4d73-a36d-349e2617ae1b" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="9f30dbe6-0cf0-4d80-977f-d423903500f3" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync Generic Organization" doc:id="107f7a3a-7363-4471-8eea-c3cdb6a262df" name="sync-genericorganization"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Organization" doc:id="7c235e37-b76f-4c3d-b36e-8cb48550e3ec" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Generic Organization&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d3fd9a9c-41de-4076-b84d-dbcaa8162e1b">
+        <flow-ref doc:name="Send error email" doc:id="6a5160b8-f353-4f1b-a110-8c6ffb7ed2f0" name="send-error-email-genericorganization"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-generic-positions-scheduler-create-run" doc:id="074d16de-b804-45a5-9930-beee7d2c2372" maxConcurrency="1">
+    <scheduler doc:name="Generic Positions" doc:id="8b4af285-af25-4009-9612-de3de5f34657">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.createrungenericpositions}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="2806b565-8972-4aff-9bcd-f9119c9571a4">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="2957982d-25a8-4e99-a61e-95d34e849518">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.genericPositions as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Create Run of Generic Positions" doc:id="ddebfb51-5e51-4d81-b619-3b8183487af2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Create Run of Generic Positions&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT366-1" doc:id="35e6bed3-d7c1-4628-9863-22d552d70ae1">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT366-1 Temp",
+	"action": "Insert GSM Generic Positions to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/genericpositions/sync-genericpositions.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="995952b8-a1d7-45d8-b705-0b410fe50b2f" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="4815acf9-30f1-40f3-9a72-b49e8e5c0fc7" name="azurestorageFlow"/>
+        <flow-ref doc:name="Create Pipeline Run" doc:id="265d8a6a-2c40-4e25-b436-9e8ab60a4623" name="genericpositions-create-run"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Positions" doc:id="43ee1d55-7c3a-46da-99ea-2c122ba43e7c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Generic Organization&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="af48f740-2ece-40d2-9c1d-8cd48129d356">
+        <flow-ref doc:name="Send error email" doc:id="2f96c601-a3bb-41d3-af0a-b1dfffd55aca" name="send-error-email-genericpositions"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-generic-positions-scheduler-first-run" doc:id="66c0e0f2-226c-4050-b6e6-23fc1cf79d3e" maxConcurrency="1">
+    <scheduler doc:name="Generic Positions" doc:id="bf66ea9b-06af-4e5b-ac77-d4b3ea4c8010">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.genericpositionsfirstrun}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="4323a062-d030-44d8-a2c4-f60886322c3c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="b4888d85-27e8-4264-8dcb-3067d66d7c17">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.genericPositions as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync Generic Positions" doc:id="f630c70c-fbba-4a4f-b761-ee280fd931b7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Generic Positions&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT366-1" doc:id="f8a8823b-a065-449a-b64a-3ec109c5da3b">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT366-1 Temp",
+	"action": "Insert GSM Generic Positions to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/genericpositions/sync-genericpositions.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="cf68b415-cfae-430f-8fd9-d39f8c790070" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="eec5cb17-507a-4256-8f5b-69f7f4d8a4bf" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync Generic Positions" doc:id="71cb0610-2338-49ca-8671-0bf6ad31a00e" name="sync-genericpositions"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Positions" doc:id="c44c8f7c-f1c6-4cc4-8f7b-f729fbfbd5aa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Generic Organization&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="54b181c1-84df-48ef-af34-45f17f35b4bf">
+        <flow-ref doc:name="Send error email" doc:id="e4664f1b-fe27-4273-a27f-bb353a47a1d7" name="send-error-email-genericpositions"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="gsm2spm-generic-positions-scheduler-second-run" doc:id="2ec82e8e-5437-4fe3-b18c-0d377058c682" maxConcurrency="1">
+    <scheduler doc:name="Generic Positions" doc:id="5ddefc22-2663-4aaa-9ff4-2a6d4258a6e3">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.genericpositionssecondrun}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="771a7aa8-a99b-48d6-ab6c-6dbdd6271bd7">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="75a64256-27f0-4adf-b380-d8d69493a0af">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.genericPositions as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync Generic Positions" doc:id="026dbb50-26ee-4ecf-aba1-f0f74efd0436" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Generic Positions&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT366-" doc:id="574c3b9a-77f2-4878-a95d-efb514a151fe">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT366-1 Temp",
+	"action": "Insert GSM Generic Positions to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2spm/integrations/genericpositions/sync-genericpositions.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="89f5dadd-27b1-4458-a5b0-f3d1d522c976" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="02c84437-da5c-4bb8-a18c-a8cb912c6a9e" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync Generic Positions" doc:id="f048e968-d50f-477f-ae89-1e1ff5ac695c" name="sync-genericpositions"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Generic Positions" doc:id="9871b481-610a-42ff-961a-ed8e3aa1207a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Generic Organization&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="40776914-4728-4273-bada-b059b8a180f9">
+        <flow-ref doc:name="Send error email" doc:id="f091ae0e-420c-4248-829d-32a2360d3c4e" name="send-error-email-genericpositions"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

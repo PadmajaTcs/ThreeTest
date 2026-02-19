@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="project-organizations-to-concur" doc:id="de01ad9e-d69a-4711-bf5d-0f487bdaf6c9" >
+		<logger level="INFO" doc:name="start project organizations to concur logger" doc:id="6e5ea68d-e443-45be-a937-b7b1c929284a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start project organizations to concur papi&quot; &#10;}]"/>
+		<set-variable value="#[vars.eventQueryParams.lastRunDate default null]" doc:name="adhoc last run date" doc:id="cabbb7cf-7c49-4b17-ad17-0014ffe91c5b" variableName="adhocLastRunDate"/>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.projectOrganizations2Concur.getTime.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.projectOrganizations2Concur.getTime.action'),&#10;	&quot;intId&quot;: vars.eventQueryParams.intId,&#10;	&quot;batchId&quot;: vars.eventQueryParams.batchId&#10;}]" doc:name="event query params" doc:id="f24b8d44-8e83-4454-a98c-c7695e2a0db3" variableName="eventQueryParams"/>
+		<choice doc:name="adhoc last run date available ?" doc:id="c702a876-6bca-4ad0-b7b9-e36162860c64" >
+			<when expression="#[vars.adhocLastRunDate != null]">
+				<set-variable value="#[vars.adhocLastRunDate]" doc:name="last run date" doc:id="5aa1208b-74c3-4143-9e5e-9c064b734243" variableName="lastRunDate"/>
+			</when>
+			<otherwise >
+				<flow-ref doc:name="flow reference to objstore" doc:id="7e708420-50dd-4e90-98c1-0b58c344a0f7" name="objectstore_searchiteminqueue_byparameters" />
+				<set-variable value="#[payload.objectproperties.lastdatetimerun[0]]" doc:name="last rundate" doc:id="12ec8506-03e8-454a-aa2f-90061f1a263c" variableName="lastRunDate" />
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()]" doc:name="current datetime" doc:id="50c75303-dfa1-483f-9a09-a65d035725f9" variableName="currentDateTime"/>
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId": vars.eventQueryParams.batchId,&#10;	"lastRunDate": vars.lastRunDate&#10;}]' doc:name="query params sapi gsm" doc:id="cfd18f62-693f-4584-9028-fb6fc9b92fad" variableName="queryParams"/>
+		<flow-ref doc:name="get sapi gsm generic outbound" doc:id="eb72e111-e09c-40c5-82f6-143d11902031" name="request-sapi-gsm-genericoutbound"/>
+		<choice doc:name="delta data from gsm?" doc:id="60472e1a-b3ba-4182-85f5-7c2d00dfa3ea" >
+			<when expression="#[sizeOf(payload)&gt;0]">
+				<set-variable value="#[payload]" doc:name="org payload" doc:id="e71a4c58-be75-4942-b949-91dc0d3b73e1" variableName="orgPayload"/>
+				<flow-ref doc:name="flow reference to process item bulk" doc:id="6591e22e-d156-4744-b9fc-a8ef448ee511" name="process-project-organizations-to-concur"/>
+				<flow-ref doc:name="flow reference to delete item bulk" doc:id="3af5da97-8274-49ff-b652-e3f8cf405c4a" name="delete-project-organizations-to-concur" />
+				<flow-ref doc:name="flow reference to success staus flag to gsm" doc:id="7d91bf31-cbab-4959-b749-b3cf6a4eb2cb" name="post-success-to-gsm"/>
+				<set-variable value='#[%dw 2.0&#10;output application/csv&#10;var deleteResponse = (flatten(vars.deleteFinalResponse."2" + vars.deleteFinalResponse."3" +vars.deleteFinalResponse."4")) default []&#10;---&#10;flatten((deleteResponse flatMap ({&#10;    BatchId: vars.eventQueryParams.batchId,&#10;    Code: $.listItem.code,&#10;    ErrorReason: $.message,&#10;    Action: "Delete"&#10;} )) + (vars.updateFinalResponse flatMap ({&#10;    BatchId: vars.eventQueryParams.batchId,&#10;    Code: $.listItem.shortCode,&#10;    ErrorReason: $.message,&#10;    Action: "Update"&#10;} )))]' doc:name="failure records" doc:id="08ce5011-ffcf-4d0a-bd64-08aae514ab2a" variableName="emailAttachment"/>
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;"INT" ++ upper(vars.eventQueryParams.intId) ++ "_" ++ (now() as String {format : "ddMMMYYYYHHmmss"}) ++ ".csv"]' doc:name="attachment name" doc:id="11b703b8-a18b-42a0-8b58-eb959d6ccac0" variableName="attachmentName"/>
+				<choice doc:name="failure records ?" doc:id="e9b731f1-c2c0-4098-a076-32ff2cb0857f">
+					<when expression="#[sizeOf(vars.emailAttachment)&gt;0]">
+						<flow-ref doc:name="email trigger" doc:id="303855e4-32b7-4ae7-b321-01949d56a05b" name="email-trigger-projectorganizations2concur" />
+					</when>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no data feed from gsm" doc:id="37c2ae5b-0bf3-48ff-a7f6-c3aab910f318" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No data feed from GSM for project organizations to concur&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<choice doc:name="adhoc last run date available ?" doc:id="6d5c43d8-0d1c-495e-9874-46af6cee8556" >
+			<when expression="#[vars.adhocLastRunDate == null]">
+				<flow-ref doc:name="post last run date to objstore" doc:id="0ce50e44-51ad-4ac2-bb45-72a455d9ba4e" name="post-lastrundate-objstore-projectorganizations2concur" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no last run date update" doc:id="ad23d9c7-9ca4-42db-9f19-8efd5cfaa79b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;adhoc lastRunDate was passed no objectstore update&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end project organizations to concur logger" doc:id="42017ecf-5602-45b4-8343-e202cf021a13" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End project organizations to concur papi&quot; &#10;}]"/>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="52a3f6fe-5f15-4aea-8de7-55e2f5c4fb6f" >
+				<flow-ref doc:name="email trigger" doc:id="268b6a42-1058-4684-8630-1d083733b521" name="email-trigger-projectorganizations2concur"/>
+			</on-error-propagate>
+		</error-handler>
+		
+	</flow>
+	<sub-flow name="delete-project-organizations-to-concur" doc:id="ed38d1d4-470e-431d-8af6-87d815608049" >
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var rep = vars.orgPayload filter ($.projectStatus == 'INACTIVE' or $.taskStatus == 'INACTIVE' or $.awardStatus == 'INACTIVE')&#10;---&#10;flatten(rep map ((i, in) -&gt; if(i.projectStatus == 'INACTIVE') [&#10;	{&#10;	    &quot;code&quot; : i.level2ParentCode,&#10;	    &quot;deleted&quot; : true&#10;	}&#10;] else if(i.taskStatus == 'INACTIVE')[&#10;	{&#10;	    &quot;code&quot; : i.level3ParentCode,&#10;	    &quot;deleted&quot; : true&#10;	}&#10;] else if(i.awardStatus == 'INACTIVE')[&#10;	{&#10;	    &quot;code&quot; : i.level4ParentCode,&#10;	    &quot;deleted&quot; : true&#10;	}&#10;]  else  [] ))]" doc:name="delete payload" doc:id="066d2616-8798-40ca-b904-366a9bf77c6d" variableName="deletePayload"/>
+		<choice doc:name="inactive records ?" doc:id="eede22ad-36a8-462c-bf9a-51886241e946" >
+			<when expression="#[sizeOf(vars.deletePayload) &gt; 0]">
+				<parallel-foreach doc:name="Parallel For Each" doc:id="bcd7a922-cda8-4d3d-9431-04e8d819a5ea" collection="#[%dw 2.0&#10;import * from dw::core::Arrays&#10;output application/json&#10;---&#10;vars.deletePayload divideBy (Mule::p('sapconcur.properties.projectOrganizations2Concur.batchSize') as Number)]" maxConcurrency="${sapconcur.properties.projectOrganizations2Concur.maxConcurrency}">
+			<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	"requests": payload&#10;}]' doc:name="payload to sapi sap" doc:id="e2ff584f-ab10-4e14-b0b9-7a34dc33ed3f" variableName="sapRequest" />
+			<try doc:name="Try" doc:id="5e9a95ea-009f-4c7b-abf0-f8d31246164f">
+				<http:request method="DELETE" doc:name="delete request to sapi sap" doc:id="bd447e79-4ac1-47fb-baac-807a250ad6b1" config-ref="HTTP_Request_configuration_SAPI_SAP" path="${sapi.sap.resources.itemsbulk.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+				<reconnect count="3" />
+				<http:body><![CDATA[#[vars.sapRequest]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),					
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+				<http:query-params><![CDATA[#[output application/java
+---
+{
+	"listId" : p("sapconcur.properties.projectOrganizations2Concur.listId")
+}]]]></http:query-params>
+			</http:request>
+				<error-handler>
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="996ec363-d26a-497a-8e97-33c91cf1d51f">
+						<set-payload doc:name="delete on error continue" doc:id="2061555e-772b-48ee-a4b4-707eb5598ff4" value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "status": "FAILURE",&#10;    "errors": vars.sapRequest.requests map({&#10;    	"message": error.description,&#10;    	"listItem": $&#10;    })&#10;}]' />
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</parallel-foreach>
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;fun level(obj) = sizeOf(obj splitBy &quot;-&quot;)&#10;var res = payload.payload filter ($.status == 'FAILURE' or $.status == 'PARTIAL_SUCCESS')&#10;---&#10;flatten(res.errors) groupBy (level($.listItem.code)) default []]" doc:name="delete final response" doc:id="455c7708-e339-43db-8c98-9f36af0a3523" variableName="deleteFinalResponse" />
+				<flow-ref doc:name="flow reference to gsm outbound status" doc:id="3272025f-5253-4195-a4b3-767cfd231402" name="post-delete-to-gsm"/>
+			</when>
+			<otherwise >
+				<set-variable value="#[[]]" doc:name="delete final response" doc:id="7921db76-ba7a-4956-a579-4dac5cc7fa85" variableName="deleteFinalResponse"/>
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="process-project-organizations-to-concur" doc:id="84dfd69d-a308-44b7-a91b-b87ce5cebaa2" >
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.orgPayload filter ($.projectStatus == 'ACTIVE' and $.taskStatus == 'ACTIVE' and $.awardStatus == 'ACTIVE')]" doc:name="process payload" doc:id="742bd76e-7035-436b-a2e3-8b3b64abea1d" variableName="processPayload"/>
+		<choice doc:name="active records ?" doc:id="4d224716-a5f2-49d1-8298-b3d1aea60597" >
+			<when expression="#[sizeOf(vars.processPayload) &gt; 0]">
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;flatten(vars.processPayload map ([&#10;    {&#10;        "shortCode": $.projectOwnOrgCode,&#10;        "value": $.projectOwnOrgName&#10;    },&#10;    {&#10;        "shortCode": $.projectCode,&#10;        "value": $.projectName,&#10;        "parentCode": $.level1ParentCode&#10;    },&#10;    {&#10;        "shortCode": $.taskNumber,&#10;        "value": $.taskName,&#10;        "parentCode": $.level2ParentCode&#10;    },&#10;    {&#10;        "shortCode": $.awardNumber,&#10;        "value": $.awardShortName,&#10;        "parentCode": $.level3ParentCode&#10;    }&#10;]))]' doc:name="insert payload" doc:id="1b814f56-13bc-42a9-ab29-de56a888c5d9" variableName="insertPayload"/>
+		<parallel-foreach doc:name="Parallel For Each" doc:id="d7bed521-b90d-4fd7-a1e0-5da74461c2dc" collection="#[%dw 2.0&#10;import * from dw::core::Arrays&#10;output application/json&#10;---&#10;vars.insertPayload divideBy (Mule::p('sapconcur.properties.projectOrganizations2Concur.batchSize') as Number)]" maxConcurrency="${sapconcur.properties.projectOrganizations2Concur.maxConcurrency}">
+			<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	requests: payload&#10;}]" doc:name="insert payload for sapi sap" doc:id="09f9edac-93ee-47de-9b48-283e8dd64f51" variableName="insertSapRequest"/>
+			<try doc:name="Try" doc:id="779479f0-e068-4f94-8826-e4bc391f3d1f" >
+				<http:request method="POST" doc:name="insert request to sapi sap" doc:id="4ae4e365-0b78-40bc-9a48-c1925ebc9296" config-ref="HTTP_Request_configuration_SAPI_SAP" path="${sapi.sap.resources.itemsbulk.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+				<reconnect count="3" />
+				<http:body ><![CDATA[#[vars.insertSapRequest]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),					
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+				<http:query-params><![CDATA[#[output application/java
+---
+{
+	"listId" : p("sapconcur.properties.projectOrganizations2Concur.listId")
+}]]]></http:query-params>
+			</http:request>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="273790c4-8ef9-4328-88ad-cca694a00dfa" >
+						<logger level="INFO" doc:name="info logger" doc:id="a7b804e6-293c-4d12-8df1-57f6c8e93b05" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	'correlationId': correlationId, &#10;	'payload': &quot;&quot;, &#10;	'message': &quot;Failure received from SAPI SAP for bulk insert&quot; &#10;}]"/>
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</parallel-foreach>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;flatten(vars.processPayload map ([&#10;    {&#10;        "code": $.projectOwnOrgCode,&#10;        "value": $.projectOwnOrgName&#10;    },&#10;    {&#10;        "code": $.level2ParentCode,&#10;        "value": $.projectName&#10;    },&#10;    {&#10;        "code": $.level3ParentCode,&#10;        "value": $.taskName&#10;    },&#10;    {&#10;        "code": $.level4ParentCode,&#10;        "value": $.awardShortName&#10;    }&#10;]))]' doc:name="update payload" doc:id="5b87f2ab-fe93-4198-a879-4120d1a5e9bd" variableName="updatePayload"/>
+		<parallel-foreach doc:name="Parallel For Each" doc:id="67ab7d9c-520f-414d-acb9-8d60a0aba83b" maxConcurrency="${sapconcur.properties.projectOrganizations2Concur.maxConcurrency}" collection="#[%dw 2.0&#10;import * from dw::core::Arrays&#10;output application/json&#10;---&#10;vars.updatePayload divideBy (Mule::p('sapconcur.properties.projectOrganizations2Concur.batchSize') as Number)]">
+			<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	requests: payload&#10;}]" doc:name="update payload for sapi sap" doc:id="7caf1530-c3aa-498d-8ee5-0b90b3dc35e5" variableName="updateSapRequest"/>
+			<try doc:name="Try" doc:id="4a30e880-47a7-4ea9-9b71-9b0d094bfdf5" >
+				<http:request method="PATCH" doc:name="update request to sapi sap" doc:id="27e94b05-c5c3-47f5-a72f-da07511f9293" config-ref="HTTP_Request_configuration_SAPI_SAP" path="${sapi.sap.resources.itemsbulk.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+				<reconnect count="3" />
+				<http:body><![CDATA[#[vars.updateSapRequest]]]></http:body>
+					<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),					
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+				<http:query-params><![CDATA[#[output application/java
+---
+{
+	"listId" : p("sapconcur.properties.projectOrganizations2Concur.listId")
+}]]]></http:query-params>
+			</http:request>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="e18cb994-0fa2-4779-9ee4-e76565acc2c4" >
+						<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "status": "FAILURE",&#10;    "errors": vars.updateSapRequest.requests map({&#10;    	"message": error.description,&#10;    	"listItem": $&#10;    })&#10;}]' doc:name="update on error continue" doc:id="c5d7e8ea-8d1d-4e33-b100-ca0846bd278d" />
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</parallel-foreach>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;fun level(obj) = sizeOf(obj splitBy &quot;-&quot;)&#10;var res = payload.payload filter ($.status == 'FAILURE' or $.status == 'PARTIAL_SUCCESS')&#10;---&#10;flatten(res.errors) filter (level($.listItem.code) == 4) default []]" doc:name="update final response" doc:id="21f85064-be8f-4fe3-9b8d-f32baac856d6" variableName="updateFinalResponse"/>
+				<flow-ref doc:name="flow reference to gsm outbound status" doc:id="d3b408bd-5f99-42a6-abba-7816a4b40db8" name="post-update-to-gsm"/>
+			</when>
+			<otherwise >
+				<set-variable value="#[[]]" doc:name="update final response" doc:id="d4d885d6-975a-4927-9aa4-b2a21ef6c4cc" variableName="updateFinalResponse"/>
+			</otherwise>
+		</choice>
+		
+	</sub-flow>
+	<sub-flow name="post-delete-to-gsm" doc:id="a249fe25-2a41-402c-a6a8-713929f80b6c" >
+		<try doc:name="Try" doc:id="0c50dc7a-3548-4904-8889-af48a98606d8" >
+			<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;items:vars.deleteFinalResponse."2" map ({&#10;    uniqueId: $.listItem.code,&#10;    batchId: vars.eventQueryParams.batchId,&#10;    status: "F",&#10;    reason: $.message&#10;})]' doc:name="level 2 payload" doc:id="8f3a7bfd-75d9-401e-9d73-846a7c6b1195" />
+			<choice doc:name="any level 2 records ?" doc:id="add276f1-630a-4273-8044-77ce7a2acb47">
+			<when expression="#[!isEmpty(payload.items)]">
+				<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	intId: vars.eventQueryParams.intId,&#10;	transactionName: "deleteLevel2"&#10;}]' doc:name="query params for gsm outbound status" doc:id="90c135ca-3b6a-41cb-b1a0-dbba7fd68ef3" variableName="statusQueryParams" />
+				<flow-ref doc:name="post sapi gsm outbound status" doc:id="7e75e811-121e-414f-9d43-cd90a9b0da6d" name="request-sapi-gsm-genericoutboundstatus" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no level 2 error feed" doc:id="daec009a-d079-4659-a1b6-3165456e4530" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no level 2 delete data for gsm status update&quot; &#10;}]" />
+			</otherwise>
+		
+</choice>
+			<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;items:vars.deleteFinalResponse."3" map ({&#10;    uniqueId: $.listItem.code,&#10;    batchId: vars.eventQueryParams.batchId,&#10;    status: "F",&#10;    reason: $.message&#10;})]' doc:name="level 3 payload" doc:id="5e732083-c8db-4b33-a199-e5039f89e125" />
+			<choice doc:name="any level 3 records ?" doc:id="75e88df7-3814-459f-8917-03f5c34b1297">
+			<when expression="#[!isEmpty(payload.items)]">
+				<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	intId: vars.eventQueryParams.intId,&#10;	transactionName: "deleteLevel3"&#10;}]' doc:name="query params for gsm outbound status" doc:id="f15697cc-962a-4dfc-bdd8-fd1c40903542" variableName="statusQueryParams" />
+				<flow-ref doc:name="post sapi gsm outbound status" doc:id="367cd4db-8abe-4eee-9a02-cdd89c6a87a1" name="request-sapi-gsm-genericoutboundstatus" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no level 3 error feed" doc:id="273c341b-7eef-4c68-8805-51f2147d6f30" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no level 3 delete data for gsm status update&quot; &#10;}]" />
+			</otherwise>
+		
+</choice>
+			<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;items:vars.deleteFinalResponse."4" map ({&#10;    uniqueId: $.listItem.code,&#10;    batchId: vars.eventQueryParams.batchId,&#10;    status: "F",&#10;    reason: $.message&#10;})]' doc:name="level 4 payload" doc:id="c214816a-1b7e-4b39-9ae3-d2c2a6a9bbcd" />
+			<choice doc:name="any level 4 records ?" doc:id="54b75fe1-eb33-49fb-bbdb-ce1e1ab87540">
+			<when expression="#[!isEmpty(payload.items)]">
+				<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	intId: vars.eventQueryParams.intId,&#10;	transactionName: "deleteLevel4"&#10;}]' doc:name="query params for gsm outbound status" doc:id="1b81c7c9-a6d1-4705-84e9-2b9c7a2aa94b" variableName="statusQueryParams" />
+				<flow-ref doc:name="post sapi gsm outbound status" doc:id="c9ad83ce-2a1e-42b5-908b-6447e2fcb462" name="request-sapi-gsm-genericoutboundstatus" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no level 4 error feed" doc:id="b86930a0-45df-4d3e-af9b-65a1ed82ed42" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no level 4 delete data for gsm status update&quot; &#10;}]" />
+			</otherwise>
+		
+</choice>
+			<error-handler >
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="7804c224-ede8-429a-883e-4f5d6fdc9232" >
+					<flow-ref doc:name="flow reference to update objstore" doc:id="900864d1-8bfb-46b7-a236-220720d25653" name="post-lastrundate-objstore-projectorganizations2concur"/>
+				</on-error-propagate>
+			</error-handler>
+		</try>
+	</sub-flow>
+	<sub-flow name="post-update-to-gsm" doc:id="4233c567-220c-4ee8-a9fc-afce78f85661" >
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;items:vars.updateFinalResponse map ({&#10;    uniqueId: $.listItem.code,&#10;    batchId: vars.eventQueryParams.batchId,&#10;    status: "F",&#10;    reason: $.message&#10;})]' doc:name="update status flag request" doc:id="cee7e691-f0ef-48bc-a67c-13707b6beea4" />
+		<choice doc:name="Choice" doc:id="a4877fbe-8ae4-41a9-9841-84305cb90f63" >
+			<when expression="#[!isEmpty(payload.items)]">
+				<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	intId: vars.eventQueryParams.intId,&#10;	transactionName: "updateLevel4"&#10;}]' doc:name="query params for gsm outbound status" doc:id="c2b78931-3847-40ec-b1eb-727342707199" variableName="statusQueryParams" />
+				<try doc:name="Try" doc:id="29cb86d8-6611-4cfa-86b6-d84720a72073">
+			<flow-ref doc:name="post sapi gsm outbound status" doc:id="459e1993-a24c-4712-a60a-095da33bb4c6" name="request-sapi-gsm-genericoutboundstatus" />
+			<error-handler>
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="890f8e80-7a9f-43db-857b-9aba7b841a31">
+					<flow-ref doc:name="flow reference to update objstore" doc:id="c3e12a88-bbdf-4651-b4d4-1b605392f262" name="post-lastrundate-objstore-projectorganizations2concur" />
+				</on-error-propagate>
+			</error-handler>
+		</try>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="info logger" doc:id="16aa85f2-7de9-4204-8d8c-3e4e7da1ee95" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no update failure data for gsm status update&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="post-success-to-gsm" doc:id="acdb8ade-0e4d-418f-b806-4ee13232344a" >
+		<set-payload value="#[output application/json --- []]" doc:name="success status flag request" doc:id="98bec6f9-1a82-40e5-b90d-2d459bede84d" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	intId: vars.eventQueryParams.intId,&#10;	batchId: vars.eventQueryParams.batchId	&#10;}]' doc:name="query params for gsm outbound status" doc:id="7259a2f0-6d33-43a3-aef5-39ddc06c7259" variableName="statusQueryParams"/>
+		<try doc:name="Try" doc:id="df9acfd3-7211-4c20-8bd6-74b6fdade829" >
+			<flow-ref doc:name="post sapi gsm outbound status" doc:id="89a9cfb9-e164-4f9d-84e2-6ce2612f81b4" name="request-sapi-gsm-genericoutboundstatus" />
+			<error-handler >
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="695e93c3-8f37-4714-9426-7692157e18d8" >
+					<flow-ref doc:name="flow reference to update objstore" doc:id="91fdc7c2-9380-493a-805a-d7ac32cc0834" name="post-lastrundate-objstore-projectorganizations2concur"/>
+				</on-error-propagate>
+			</error-handler>
+		</try>	
+	</sub-flow>
+	<sub-flow name="email-trigger-projectorganizations2concur" doc:id="1d891607-d805-4359-975d-f410a97ae680" >
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;var category = if(!isEmpty(vars.emailAttachment filter ($.Action == &quot;Update&quot;)) or vars.emailAttachment == null) &quot;[Error}&quot; else &quot;[Info]&quot;&#10;---&#10;&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.eventQueryParams.intId ++ &quot;] [Project Organizations to Concur] &quot; ++ category]" doc:name="email subject" doc:id="1d596b2c-a80f-4e08-a674-039501217701" variableName="emailSubject" />
+		<set-variable value='${email.projectOrganizations2Concur.fromAddress}' doc:name="email from address" doc:id="90310c6a-9e5c-419e-929c-72a572c48cb7" variableName="fromAddress" />
+		<set-variable value="#[((vars.globalconfigvariable.Notifications.SAP.projectOrganizations2ConcurMuleToAddress splitBy ';') ++ (vars.globalconfigvariable.Notifications.SAP.projectOrganizations2ConcurConcurToAddress splitBy ';')) distinctBy $]" doc:name="email to address" doc:id="c637d1c3-f60e-4c22-a9af-305b13b4d967" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="e63af171-6e7f-4ade-af57-3786deac252d" >
+			<ee:message />
+			<ee:variables >
+						<ee:set-variable resource="dwl/mapping/projectOrganizations2Concur/prepare_failure_emailbody.dwl" variableName="emailContentdetails" />
+			
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="8beb365f-37f5-4832-84f5-aec61ab242df" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="bf1cc94d-8764-43e0-99c3-1e21532040ee" name="sendEmail" />
+			
+	</sub-flow>
+	<sub-flow name="post-lastrundate-objstore-projectorganizations2concur" doc:id="22820409-decd-4e3a-8317-ae30fdc8506f" >
+		<logger level="INFO" doc:name="start post objstore subflow" doc:id="b4e0e418-3734-4349-a23f-eb870acf79de" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Post /objstore subflow call&quot; &#10;}]"/>
+		<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: p('objecstoretypes.projectOrganizations2Concur.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  p('objecstoretypes.projectOrganizations2Concur.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  p('objecstoretypes.projectOrganizations2Concur.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.eventQueryParams.batchId&#10;    } &#10;}]" doc:name="payload for objstore update" doc:id="920d588c-558e-48ce-8f42-308780f622d9" />
+		<flow-ref doc:name="flow reference to post objstore" doc:id="7f65898d-89f8-4c5c-a073-42e22235ee8e" name="objectstore_additeminqueue"/>
+		<logger level="INFO" doc:name="end post objstore subflow" doc:id="edc0bcab-ce4b-4551-ac25-26713fb6436f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post /objstore subflow call&quot; &#10;}]"/>
+	</sub-flow>
+</mule>

@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ ">
+	<sub-flow name="budget-check" doc:id="1a8d3260-8482-4846-8147-c3a980359618" >
+		<logger level="INFO" doc:name="Before Papi Fetch Token Call " doc:id="304244c9-66a3-4c86-800b-a4ad52489708" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Papi Fetch Token Call&quot; ++ &quot; @QueryParams objecttype- ${objecstoretypes.workday.type} &amp; action-${objecstoretypes.workday.targetsystem}&quot; &#10;}]" />
+<!-- [STUDIO:"Papi Call To Get Token"]		<http:request method="GET" doc:name="Papi Call To Get Token" doc:id="69a783be-a1bd-4481-9fee-6bce4c9903e4" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" target="accessToken" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.workday.config.clientId"),
+"original_client_id" : (vars.eventHeaders.'original_client_id' default "")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"objecttype": p("objecstoretypes.workday.type"),
+	"action": p("objecstoretypes.workday.targetsystem")
+}]]]></http:query-params>
+		</http:request> [STUDIO] -->
+<!-- [STUDIO:"budget-check-workday-call"]		<flow-ref doc:name="budget-check-workday-call" doc:id="aadbb2c7-54dc-430e-9115-865041753057" name="budget-check-workday-call" /> [STUDIO] -->
+<!-- [STUDIO:"Before Mapping logger"]		<logger level="INFO" doc:name="Before Mapping logger" doc:id="aa85a095-ff08-473d-8d2c-40d393bd59b2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before budget check mapping &quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Aggregated response payload"]		<ee:transform doc:name="Aggregated response payload" doc:id="32781b26-d40a-4efa-8d71-5a5cb2dd4723" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/budgetcheck/budgetCheckResponse.dwl" />
+
+</ee:message>
+		</ee:transform> [STUDIO] -->
+		<ee:transform doc:name="Aggregated response payload" doc:id="96882dcd-20a3-4c10-a0bc-cc68ef969e59" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+* INT 169 - Mapping file response budget check
+* 20250117 - Marius Paraschiv + Mapping the payload for budget check 
+* 20250207 - Marius Paraschiv + Update the field with camel case
+*/
+output application/json
+var check = {
+    "records": 1,
+    "tenant": "who9",
+    "duration": "PT0.226S",
+    "overallStatus": "",
+    "budgetdate": "2025-01-25",
+    "company": "WHO World Health Organization",
+    "lines": [
+        {
+            "aggregatedTransactionAmount": {
+                "currency": "USD"
+            },
+            "planAmount": {
+                "currency": "USD",
+                "value": "200000"
+            },
+            "spendAmount": {
+                "currency": "USD"
+            },
+            "availableAmount": {
+                "currency": "USD",
+                "value": "200000"
+            },
+            "lineStatus": "",
+            "project": "HQBOS2422200 HQ/BOS/OSS-ACT 4  24-25",
+            "topTask": "1 434H-Operations",
+            "grant": "76142 - PS2 F HQ PSC 2024-25 (01/11/2023-31/12/2025)"
+        }
+    ]
+}
+fun budgetCheckStruct(budgetRef) = ( do {
+    var optTr = ['Pass', 'Fail (Insufficient Budget)']
+    fun budgetComp(checkRef, opt) = (checkRef update {
+        case value at .overallStatus -> opt
+        case value at .lines -> checkRef.lines map ((itr) -> itr update {
+            case value at .lineStatus -> opt
+        })
+    }) 
+    ---
+    budgetRef.lines[0].transactionAmount match {
+        case 100 -> budgetComp(check, optTr[0])
+        case 100000000 -> budgetComp(check, optTr[1])
+        else -> check
+    }
+})
+---
+budgetCheckStruct(payload)
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End of the budget check flow" doc:id="28a41d86-d3f8-4162-ad73-d96cd15f4dbf" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of the flow. Number of line items-&quot; ++ (sizeOf(payload.lines) default 0) ++ &quot; @Over All Status-&quot; ++ payload.overallStatus ++ &quot;. tenant-&quot; ++ payload.tenant &#10;}]" />
+
+    </sub-flow>
+	<!-- [STUDIO:"budget-check-workday-call"]<flow name="budget-check-workday-call" doc:id="5acb54dd-7c35-4ca4-be47-f65beac1eccb" >
+		<ee:transform doc:name="WD request message" doc:id="87e3f54d-e811-41ad-8c43-4c79ec122810">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/budgetcheck/budgetCheckRequest.dwl" />
+
+</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Before workday call logger" doc:id="9806e2bc-81a5-4bd0-876f-e9abb737977f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before budget check workday call  &quot; ++ &quot;. Url: https://${workday.host}. Parameters: basePath - ${workday.budgetCheck.path}&quot; ++ &quot; @Number of line items-&quot; ++ (sizeOf(payload.transactionLines) default 0) &#10;}&#93;" />
+		<set-variable value="#[now()&#93;" doc:name="Calculate duration time - start" doc:id="84f6609a-bc28-4380-8687-6a9f52ecc5c0" variableName="calculateduration_startTime"/>
+		<http:request method="POST" doc:name="Budget Check Workday Call" doc:id="6b431562-aed7-4404-9c04-bb614611fdb1" config-ref="HTTP_Request_Workday_budgetCheck" path="${workday.budgetCheck.path}" outputMimeType="application/json" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	Authorization : "Bearer " ++ vars.accessToken.objectproperties.access_token[0&#93;
+}&#93;&#93;&#93;></http:headers>
+		</http:request>
+		<set-variable value="#[now()&#93;" doc:name="Calculate duration time - end" doc:id="0ba02335-1fa6-4683-8665-281c2c5167fb" variableName="calculateduration_endTime"/>
+		<logger level="INFO" doc:name="After workday call logger" doc:id="30ba1071-e009-4527-b4bf-c6a04ba6dae9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Budget Check workday Call. Over All Status-&quot; ++ payload.overallStatus.descriptor ++ &quot;. Number of lineItems-&quot; ++ (sizeOf(payload.transactionLines) default 0) &#10;}&#93;" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="2c84af25-cc3d-4983-8dd4-3df237285ddb" >
+					<ee:transform doc:name="ErrorMessage" doc:id="30515b12-de0c-45e7-92b4-98552a40efb4">
+							<ee:message>
+							<ee:set-payload ><![CDATA[%dw 2.0
+import * from utilities::errorMessages
+output application/json
+&#45;&#45;-
+errorResponse(error.errorMessage.payload)&#93;&#93;></ee:set-payload>
+							</ee:message>
+						<ee:variables >
+						</ee:variables>
+						</ee:transform>
+					<set-variable value='#[Mule::p("integrationname.budgetCheck")&#93;' doc:name="Set integrationid Variable" doc:id="f8e39350-640a-47c7-8ee9-4f6dc06f0b4a" variableName="integrationid"/>
+				<set-variable value="#[payload&#93;" doc:name="emailAttachment" doc:id="4b69fb4d-577e-4f1a-8265-a8349d358e76" variableName="emailAttachment" />
+					<set-variable value='#["Payload"&#93;' doc:name="attachmentName" doc:id="34f8e52d-0667-45b6-ac77-1c56aefefa02" variableName="attachmentName"/>
+				<flow-ref doc:name="end-of-flow-with-errors" doc:id="219d6f34-e45d-45ed-a66a-58343e267b80" name="end-flow-budget-check-with-error" />
+				</on-error-propagate>
+		</error-handler>
+
+    </flow> [STUDIO] -->
+    <flow name="end-flow-budget-check-with-error" doc:id="967480e7-874c-470c-969f-6cb5a22b673d" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="425d3404-13ed-44f0-9379-d4fb502a07db" variableName="emailSubject" />
+		<set-variable value="${email.budgetCheck.fromaddress}" doc:name="emailFromAddress" doc:id="57c265a1-403a-49b1-9372-b5d390035d8e" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.budgetCheckNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="0f137333-fefb-4d69-9351-cc344a248e5c" variableName="toAddress"/>
+		<ee:transform doc:name="Prepare email body" doc:id="3eb4c08f-65c6-4bbb-a19e-4bff0240676c" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Error",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/sapi-workday-core-hq/implementation/src/main/mule/budgetcheck/budgetCheck.xml",
+	MessageUniqueId: "cab94804-5ae5-4e56-9c3d-1b9f03a5c18a"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="09235c16-cb7c-47fb-8693-447ce9e7d333" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/CreateEmail.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="346bef0e-60f9-45f2-ae13-bc7fefe83de0" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="b4058609-adcc-4c7d-9f5f-0f8d0f8d05bf" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	</flow>
+</mule>

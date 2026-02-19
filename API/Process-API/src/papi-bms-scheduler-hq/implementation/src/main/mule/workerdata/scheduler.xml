@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" 
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ 
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+	<!-- [STUDIO:"schedulerFlow"]<flow name="schedulerFlow" doc:id="b383049a-3f28-47f7-95a5-d211a1b643ac" maxConcurrency="1">
+		<scheduler doc:name="Scheduler" doc:id="d8ca6d0f-93cb-4188-b5ea-198061ab14ea" >
+			<scheduling-strategy >
+				<fixed-frequency />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="read global property and set a variable" doc:id="f481e3b4-9382-48ee-b9aa-1bb6cde251dc" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="fea1345e-16bc-4071-9f49-29fd673239af" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.workerdata as String == "On"&#93;' >
+				<logger level="INFO" doc:name="start scheduled sync of workday to sap concur" doc:id="e21c9e08-0346-40cb-8263-9b092f08b0f4" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start scheduled sync of workday to sap concur&quot; &#10;}&#93;" />
+				<flow-ref doc:name="call schedulerWorkerdata" doc:id="8d10480c-eb4e-433d-a2e6-81c97f445808" name="schedulerWorkerdata" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="scheduled sync of workday to sap concur" doc:id="88a8c4b1-2844-40c3-bf22-4ef3227afa14" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled sync of orgUnitsHierarchy because scheduler is OFF&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"schedulerWorkerdata"]<flow name="schedulerWorkerdata" doc:id="a103cae3-a928-4c50-884f-fcd70d2e069a" maxConcurrency="1">
+		<set-variable value='#[p("sftp.int126c.fullDataPath")&#93;' doc:name="Set path for fullData" doc:id="79a1af8d-130c-4b61-bb70-dcb9b278fd7a" variableName="pathtoreadxmlsourcefile" />
+		<sftp:read doc:name="Read Full Data using streaming" doc:id="dc0801bd-b644-453a-b90c-1bde0bf62d94" config-ref="Workday_SFTP_Config" path='#[vars.pathtoreadxmlsourcefile ++ p("sftp.int126c.filename")&#93;' outputMimeType="application/xml; collectionpath=Worker_Sync.Workers; streaming=true" >
+			<non-repeatable-stream />
+		</sftp:read>
+		<sftp:write doc:name="Write" doc:id="070cb67b-66c0-4dc4-b07c-324f2d0f533f" config-ref="Workday_SFTP_Config" path='#[vars.pathtoreadxmlsourcefile ++ p("sftp.int126c.filename") ++ ".inprocess"&#93;'>
+			<sftp:content><![CDATA[#[%dw 2.0
+output application/json deferred=true
+/*
+ * 20240504 - jerome carton - draft version - pending discussion with Workday - v2
+ */
+ns ws urn:com.workday/workersync
+import * from dw::core::Arrays
+&#45;&#45;-
+payload.Worker_Sync.Workers.*Worker map {
+	"employeeNumber": $.Summary.Employee_ID default "",
+	"fullName": $.Summary.Name default "",
+	"worker":
+	{		
+		"creationDate": $.Additional_Information.creation_date default "",
+		"lastUpdateDate": $.Additional_Information.last_update_date default "",
+        	"workerDetails": 
+		{
+			"personId": $.Personal.Universal_ID default "",
+			"orgId": (($.Position.*Organization_Data filter ((value, index) -> value.Organization_Type == "Company"))[0&#93;).Organization default "",
+			"currentlyActive": $.Status.Active default "",
+			"personaldDetails":
+			{
+				"lastName": $.Personal.Name_Data.Last_Name default "",
+				"firstName": $.Personal.Name_Data.First_Name default "",
+				"middleName": $.Personal.Name_Data.Middle_Name default "",
+				"fullName": $.Summary.Name default ""
+			},
+			"workDetails":
+			{
+				"email": $.Personal.Email_Data.Email_Address default "",
+				"workerSubtype": $.Position.Worker_Type default ""				
+			}
+		}
+        }
+}&#93;&#93;&#93;></sftp:content>
+		</sftp:write>
+		<logger level="INFO" doc:name="Logger" doc:id="3216b3e1-1c8f-4d6c-8c3c-c65f326faa40" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Done!&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+</mule>

@@ -1,0 +1,826 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="purchaseordersSub_Flow" doc:id="7c1544ac-35fa-4b35-808d-3fd5ad0d232e" >
+		<ee:transform doc:name="Save event variables" doc:id="b23caebc-0e63-4882-bcbe-00504df1948a" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="travelRequestId" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.facts.id
+//"E679424AC5BA6C4088AA3909629DAD13"]]></ee:set-variable>
+				<ee:set-variable variableName="status" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.facts.status]]></ee:set-variable>
+				<ee:set-variable variableName="stepCode" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.facts.stepCode]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Get SAP travel request" doc:id="2682e7df-c438-4768-9ca6-c94dfd3b132e" target="travelRequestDetails" name="sap-get-travel-request"/>
+		<choice doc:name="Choice" doc:id="46c28b76-0de4-483c-ba71-1e4986f74b76" >
+			<when expression="#[vars.stepCode == 'PEXV3']">
+				<scatter-gather doc:name="Scatter-Gather" doc:id="2b356e53-281f-4153-a08e-c6db3971d45a" >
+					<route >
+						<set-variable value="#[vars.travelRequestDetails.owner.id]" doc:name="Set Variable userId" doc:id="32bd9c48-077e-48d3-8848-eb16b9090200" variableName="userId"/>
+						<flow-ref doc:name="Get User Details" doc:id="cd4900cb-e73c-4a83-a576-2fd55defd9d2" name="sap-get-user-request" target="usersDet" />
+					</route>
+					<route >
+						<http:request method="GET" doc:name="GET sapi-sap travel request" doc:id="9aa0b11b-765f-401f-b243-82773744d85c" config-ref="HTTP_Request_configuration_SAPI_SAP" path='${sapi.sap.resources.travelrequests.path}/{id}${sapi.sap.resources.expenses.path}' target="expenseDet" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+							<reconnect count="3" />
+							<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+							<http:uri-params><![CDATA[#[output application/java
+---
+{
+	"id" : vars.travelRequestId
+}]]]></http:uri-params>
+						</http:request>
+					</route>
+				</scatter-gather>
+				<ee:transform doc:name="Response Trip Creation" doc:id="9687f7bc-f733-4961-966d-cfe16678ea06">
+									<ee:message>
+										<ee:set-payload><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere" 
+import * from dwl::mapping::sap2undss::tripCreation::tripcreation
+var worker = 'travel'
+---
+tripCreationStruct(vars.travelRequestDetails, vars.accommodRef, vars.usersDet, vars.expenseDet, worker, vars.initScr)
+
+
+]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+				<choice doc:name="Choice" doc:id="46f9dfca-32e9-4b45-bb6a-62829969efe9">
+					<when expression="#[%dw 2.0&#10;output application/json&#10;---&#10;upper(vars.travelRequestDetails.custom8.code) == 'DUTY TRAVEL' and ((upper(vars.travelRequestDetails.custom5.code) == 'EMPLOYEE' or upper(vars.travelRequestDetails.custom5.code) == 'INDIVIDUALS'))]">
+						<try doc:name="Try" doc:id="23fcfa58-47c0-4596-9d4a-6b6cb06ffc16" >
+							<flow-ref doc:name="Initiate Travel Request" doc:id="88143a8d-dc44-4df5-b74c-059373a0f15e" name="undss-initiateTravel" target="initScr" />
+							<choice doc:name="Choice" doc:id="8adb833a-f4f2-48a7-bb8c-84c6f8ff346a">
+					<when expression="#[%dw 2.0&#10;output application/json&#10;var requestId = vars.initScr.TravelRequestValidationResults.TravelRequestId[0]&#10;---&#10;!isBlank(requestId) and requestId != 0]">
+								<set-payload value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot; &#10;import * from dwl::mapping::sap2undss::tripCreation::tripcreation&#10;var worker = 'scrSub'&#10;---&#10;tripCreationStruct(vars.travelRequestDetails, vars.accommodRef, vars.usersDet, vars.expenseDet, worker, vars.initScr)]" doc:name="Set Travel Req" doc:id="a79d3aa5-121a-4f5d-9c47-8084f9f09a77" />
+								<flow-ref doc:name="Create Travel Request" doc:id="81c5ff44-1b63-4fdf-9389-69ef28eb9f5e" name="undss-createTravel" target="accommodRef" />
+								<set-payload value="#[%dw 2.0&#10;output application/json skipNullOn=&quot;everywhere&quot; &#10;import * from dwl::mapping::sap2undss::tripCreation::tripcreation&#10;var worker = 'accommod'&#10;---&#10;tripCreationStruct(vars.travelRequestDetails, vars.accommodRef, vars.usersDet, vars.expenseDet, worker, vars.initScr)]" doc:name="Set Accommodation" doc:id="385d76b1-6299-49d6-a79d-2e9ea3cb6f3b" />
+								<flow-ref doc:name="Add Accommodation" doc:id="311a8284-7217-47ef-b3d5-0e095fd1fe86" name="undss-accommodation" />
+								<set-payload value='#[%dw 2.0&#10;output application/json skipNullOn="everywhere" &#10;import * from dwl::mapping::sap2undss::tripCreation::tripcreation&#10;var worker = "subScr"&#10;---&#10;tripCreationStruct(vars.travelRequestDetails, vars.accommodRef, vars.usersDet, vars.expenseDet, worker, vars.initScr)]' doc:name="Set scr approval" doc:id="b51f06b2-c388-41ab-be2e-c8cd9d908426" />
+								<flow-ref doc:name="Submit Approval" doc:id="a7eb3939-0c40-478e-9bfb-fd5f3069413e" name="undss-submitScrApproval" target="identRef" targetValue="#[payload.TravelRequestValidationResults.TravelRequestId[0]]" />
+								<flow-ref doc:name="Check Status" doc:id="56b2df99-4648-418a-ac33-d6c0f99a8bc1" name="undss-checkScrStatus" />
+					</when>
+					<otherwise>
+						<raise-error doc:name="Raise error" doc:id="ff44de2d-b8f4-420f-a8e3-e0e6c0a085e1" type="ANY" description="Travel request does not have valid data for Requestor." />
+					</otherwise>
+				</choice>
+							<ee:transform doc:name="Set SAP Action" doc:id="e23893aa-5b5b-4036-bafe-f791089d89bc">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="action"><![CDATA["approve"]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+							<error-handler >
+								<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="a477baf1-1a0e-47b7-9f7b-80f61ebdfa08" >
+									<ee:transform doc:name="Set SAP Action" doc:id="5407d56a-4d4e-478c-bdf6-fb98bd9ba3bd" >
+										<ee:message />
+										<ee:variables >
+											<ee:set-variable variableName="action" ><![CDATA["approve"]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<flow-ref doc:name="Insert SAP Request and Status" doc:id="e0be1bb2-1b22-4cc7-9a43-dbb97ccf4f16" name="sap-post-travel-request" />
+								</on-error-propagate>
+							</error-handler>
+						</try>
+					</when>
+					<otherwise >
+						<ee:transform doc:name="Set comment" doc:id="2ba468d3-7b1e-4f1f-8fde-65344970b8e4">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="comment"><![CDATA[%dw 2.0
+output application/json
+---
+"The condition doesn't contain DUTY TRAVEL and EMPLOYEE/INDIVIDUALS for " ++ (vars.travelRequestId default '')]]></ee:set-variable>
+								<ee:set-variable variableName="action" ><![CDATA["approve"]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+					</otherwise>
+				</choice>
+				<flow-ref doc:name="Insert SAP Request and Status" doc:id="3be37697-68fc-449e-b4ca-ec1587da7794" name="sap-post-travel-request" />
+				<flow-ref doc:name="Flow Reference email flow" doc:id="ef687d7a-e1f6-4196-8518-71b517e09832" name="purchaseorders-success-emailFlow" />
+			</when>
+			<when expression='#[vars.travelRequestDetails.approvalStatus.code == "CANCELED" and vars.travelRequestDetails.canceledPostApproval == false]'>
+				<logger level="INFO" doc:name="Cancelled before approving" doc:id="a5f58f8d-8072-413b-8085-617524babf69" message="#[%dw 2.0
+output application/json
+---
+{
+'correlationId': correlationId, 
+'payload': &quot;&quot;, 
+&quot;message&quot;: &quot;The request has been cancelled before approval&quot;
+}]" />
+			</when>
+			<!--   <when expression='#[!true]'>
+				<logger level="INFO" doc:name="Do not use anymore, use 301aaplus" doc:id="585d3d63-8990-4885-9230-e64caaf5fd75" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;&quot;message&quot;: &quot;This is not used anymore, it is now in INT301-AA+, it was in the default branch before&#10;&quot;&#10;}]"/>
+				<set-variable value="#[output application/json&#10;-&#45;&#45;&#10;[]]" doc:name="Set Expense variable" doc:id="62690230-9fa9-4854-8abd-edff18b70d3c" variableName="expenses" />
+				<foreach doc:name="For Each" doc:id="1bd40246-ad9e-4fec-b14d-fe0656270e9b" collection="#[vars.travelRequestDetails.expenses]">
+					<http:request method="GET" doc:name="GET sapi-sap travel request" doc:id="98b0afe8-8613-483a-b208-86c2487e56a4" config-ref="HTTP_Request_configuration_SAPI_SAP" path='#[p("sapi.sap.resources.travelrequests.path") ++ p("sapi.sap.resources.expense.path") ++ "/"  ++ payload.id]'>
+						<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+-&#45;&#45;
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+						<http:uri-params><![CDATA[#[output application/java
+-&#45;&#45;
+{
+	"id" : vars.travelRequestId
+}]]]></http:uri-params>
+					</http:request>
+							<set-variable value="#[payload]" doc:name="Save sap expense response" doc:id="c71b501d-9317-4805-a0ea-684964c0ce95" variableName="sapExpense" />
+			<foreach doc:name="For Each" doc:id="a60bfb76-cc4d-4e1b-a649-cf859a922346" collection="#[vars.sapExpense.allocations]">
+				<set-variable value='#[("WT_" ++ payload.custom2.code ++ "_" ++ payload.custom3.code) default ""]' doc:name="Set Workplan Task Id" doc:id="89f238f8-885e-4aa5-86aa-87d5880a6349" variableName="orgReferenceId" />
+				<flow-ref doc:name="Get WD Top Task" doc:id="d97cd222-a53f-4aa0-9237-2dcff39b1585" name="workday-get-toptask" target="wdTopTask" />
+				<ee:transform doc:name="Append new expense to expenses variable" doc:id="cde9b20f-e24c-4a25-bf87-368eec141e4b">
+						<ee:message>
+						</ee:message>
+						<ee:variables>
+									<ee:set-variable resource="dwl/mapping/sap2workday/purchaseorders/create-expenses-list.dwl" variableName="expenses" />
+						</ee:variables>
+					</ee:transform>
+			</foreach>
+				</foreach>
+				<logger level="INFO" doc:name="Log expenses" doc:id="2e976333-d628-4ee4-8b40-206905320c87" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Expenses variable&quot; &#10;}]">
+				</logger>
+				<ee:transform doc:name="Map PO's external Ids by expense type" doc:id="809a30b7-23a8-4cd1-8471-a0069f3245b2">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="externalPoNumbers"><![CDATA[%dw 2.0
+output application/json
+fun mapExpenseType(expenseType) = expenseType match {
+    case "Hotel paid by WHO" -> "Accomodation"
+    case "Airfare paid by WHO" -> "Transport"
+    case "Train paid by WHO" -> "Transport"
+    case "Rail paid by WHO" -> "Transport"
+    else -> "PERDIEM"
+}
+-&#45;&#45;
+(vars.expenses map ($ ++ {
+    poType: mapExpenseType($.expenseType.name)
+}) groupBy $.poType ) pluck ((key, value, index) -> key)]]></ee:set-variable>
+				<ee:set-variable variableName="purchaseOrderDetails"><![CDATA[%dw 2.0
+output application/java
+-&#45;&#45;
+{
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<foreach doc:name="For Each" doc:id="60a7c573-b2b1-40bf-9782-79f909dfd3f8" collection="#[vars.externalPoNumbers]">
+			<ee:transform doc:name="Set Sapi Workday query params" doc:id="752519db-ae24-42e2-8498-ee42ab938ec0">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="purchaseOrderDateOnOrAfter"><![CDATA[%dw 2.0
+output application/java
+-&#45;&#45;
+vars.travelRequestDetails.startDate - |P1D|]]></ee:set-variable>
+				<ee:set-variable variableName="purchaseOrderDateOnOrBefore"><![CDATA[%dw 2.0
+output application/java
+-&#45;&#45;
+vars.travelRequestDetails.startDate + |P1D|]]></ee:set-variable>
+					<ee:set-variable variableName="purchaseOrderId"><![CDATA[%dw 2.0
+output application/java
+-&#45;&#45;
+"TR_" ++ payload[0].poType ++ "_" ++ vars.travelRequestId]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<flow-ref doc:name="Get Sapi Workday Purchase Order" doc:id="1c2eca4d-df84-47a4-853a-a605d11e8e90" name="workday-get-purchaseorder" />
+			<ee:transform doc:name="Aggregate PO Result" doc:id="14435ba8-4ef6-4892-b5ec-ccd81c9734aa">
+				<ee:message>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="purchaseOrderDetails"><![CDATA[%dw 2.0
+output application/xml
+ns wd urn:com.workday/bsvc
+ns env http://schemas.xmlsoap.org/soap/envelope/
+-&#45;&#45;
+env#Envelope:env#Body:wd#Get_Purchase_Orders_Response:wd#Response_Data:
+
+	if(!isEmpty(payload.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order) and !isEmpty(vars.purchaseOrderDetails.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order))
+	 {
+	 	wd#Purchase_Order: (payload.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order) ++ (vars.purchaseOrderDetails.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order)
+	 }
+	else if(!isEmpty(payload.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order))
+	{
+	    wd#Purchase_Order:(payload.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order)
+	}
+	else if(isEmpty(payload.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order) and !isEmpty(vars.purchaseOrderDetails.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order))
+	{
+	    wd#Purchase_Order:(vars.purchaseOrderDetails.env#Envelope.env#Body.wd#Get_Purchase_Orders_Response.wd#Response_Data.*wd#Purchase_Order)
+	}
+	else {}
+	 
+]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+				<logger level="INFO" doc:name="Log all purchase orders" doc:id="7f6e7c93-9397-4081-94fd-dc21be7cad9a" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Workday available purchase orders&quot; &#10;}]">
+				</logger>
+				<ee:transform doc:name="Set Traveller PO Id" doc:id="d9c5db25-2be9-4da5-ba94-aa71e27242a8">
+
+								<ee:message>
+								</ee:message>
+								<ee:variables>
+									<ee:set-variable variableName="purchaseOrderId"><![CDATA[%dw 2.0
+
+var travellerPO = (vars.purchaseOrderDetails.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order filter $.Purchase_Order_Data.Purchase_Order_Type_Reference.*ID[?($.@"type" == "Order_Type_Reference_ID")][0] == "Travel_System_Traveller_Expenses")[0]
+
+output application/java
+-&#45;&#45;
+if (!isEmpty(travellerPO)) travellerPO.Purchase_Order_Reference.*ID[?($.@"type" == "Purchase_Order_Reference_ID")][0] else null
+]]></ee:set-variable>
+						<ee:set-variable variableName="invoiceExists"><![CDATA[%dw 2.0
+var travellerPO = (vars.purchaseOrderDetails.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order filter $.Purchase_Order_Data.Purchase_Order_Type_Reference.*ID[?($.@"type" == "Order_Type_Reference_ID")][0] == "Travel_System_Traveller_Expenses")[0]
+output application/java
+-&#45;&#45;
+if (!isEmpty(travellerPO.Purchase_Order_Data.Invoice_Status_Reference)) true else false]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+		<choice doc:name="Check status" doc:id="679998cf-d9d3-41af-9f06-59ebc265a1f7" >
+			<when expression='#[vars.status == "CANCELED" and !isEmpty(vars.purchaseOrderId)]'>
+				<choice doc:name="Check if invoice exists" doc:id="011596e3-5504-482d-8459-5beebf3cde01">
+					<when expression="#[!vars.invoiceExists]">
+							<flow-ref doc:name="Cancel WD Purchase Order" doc:id="6be132e2-e328-46e3-8b5c-acc41e3b2a09" name="workday-cancel-purchaseorder" />
+						<ee:transform doc:name="Store Comment and Result variable" doc:id="303fea06-ed5c-42e1-a7c4-5a3fb8cb7665">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="Result"><![CDATA["PASS"]]></ee:set-variable>
+								<ee:set-variable variableName="comment"><![CDATA[%dw 2.0
+output application/json
+var travellerPO = (vars.purchaseOrderDetails.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order filter $.Purchase_Order_Data.Purchase_Order_Type_Reference.*ID[?($.@"type" == "Order_Type_Reference_ID")][0] == "Travel_System_Traveller_Expenses")[0]
+var poNumber = travellerPO.Purchase_Order_Reference.*ID[?($.@"type" == "External_PO_Number")][0]
+-&#45;&#45;
+"PO has been cancelled for the $poNumber against the Request $(vars.travelRequestId) in SAP Concur."]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+					</when>
+					<otherwise>
+						<ee:transform doc:name="Set comment when Invoice exists" doc:id="9c5a2766-033c-4d54-83a4-c38b58f634be">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="comment"><![CDATA[%dw 2.0
+output application/json
+var travellerPO = (vars.purchaseOrderDetails.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order filter $.Purchase_Order_Data.Purchase_Order_Type_Reference.*ID[?($.@"type" == "Order_Type_Reference_ID")][0] == "Travel_System_Traveller_Expenses")[0]
+var poNumber = travellerPO.Purchase_Order_Reference.*ID[?($.@"type" == "External_PO_Number")][0]
+-&#45;&#45;
+"PO cannot be cancelled as Invoice already exists against the $poNumber against the Request $(vars.travelRequestId) in SAP Concur"]]></ee:set-variable>
+								<ee:set-variable variableName="action"><![CDATA["approve"]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</otherwise>
+				</choice>
+				<flow-ref doc:name="Update SAP Request and Status" doc:id="d13ac95a-923c-49a8-97b5-e02604919bda" name="sap-update-request-and-status" />
+			</when>
+			<when expression='#[vars.status == "CANCELED" and isEmpty(vars.purchaseOrderId)]'>
+				<ee:transform doc:name="Store Comment and Result variable" doc:id="c873cf5f-94bf-40af-9027-6976da2476fd">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="Result"><![CDATA["PASS"]]></ee:set-variable>
+
+						<ee:set-variable variableName="comment" ><![CDATA["PO cannot be cancelled as Traveller PO doesn’t exists against this Request $(vars.travelRequestId) in SAP Concur"]]></ee:set-variable>
+
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Update SAP Request and Status" doc:id="27b28c01-02af-4e2e-b387-91e09adf5de0" name="sap-update-request-and-status" />
+			</when>
+			<when expression='#[vars.status == "PendingExternalValidation"]'>
+						<ee:transform doc:name="Group for funds check" doc:id="794f7e26-ba25-41a9-ab8c-77d7e27fc63b">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="fundscheckLines"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+fun mapExpenseType(expenseType) = expenseType match {
+    case "Hotel paid by WHO" -> "Travel_System_Hotel_Reservations"
+    case "Airfare paid by WHO" -> "Travel_System_Transport_Reservations"
+    case "Rail paid by WHO" -> "Travel_System_Transport_Reservations"
+    else -> "Travel_System_Traveller_Expenses"
+}
+
+fun groupByCPTG(data) = data groupBy ($.project ++ '_' ++ $.topTask ++ "_" ++ $.grant) pluck ((key, value, index) -> key) map {
+    transactionAmount: ($.*transactionAmount reduce ((val, acc=0) -> acc + val)) as String {format: "0.00"},
+    project: $[0].project,
+    topTask: $[0].topTask,
+    grant: $[0].grant,
+    exchangeRate: $[0].exchangeRate
+}
+fun wdExistingExpenses(data) = groupByCPTG(flatten(data.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order map (value) -> value.Purchase_Order_Data.*Service_Line_Data map (value1) -> {
+    transactionAmount: value1.Extended_Amount,
+    project: ((value1.*Worktags_Reference map $.*ID[?($.@"type" == "Project_ID")][0]) filter !isEmpty($))[0],
+    topTask: ((value1.*Worktags_Reference map $.*ID[?($.@"type" == "Custom_Organization_Reference_ID")][0]) filter (!isEmpty($) and ($ first 2) == "TT"))[0],
+    grant: ((value1.*Worktags_Reference map $.*ID[?($.@"type" == "Grant_ID")][0]) filter !isEmpty($))[0]
+})) groupBy ($.project ++ '_' ++ $.topTask ++ "_" ++ $.grant)
+
+fun grouppedNewExpenses(data) = groupByCPTG(data) groupBy ($.project ++ '_' ++ $.topTask ++ "_" ++ $.grant)
+
+fun groupNewPO(expenses) = expenses groupBy ($.project ++ '_' ++ $.topTask ++ "_" ++ $.grant) pluck ((key, value, index) -> key) map {
+	    transactionAmount: (($.*transactionAmount reduce ((val, acc=0) -> acc + val)) * $[0].exchangeRate) as String {format: "0.00"},
+	    project: $[0].project,
+	    topTask: $[0].topTask,
+	    grant: $[0].grant,
+	    currency: "USD"
+	}
+fun groupChangePO(expenses) = (grouppedNewExpenses(expenses) mapObject ((value, key, index) -> expenseObject: {
+    transactionAmount: if(!isEmpty(wdExistingExpenses(payload)[key]) and value[0].transactionAmount > wdExistingExpenses(payload)[key][0].transactionAmount) (((value[0].transactionAmount - wdExistingExpenses(payload)[key][0].transactionAmount) * value[0].exchangeRate) as String {format: "0.00"})
+    else if (!isEmpty(wdExistingExpenses(payload)[key]) and value[0].transactionAmount < wdExistingExpenses(payload)[key][0].transactionAmount) null 
+    else (value[0].transactionAmount * value[0].exchangeRate) as String {format: "0.00"},
+    project: value[0].project,
+    topTask: value[0].topTask,
+    grant: value[0].grant,
+    currency: "USD"
+})).*expenseObject filter $.transactionAmount != null
+
+output application/json
+-&#45;&#45;
+flatten(((vars.expenses map ($ ++ {
+    poType: mapExpenseType($.expenseType.name)
+}) groupBy $.poType ) pluck ((key, value, index) -> key)) map (expense) ->
+    if (!isEmpty(vars.purchaseOrderDetails.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order filter $.Purchase_Order_Data.Purchase_Order_Type_Reference.*ID[?($.@"type" == "Order_Type_Reference_ID")][0] == expense[0].poType)) groupChangePO(expense) else groupNewPO(expense))]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+						<ee:transform doc:name="Create fundscheck request body" doc:id="00214f89-3b34-4f9d-9b88-239f045dfcdc">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+import * from dw::core::Strings
+fun mapCompany(company) = (company first 2) match {
+    case "AI" -> "CO-AI"
+    case "UT" -> "CO-UT"
+    case "RC" -> "CO-RC"
+    case "CC" -> "CO-CC"
+    else -> "CO-WHO"
+}
+fun groupByCPTG(data) = data groupBy ($.project ++ '_' ++ $.topTask ++ "_" ++ $.grant) pluck ((key, value, index) -> key) map {
+    transactionAmount: ($.*transactionAmount reduce ((val, acc=0) -> acc + val)) as String {format: "0.00"},
+    project: $[0].project,
+    topTask: $[0].topTask,
+    grant: $[0].grant,
+    currency: "USD"
+}
+output application/json
+-&#45;&#45;
+{
+  "budgetdate": vars.travelRequestDetails.startDate,
+  "company": mapCompany(vars.travelRequestDetails.custom1.code),
+  "transactionStartDate": vars.travelRequestDetails.startDate,
+  "transactionEndDate": vars.travelRequestDetails.endDate,
+  "lines": groupByCPTG(vars.fundscheckLines)
+  }]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<flow-ref doc:name="Request SAPI Workday Budget Check" doc:id="27cb35d9-aefb-43ed-aa15-9cc90387e9d2" name="request-sapi-workday-budgetcheck" />
+						<ee:transform doc:name="Set Fundscheck result" doc:id="cbfebfdc-83bd-4ae4-9899-d2c651782dc8">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="fundscheckResult"><![CDATA[%dw 2.0
+output application/java
+-&#45;&#45;
+if(payload.overallStatus contains ("Fail")) "FAIL" else "PASS"]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+				<choice doc:name="Check Funds Check result" doc:id="bfa44739-3e11-421c-a90b-f6e16a145bc8">
+					<when expression='#[vars.fundscheckResult == "PASS" and vars.stepCode == "PEXV2"]'>
+								<ee:transform doc:name="Group expenses by expense type" doc:id="17f2c9e3-ddba-4d14-bad8-df9fdc880104">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="expenseGroupedList"><![CDATA[%dw 2.0
+fun mapExpenseType(expenseType) = expenseType match {
+    case "Hotel paid by WHO" -> "Travel_System_Hotel_Reservations"
+    case "Airfare paid by WHO" -> "Travel_System_Transport_Reservations"
+    case "Rail paid by WHO" -> "Travel_System_Transport_Reservations"
+    case "Train paid by WHO" -> "Travel_System_Transport_Reservations"
+    else -> "Travel_System_Traveller_Expenses"
+}
+fun addPoAction(data, poAction) = {
+    poAction: poAction,
+    data: data
+}
+output application/json
+-&#45;&#45;
+((vars.expenses map ($ ++ {
+    poType: mapExpenseType($.expenseType.name)
+}) groupBy $.poType ) pluck ((key, value, index) -> key)) map (expense) ->
+    if (!isEmpty(vars.purchaseOrderDetails.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order filter $.Purchase_Order_Data.Purchase_Order_Type_Reference.*ID[?($.@"type" == "Order_Type_Reference_ID")][0] == expense[0].poType)) addPoAction(expense, "change") else addPoAction(expense, "new")]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+								<set-variable value="#[[]]" doc:name="Set initial po action details variable" doc:id="32463c44-3702-4859-b0b9-9be2f2c225a1" variableName="poActionDetails" />
+						<set-variable value='#[""]' doc:name="Set initial comment variable" doc:id="72863918-ef5b-415e-a511-52948099d725" variableName="comment" />
+						<foreach doc:name="For Each Expense Type" doc:id="7b8ee7f5-4005-4177-b906-953adc76f117" collection="#[vars.expenseGroupedList]">
+							<ee:transform doc:name="Set variables" doc:id="426a0fba-72c8-4781-b495-d8c33e339645">
+										<ee:message>
+										</ee:message>
+										<ee:variables>
+											<ee:set-variable variableName="poAction"><![CDATA[%dw 2.0
+output application/java
+-&#45;&#45;
+payload.poAction]]></ee:set-variable>
+											<ee:set-variable variableName="userId"><![CDATA[%dw 2.0
+output application/java
+-&#45;&#45;
+vars.travelRequestDetails.owner.id]]></ee:set-variable>
+											<ee:set-variable variableName="poType"><![CDATA[%dw 2.0
+fun mapExpenseType(expenseType) = expenseType match {
+    case "Hotel paid by WHO" -> "Hotel"
+    case "Airfare paid by WHO" -> "Transport"
+    case "Rail paid by WHO" -> "Transport"
+    case "Train paid by WHO" -> "Transport"
+    else -> "Traveller"
+}
+output application/java
+-&#45;&#45;
+mapExpenseType(payload.data[0].expenseType.name)]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<flow-ref doc:name="Get Spend User" doc:id="275986fc-a0f8-404c-9f58-af7730eb4a2c" name="sap-get-spend-user-request" target="spendUser"/>
+									<choice doc:name="Check for New or Change PO" doc:id="d58c2c4d-bd0d-4ea4-ad29-a410e825060f">
+								<when expression='#[payload.poAction == "new"]'>
+									<flow-ref doc:name="Get User Details" doc:id="e34a3b38-deb9-4fde-9913-0fe267f37d38" name="sap-get-user-request" target="userDetails" />
+											<ee:transform doc:name="Create xml payload for SAPI Workday call" doc:id="ceb46992-0612-4ba3-ba54-ad341ad8eda9">
+									<ee:message>
+											<ee:set-payload resource="dwl/mapping/sap2workday/purchaseorders/create-po-workday-request.dwl" />
+									</ee:message>
+								</ee:transform>
+									<flow-ref doc:name="Create WD PO" doc:id="b5a2b2f4-1e35-47a0-9243-2200108baee0" name="workday-submit-purchaseorder" />
+									<ee:transform doc:name="Append comment and sql data" doc:id="a1ab1e53-cece-438d-bf43-50337f3f9082">
+										<ee:message>
+													<ee:set-payload resource="dwl/mapping/sap2workday/purchaseorders/create-sql-input.dwl" />
+										</ee:message>
+										<ee:variables>
+											<ee:set-variable variableName="comment"><![CDATA[%dw 2.0
+var poNumber = payload.Envelope.Body.Submit_Purchase_Order_Response.Purchase_Order_Reference.*ID[?($.@"type" == "External_PO_Number")][0]
+output application/java
+-&#45;&#45;
+vars.comment ++ "$(vars.poType) PO $(poNumber) has been created successfully "]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+											<choice doc:name="Choice" doc:id="987630cc-c8c8-4325-870e-03b707cf4c84" >
+												<when expression='#[%dw 2.0&#10;import last from dw::core::Strings&#10;output application/json&#10;-&#45;&#45;&#10;vars.poType == "Traveller" and (payload.trlRuleClass last 2 == "ST") and payload.travelType == "Duty Travel"]'>
+													<flow-ref doc:name="Insert Sql" doc:id="9add8d71-bc50-4ced-ad04-f6dfe20eaabd" name="sql-insert" />
+												</when>
+											</choice>
+								</when>
+								<otherwise>
+									<ee:transform doc:name="Check if invoice exists" doc:id="e27cb7c1-8672-4210-b096-0ec2baefc1e2">
+								<ee:message>
+								</ee:message>
+										<ee:variables>
+											<ee:set-variable variableName="invoiceExists"><![CDATA[%dw 2.0
+fun mapExpenseType(expenseType) = expenseType match {
+    case "Hotel paid by WHO" -> "Travel_System_Hotel_Reservations"
+    case "Airfare paid by WHO" -> "Travel_System_Transport_Reservations"
+    case "Rail paid by WHO" -> "Travel_System_Transport_Reservations"
+    case "Train paid by WHO" -> "Travel_System_Transport_Reservations"
+    else -> "Travel_System_Traveller_Expenses"
+}
+var existingPO = vars.purchaseOrderDetails.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order filter $.Purchase_Order_Data.Purchase_Order_Type_Reference.*ID[?($.@"type" == "Order_Type_Reference_ID")][0] == mapExpenseType(payload.data[0].expenseType.name)
+output application/java
+-&#45;&#45;
+if (!isEmpty(existingPO.Purchase_Order_Data.Invoice_Status_Reference)) true else false]]></ee:set-variable>
+										</ee:variables>
+							</ee:transform>
+											<choice doc:name="Check if invoice exists" doc:id="2d4e5131-7bf1-478e-a55a-0a4c915d2341">
+										<when expression="#[vars.invoiceExists == false]">
+											<ee:transform doc:name="Create xml payload for SAPI Workday call" doc:id="64805e74-7a66-417d-8c0d-d6358f7d9e07">
+										<ee:message>
+											<ee:set-payload resource="dwl/mapping/sap2workday/purchaseorders/change-po-workday-request.dwl" />
+										</ee:message>
+									</ee:transform>
+											<flow-ref doc:name="Change WD PO" doc:id="29717060-9331-4d91-97ca-7744b26dbe20" name="workday-change-purchaseorder" />
+													<ee:transform doc:name="Append comment and sql data" doc:id="1c1ceabb-3024-4153-95e0-c02a0d9c6368">
+												<ee:message >
+															<ee:set-payload resource="dwl/mapping/sap2workday/purchaseorders/create-sql-input.dwl" />
+														</ee:message>
+												<ee:variables>
+													<ee:set-variable variableName="comment"><![CDATA[%dw 2.0
+var poNumber = payload.Envelope.Body.Submit_Purchase_Order_Change_Order_Response.Purchase_Order_Change_Order_Reference.*ID[?($.@"type" == "Change_Order_Reference_ID")][0]
+output application/java
+-&#45;&#45;
+vars.comment ++ "$(vars.poType) PO $(poNumber) has been revised successfully "]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+													<choice doc:name="Choice" doc:id="1c7b2535-3080-4f7f-b210-c7867f90a4e2" >
+														<when expression='#[%dw 2.0&#10;import last from dw::core::Strings&#10;output application/json&#10;-&#45;&#45;&#10;vars.poType == "Traveller" and (payload.trlRuleClass last 2 == "ST") and payload.travelType == "Duty Travel"]'>
+															<flow-ref doc:name="Insert Sql" doc:id="79bb7bf9-834a-4472-ba04-0769469aaf1f" name="sql-insert" />
+														</when>
+													</choice>
+										</when>
+										<otherwise>
+											<ee:transform doc:name="Append comment" doc:id="1c430ad2-5640-4e3b-94b8-0af9aba9d734">
+												<ee:message />
+												<ee:variables>
+													<ee:set-variable variableName="comment"><![CDATA[%dw 2.0
+fun mapExpenseType(expenseType) = expenseType match {
+    case "Hotel paid by WHO" -> "Travel_System_Hotel_Reservations"
+    case "Airfare paid by WHO" -> "Travel_System_Transport_Reservations"
+    case "Rail paid by WHO" -> "Travel_System_Transport_Reservations"
+    case "Train paid by WHO" -> "Travel_System_Transport_Reservations"
+    else -> "Travel_System_Traveller_Expenses"
+}
+var existingPO = vars.purchaseOrderDetails.Envelope.Body.Get_Purchase_Orders_Response.Response_Data.*Purchase_Order filter $.Purchase_Order_Data.Purchase_Order_Type_Reference.*ID[?($.@"type" == "Order_Type_Reference_ID")][0] == mapExpenseType(payload.data[0].expenseType.name)
+output application/java
+-&#45;&#45;
+vars.comment ++ "$(vars.poType) PO cannot be revised as Invoice already exists against the $(existingPO.Purchase_Order_Reference.*ID[?($.@"type" == "External_PO_Number")][0]) against the Request $(vars.travelRequestId) in SAP Concur "]]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+										</otherwise>
+									</choice>
+								</otherwise>
+							</choice>
+						</foreach>
+						<ee:transform doc:name="Set SAP Action" doc:id="37d6b7c1-7038-4201-a444-d8ebfba56b47">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="action"><![CDATA["approve"]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<flow-ref doc:name="Update SAP Request and Status" doc:id="755ca1b3-3630-4855-b5ab-21a17900da60" name="sap-update-request-and-status" />
+					</when>
+					<when expression='#[vars.fundscheckResult == "PASS" and vars.stepCode == "PEXV1"]'>
+						<ee:transform doc:name="Set comment PEXV1" doc:id="85ea38c1-077e-4a73-8367-12ea30660329">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="comment"><![CDATA["Funds check passed and Request workflow can be triggered."]]></ee:set-variable>
+										<ee:set-variable variableName="action"><![CDATA["approve"]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+						<flow-ref doc:name="Update SAP Request and Status" doc:id="a0acb0b4-85f7-44ad-a1af-230927361286" name="sap-update-request-and-status" />
+					</when>
+					<otherwise>
+						<ee:transform doc:name="Set comment failed funds check" doc:id="7d597799-2f76-4e04-b0e1-24e3d1cacc69">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="comment"><![CDATA["Your Request has been rejected due to funds check Failure in WD. Error message: $(payload.overallStatus)"]]></ee:set-variable>
+										<ee:set-variable variableName="action"><![CDATA["sendback"]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+						<flow-ref doc:name="Update SAP Request and Status" doc:id="2af3fb96-f08a-482f-bdd7-2a8015200318" name="sap-update-request-and-status" />
+					</otherwise>
+				</choice>
+
+				
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="Logger" doc:id="9ca0e8a5-5291-4475-b5b2-6ea5ba5009af" message="#[%dw 2.0&#10;output application/json&#10;-&#45;&#45;&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+			</when> -->
+			<otherwise >
+				<raise-error doc:name="Raise error" doc:id="bf8d8d0b-9160-4ab7-9507-09a47407dc93" type="ANY" description="Do not use it from here, you should use INT301-AA+" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End of purchase order flow" doc:id="f7d7c0a6-849a-4a4b-81cb-d30ec5eb5583" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of purchase order flow&quot; &#10;}]">
+		</logger>
+	</flow>
+	<sub-flow name="sap-update-request-and-status" doc:id="3c601236-dc70-4b3c-9fd9-e1d19430eba5" >
+		<flow-ref doc:name="Update SAP Request with comments" doc:id="efe759c2-2e6c-4101-ac1d-682ba4cfea8f" name="sap-put-travel-request"/>
+		<choice doc:name="Choice" doc:id="7085e06c-7071-42d6-997e-0544d3c7dd7d" >
+			<when expression="#[!isEmpty(vars.action)]">
+				<flow-ref doc:name="Update SAP Status" doc:id="e9ea3cb6-0104-44ff-a05b-11424dbcb347" name="sap-post-travel-request" />
+			</when>
+		</choice>
+		<flow-ref doc:name="Send Success Email" doc:id="58581bbd-f799-466c-84ab-52a0dc7818d5" name="purchaseorders-success-emailFlow"/>
+	</sub-flow>
+	<sub-flow name="sap-get-travel-request" doc:id="27caacd5-2080-4570-862c-71f34a6dedc8" >
+		<logger level="INFO" doc:name="Call Get Travel Request Data SAPI" doc:id="31ef41c7-e2a6-4a5a-9864-acaac1163560" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call Get Travel Request Data SAPI https://${sapi.sap.config.host}:${sapi.sap.config.port}${sapi.sap.config.basePath}${sapi.sap.resources.travelrequests.path}&quot; &#10;}]" />
+		<http:request method="GET" doc:name="GET sapi-sap travel request" doc:id="b2234927-606b-4758-9753-2d34884ddbad" config-ref="HTTP_Request_configuration_SAPI_SAP" path='#[p("sapi.sap.resources.travelrequests.path") ++ "/" ++ vars.travelRequestId]'>
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	"id" : vars.travelRequestId
+}]]]></http:uri-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Get Travel Request Data SAPI" doc:id="6f198d73-f49e-4b84-a360-f8b98883448d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Get Travel Request Data SAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="workday-get-purchaseorder" doc:id="47fade83-dce0-4acd-b7d4-87c20ede092c" >
+		<logger level="INFO" doc:name="Start Get Purchase Order Data PAPI" doc:id="2937720a-30ab-4e2a-bb12-c0c0f86da74f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Get Purchase Order Data PAPI&quot; &#10;}]" />
+		<flow-ref doc:name="Request Workday Get Purchase Order" doc:id="5a91367b-c624-4c47-aea3-ef630ecec275" name="request-sapi-workday-get-purchaseorder" />
+		<logger level="INFO" doc:name="End Get Purchase Order Data PAPI" doc:id="950083dd-53f1-490e-ba6c-574f537841f5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Get Purchase Order Data PAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="workday-cancel-purchaseorder" doc:id="2c57c3c1-4033-49c0-8db3-d55883bf46e6" >
+		<logger level="INFO" doc:name="Start Cancel Purchase Order PAPI" doc:id="7e02a2bb-eebf-420c-96b6-0746b89c956c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Cancel Purchase Order PAPI&quot; &#10;}]" />
+		<flow-ref doc:name="Request Workday Cancel Purchase Order" doc:id="fd9cd65b-4087-436d-b45f-d29cb8c2e490" name="request-sapi-workday-cancel-purchaseorder" />
+		<logger level="INFO" doc:name="End Cancel Purchase Order PAPI" doc:id="92a5317f-1137-44d8-9fd8-0701142721ee" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Cancel Purchase Order PAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="workday-submit-purchaseorder" doc:id="dae16543-9da0-45f3-92eb-bc5743b4ee4e">
+		<logger level="INFO" doc:name="Start Create Purchase Order PAPI" doc:id="b2230693-aaf9-4393-b9d2-c7ce5bf6364d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Create Purchase Order PAPI&quot; &#10;}]" />
+		<flow-ref doc:name="Request Workday Create Purchase Order" doc:id="534aa7ae-bbb2-4612-bf6d-50e6f7d60057" name="request-sapi-workday-submit-purchaseorder" />
+		<logger level="INFO" doc:name="End Create Purchase Order PAPI" doc:id="1a205893-1e11-4055-83a6-fc14bec5e338" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Create Purchase Order PAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="workday-change-purchaseorder" doc:id="d2aa63f9-a866-4bd3-a1f0-3e3275d8ebbd">
+		<logger level="INFO" doc:name="Start Change Purchase Order PAPI" doc:id="544177d3-1e52-4b92-9a16-2b9ffb44b4e8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Change Purchase Order PAPI&quot; &#10;}]" />
+		<flow-ref doc:name="Request Workday Change Purchase Order" doc:id="2e5ef036-f468-4d9c-b191-fac7391ace83" name="request-sapi-workday-change-purchaseorder" />
+		<logger level="INFO" doc:name="End Change Purchase Order PAPI" doc:id="712a1087-42f9-4ba6-9704-bc9fe9682b7c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Change Purchase Order PAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="sap-put-travel-request" doc:id="70d9fea2-20c0-466c-925f-41ee4130f356">
+		<logger level="INFO" doc:name="Call Put Travel Request SAPI" doc:id="5a5245d8-08aa-4549-be5e-b6aa06d44f69" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call Put Travel Request SAPI https://${sapi.sap.config.host}:${sapi.sap.config.port}${sapi.sap.config.basePath}${sapi.sap.resources.travelrequests.path}&quot; &#10;}]" />
+		<http:request method="PUT" doc:name="PUT sapi-sap travel request" doc:id="bb850c71-220c-4f34-b01b-4c9b587adb33" config-ref="HTTP_Request_configuration_SAPI_SAP" path='#[p("sapi.sap.resources.travelrequests.path") ++ "/" ++ vars.travelRequestId]'>
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.comment]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	"id" : vars.travelRequestId
+}]]]></http:uri-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Put Travel Request Data SAPI" doc:id="a0b082e3-690d-4806-9269-3011e082e743" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Put Travel Request Data SAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="sap-post-travel-request" doc:id="9760c1bc-47f0-4541-93cb-58963582d750" >
+		<logger level="INFO" doc:name="Call Post Travel Request SAPI" doc:id="8183026b-c1b0-4d37-a011-8bc11de02af3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call Post Travel Request SAPI https://${sapi.sap.config.host}:${sapi.sap.config.port}${sapi.sap.config.basePath}${sapi.sap.resources.travelrequests.path}&quot; &#10;}]" />
+		<http:request method="POST" doc:name="POST sapi-sap travel request" doc:id="804e7c44-3c38-4a9f-b379-96102962e5af" config-ref="HTTP_Request_configuration_SAPI_SAP" path='#[p("sapi.sap.resources.travelrequests.path")]'>
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"id" : vars.travelRequestId
+}]]]></http:uri-params>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+    "requestUuid" : vars.travelRequestId,
+    "action": vars.action
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Post Travel Request SAPI" doc:id="d8f0ce56-264a-426b-8922-0e8103c864e5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post Travel Request SAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="sap-get-user-request" doc:id="11935050-9070-40c5-bc7f-8fcaa22d0670">
+		<logger level="INFO" doc:name="Call Get User Data SAPI" doc:id="7bde32de-989a-48bb-a043-05685c1f3c13" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call Get User Data SAPI https://${sapi.sap.config.host}:${sapi.sap.config.port}${sapi.sap.config.basePath}${sapi.sap.resources.users.path}&quot; &#10;}]" />
+		<http:request method="GET" doc:name="GET sapi-sap user" doc:id="afbcb36a-01b3-47aa-ba76-f70fd15e6314" config-ref="HTTP_Request_configuration_SAPI_SAP" path='#[p("sapi.sap.resources.users.path")]'>
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	"id" : vars.travelRequestId
+}]]]></http:uri-params>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+    "userId" : vars.userId
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Get User Data SAPI" doc:id="2d853b2a-68bf-4952-abd4-b273367adb21" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Get User Data SAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="sap-get-spend-user-request" doc:id="170ea6ae-dfc0-42a6-8d30-b1125a497f29">
+		<logger level="INFO" doc:name="Call Get Spend User Data SAPI" doc:id="ca37568f-be27-48d6-90ee-223298ec3521" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call Get Spend User Data SAPI https://${sapi.sap.config.host}:${sapi.sap.config.port}${sapi.sap.config.basePath}${sapi.sap.resources.spendUser.path}&quot; &#10;}]" />
+		<http:request method="GET" doc:name="GET sapi-sap spend user" doc:id="55becd00-81d9-49c7-b339-f7e4cdec5f9c" config-ref="HTTP_Request_configuration_SAPI_SAP" path='#[p("sapi.sap.resources.spendUser.path")]'>
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	"id" : vars.travelRequestId
+}]]]></http:uri-params>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+    "userId" : vars.userId
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Get User Data SAPI" doc:id="a7a7b99c-e123-4d0e-a211-734205d8fd4b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Get User Data SAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="workday-get-toptask" doc:id="e19d6d0f-9604-43cd-b654-a9fee86c555b">
+		<logger level="INFO" doc:name="Start Get Top Task PAPI" doc:id="94e99b7f-6c4f-4d5d-b8bc-49e5f21f1a91" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Get Top Task PAPI&quot; &#10;}]" />
+		<flow-ref doc:name="Request Workday Get Top Task" doc:id="b8bd3d08-331f-425d-8ee5-237db78e9e8d" name="request-sapi-workday-get-toptask" />
+		<logger level="INFO" doc:name="End Get Top Task PAPI" doc:id="b3504d89-661a-4c99-9439-c531c6713bdb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Get Top Task PAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="undss-initiateTravel" doc:id="3e3e5760-1a86-4f98-9c3d-0b49da57df53" >
+		<logger level="INFO" doc:name="Start Initiate Travel Requests" doc:id="b7e440e4-8cdc-4d66-9ee2-09e4f62a7790" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Initiate Travel Requests PAPI&quot; &#10;}]" />
+		<flow-ref doc:name="Request Workday Initiate Travel Requests" doc:id="5c67e86b-4d03-481b-98c7-b8e2c2b7e726" name="request-sapi-ext-post-inittravelrequests" />
+		<logger level="INFO" doc:name="End  Initiate Travel Requests" doc:id="0e69130f-9072-4c25-b0a6-0d8762bfb7d8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Initiate Travel Requests PAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="undss-createTravel" doc:id="abf593cc-f81c-47e1-b46d-6a95175f8b5d">
+		<logger level="INFO" doc:name="Start Create Travel Requests" doc:id="87882d80-8969-458a-8d56-a96ccd35d7bf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Create Travel Requests PAPI&quot; &#10;}]" />
+		<flow-ref doc:name="Request Workday Create Travel Requests" doc:id="55634063-24e2-4ffa-a9d4-eb98c57ab579" name="request-sapi-ext-post-createtravelrequests" />
+		<logger level="INFO" doc:name="End  Create Travel Requests" doc:id="82c71100-8724-4ebc-830e-25a88e41e287" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Create Travel Requests PAPI&quot; &#10;}]" />
+	</sub-flow>
+	<flow name="purchaseorders-success-emailFlow" doc:id="98ed63e5-4ae5-4404-addb-3bf94f3cfbf7" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SapToWorkday] [Int# 346]&quot;]" doc:name="emailSubject" doc:id="2a29ccf1-057c-4953-b3e6-72da7aacec85" variableName="emailSubject" />
+		<set-variable value="${email.purchaseorder.fromaddress}" doc:name="emailFromAddress" doc:id="af632b8d-3f89-4592-ba02-5c53728befac" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.PurchaseOrderToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="3365c1aa-41bf-467d-9897-3d2d468bd934" variableName="toAddress" />
+		<set-variable value="INT-346 payload.json" doc:name="attachmentName" doc:id="5a4499dd-f2b9-4503-a974-ea842f8f19b2" variableName="attachmentName" />
+		<ee:transform doc:name="Prepare email body" doc:id="05144b57-2458-410a-94c3-869ef35403d6" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/sap2workday/purchaseorders/success-email-content.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="87ce7146-f409-421d-9de9-152d383b4d84" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="aff8f4ec-b692-455c-ba92-678945fecea6" name="sendEmail" />
+	</flow>
+	<flow name="purchaseorders-failure-emailFlow" doc:id="74c8005c-67ed-4684-ad00-5bceda3d687f" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SapToWorkday] [Int# 346] [ERROR]&quot;]" doc:name="emailSubject" doc:id="ad6d3de0-2e5c-4371-b1dc-25c123fc5871" variableName="emailSubject" />
+		<set-variable value="${email.purchaseorder.fromaddress}" doc:name="emailFromAddress" doc:id="602e42b5-174e-4924-8f22-9440795740f7" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.PurchaseOrderToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="e21b6151-8256-4788-8b6a-7b99d742c37c" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="6453113d-34c8-46cb-a71f-78f433e9b705" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/sap2workday/purchaseorders/prepareFailureEmailBody.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="51038310-0144-4673-8a44-adeb295fd5c7" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="978f22b1-3ce3-42c3-8558-c2f45185dc82" name="sendEmail" />
+	</flow>
+    <sub-flow name="undss-checkScrStatus" doc:id="a62822fa-82cd-43e0-b1b1-9c1087b10b42" >
+        <logger level="INFO" doc:name="Start Check Scr Status" doc:id="4e4930f9-793e-482f-9c58-40e8223ef0f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Check Scr Status PAPI&quot; &#10;}]" />
+        <flow-ref doc:name="Request Check Scr Status" doc:id="a8c7fd29-e992-491f-941e-c5a6ba40bf4f" name="request-sapi-ext-checkScrStatus" />
+        <logger level="INFO" doc:name="End Check Scr Status" doc:id="a3343559-45f9-41c9-b149-3a7b404f81f4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Check Scr Status PAPI&quot; &#10;}]" />
+    </sub-flow>
+    <sub-flow name="undss-accommodation" doc:id="edf738c8-af3d-4a6d-a1d4-af24ac912150" >
+        <logger level="INFO" doc:name="Start Accommodation" doc:id="814ec2bc-ae5c-4c2b-8324-1a5b9dd5fb6b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Accommodation PAPI&quot; &#10;}]" />
+        <flow-ref doc:name="Request Accommodation" doc:id="4514c167-2088-4d04-b01d-0ec595bfaa6c" name="request-sapi-ext-accommodation" />
+        <logger level="INFO" doc:name="End Accommodation" doc:id="16f712cc-0c60-4b6e-8fef-e2af8306b328" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Accommodation PAPI&quot; &#10;}]" />
+    </sub-flow>
+    <sub-flow name="undss-submitScrApproval" doc:id="82745d56-232a-4b5e-821d-3e56c59d5378" >
+        <logger level="INFO" doc:name="Start Submit Scr Approval" doc:id="c3367554-9fdf-45c9-94df-f893207b030f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Submit Scr Approval PAPI&quot; &#10;}]" />
+        <flow-ref doc:name="Request Submit Scr Approval" doc:id="7b0b5f79-4d00-4027-9932-9b8c680af0b9" name="request-sapi-ext-submitScrApproval" />
+        <logger level="INFO" doc:name="End Submit Scr Approval" doc:id="69c3ed8b-b786-46a3-ba58-dd1ee63576cd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Submit Scr Approval PAPI&quot; &#10;}]" />
+    </sub-flow>
+	<sub-flow name="sql-insert" doc:id="24284473-2591-4479-abd0-060a5a6519bd" >
+		<logger level="INFO" doc:name="Start Insert Sql" doc:id="21c9aa16-0dcf-4634-8dcf-227b1447a801" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Insert Sql PAPI&quot; &#10;}]" />
+		<flow-ref doc:name="Sql Insert Sapi Extsys" doc:id="d07f8179-e84b-4aa5-a39b-c57c6eb0694b" name="request-sapi-ext-sql-insert"/>
+		<logger level="INFO" doc:name="End Insert Sql" doc:id="228e1442-1b09-468a-8b16-602495f01a63" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Insert sql PAPI&quot; &#10;}]" />
+	</sub-flow>
+</mule>

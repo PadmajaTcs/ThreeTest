@@ -1,0 +1,437 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<validation:config name="Validation_Config"
+		doc:name="Validation Config"
+		doc:id="60573191-71ea-4f5c-a40a-676a3b47dca0"
+		i18n="#[payload == true]" />
+	<sub-flow name="subFlowGSM"
+		doc:id="11e1c880-bc89-4a82-8d63-22320a0717c3">
+		<logger level="INFO" doc:name="Logger" doc:id="a0403f77-587a-4a6a-915d-faa225df17b5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;SELECT GSM&quot; &#10;}]" />
+		<http:request method="GET" doc:name="SELECT GSM"
+			doc:id="bf30310e-24bc-44a9-8733-1a35bf72c134"
+			config-ref="HTTPS_Request_config_GSM_longTimeout"
+			path="${secure::sapiGSMConfig.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"client_secret" : p("secure::sapiGSMConfig.clientSecret"),
+	"client_id" : p("secure::sapiGSMConfig.clientID"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId
+}]]]></http:headers>
+		</http:request>
+		<set-variable value="#[payload.response]"
+			doc:name="lsGSM" doc:id="ca111605-3e0d-4492-8e20-108ab23fcbfe"
+			variableName="lsGSM" />
+		<set-variable value="#[[] as Array&lt;Object&gt;]"
+			doc:name="lsInsertRates"
+			doc:id="3d320ce1-5cd1-44d9-8408-fb466b910758"
+			variableName="lsInsertRates" />
+		<foreach doc:name="For Each"
+			doc:id="1fb148e4-409d-411f-be60-ad0a6b7287b6"
+			collection="#[vars.lsOpertarional]">
+			<set-variable value="#[payload]"
+				doc:name="dataTreausury"
+				doc:id="bb5b5990-11cd-4f2d-a99f-767d8ff9dcea"
+				variableName="dataTreausury" />
+			<set-variable value="" doc:name="elementFind"
+				doc:id="e0caad79-9671-4eeb-affe-254401592aea"
+				variableName="elementFind" />
+			<foreach doc:name="For Each"
+				doc:id="c66cc69b-9a53-4fa7-affa-5ef463fd6bbf"
+				collection="#[vars.lsGSM]">
+				<set-variable value="#[payload]" doc:name="dataGSM"
+					doc:id="f96e5207-10f7-40bf-a11f-f58ae96dd7f9"
+					variableName="dataGSM" />
+				<ee:transform doc:name="Transform Message"
+					doc:id="32495298-7cf9-4cc3-8abe-3cdbb8b9d11f">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+
+output application/json
+var fromCurrency =  vars.dataGSM.from_currency == 'USD'
+var typeConversion =  vars.dataGSM.conversion_type == '1000'
+var toCurrency = vars.dataGSM.to_currency == vars.dataTreausury.f_curr_code
+
+---
+fromCurrency and typeConversion and toCurrency
+
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<choice doc:name="Choice"
+					doc:id="3187db5a-fb52-4004-bf21-f394844ae9ab">
+					<when expression="#[payload == true]">
+						<set-variable value="#[vars.dataGSM]"
+							doc:name="elementFind"
+							doc:id="609a237f-c9a1-431b-a7ce-b1f8aa02c1c7"
+							variableName="elementFind" />
+					</when>
+				</choice>
+			</foreach>
+			<choice doc:name="Choice"
+				doc:id="e086e9d7-4bd0-4963-b076-151b515cab9d">
+				<when expression="#[sizeOf(vars.elementFind) != 0]">
+					<choice doc:name="Choice"
+						doc:id="0c629b7b-efa9-46ba-9ae4-2f947d49258c">
+						<when
+							expression="#[vars.dataTreausury.rate == vars.elementFind.conversion_rate as String]">
+							<logger level="INFO" doc:name="Logger" doc:id="5bb41791-0743-4b63-9023-d800e1f81903" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Registration already in the database, we don&quot;t do anything. &quot; &#10;}]" />
+							<set-payload
+								value='#[{&#10;&#10; message: "Rate alredy inserted",&#10;&#10; data: vars.dataTreausury&#10;&#10;}]'
+								doc:name="Set Payload"
+								doc:id="4ec9fd0d-ed31-4c6d-b522-13a50bca7b2f" />
+							<ee:transform doc:name="Transform Message"
+								doc:id="be7b93d2-3960-4914-9766-d56b69295ada">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+}]]></ee:set-payload>
+								</ee:message>
+								<ee:variables>
+									<ee:set-variable variableName="lsResponseGSM"><![CDATA[%dw 2.0
+output application/json
+---
+vars.lsResponseGSM + payload]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+						</when>
+						<otherwise>
+							<set-payload
+								value='#[{&#10;&#10; message: "New rate inserted",&#10;&#10; data: vars.dataTreausury&#10;&#10;}]'
+								doc:name="Set Payload"
+								doc:id="c733d47d-c27c-4ecf-a6e3-26eadfe549ab" />
+							<ee:transform doc:name="Transform Message" doc:id="be76eca8-a803-4b8b-aa99-cd1397339fa2">
+										<ee:message>
+											<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+}]]></ee:set-payload>
+										</ee:message>
+										<ee:variables>
+											<ee:set-variable variableName="lsInsertRates"><![CDATA[%dw 2.0
+output application/java
+---
+vars.lsInsertRates + vars.dataTreausury ]]></ee:set-variable>
+											<ee:set-variable variableName="lsResponseGSM"><![CDATA[%dw 2.0
+output application/json
+---
+vars.lsResponseGSM + payload]]></ee:set-variable>
+										
+</ee:variables>
+									</ee:transform>
+								</otherwise>
+							</choice>
+						</when>
+						<otherwise>
+							<set-payload value='#[{&#10;&#10; message: "New rate inserted",&#10;&#10; data: vars.dataTreausury&#10;&#10;}]' doc:name="Set Payload" doc:id="8e51b214-1ff5-4c30-9909-92949ee8a40b" />
+					<ee:transform doc:name="Transform Message" doc:id="9be6f7c3-cb98-48a7-98c7-1f654307f798">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+}]]></ee:set-payload>
+								</ee:message>
+								<ee:variables>
+									<ee:set-variable variableName="lsInsertRates"><![CDATA[%dw 2.0
+output application/java
+---
+vars.lsInsertRates + vars.dataTreausury ]]></ee:set-variable>
+									<ee:set-variable variableName="lsResponseGSM"><![CDATA[%dw 2.0
+output application/json
+---
+vars.lsResponseGSM + payload ]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+						</otherwise>
+					</choice>
+				</foreach>
+		<ee:transform doc:name="Transform Message" doc:id="0f7669de-6b2f-4b2c-9674-3e311d8f2d5b" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.lsInsertRates]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="f8d9f5e1-bf20-4352-bdec-44c67e935823" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;CALL PUT #[payload]&quot; &#10;}]" />
+		<http:request method="POST" doc:name="SAPI GSM POST" doc:id="05f3fd34-4a1f-410a-ab93-61a755ccab61" config-ref="HTTPS_Request_configuration_GSM" path="${secure::sapiGSMConfig.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"client_secret" : p("secure::sapiGSMConfig.clientSecret"),
+	"client_id" : p("secure::sapiGSMConfig.clientID"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId
+}]]]></http:headers>
+		</http:request>
+	</sub-flow>
+	<sub-flow name="subFlowSPM"
+		doc:id="2ea1a4dd-9291-4a88-8755-b298fbce7624">
+		<try doc:name="Try" doc:id="dbd230e8-bc56-4bba-a71a-4ff6ec3418d6">
+			<set-variable value="#[[]]" doc:name="lsInsertSPM"
+				doc:id="16567ad4-956d-454b-ac6d-3d40040f6eea"
+				variableName="lsInsertSPM" />
+			<foreach doc:name="For Each"
+				doc:id="16a63424-9a8f-48e8-b35d-36b1c281eec9"
+				collection="#[vars.lsOperational]">
+				<logger level="INFO" doc:name="Logger" doc:id="da9eb5d5-c38a-4f85-9d11-8a3b7f69ba72" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+				<ee:transform doc:name="Transform Message"
+					doc:id="febcfdaa-4fcc-41c8-aa2b-a9163035b55a">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"StartDate": (payload.eff_date splitBy("T"))[0] as Date {format: 'yyyy-MM-dd'},
+	"IsoCode": payload.f_curr_code,
+	"ConversionRate": payload.rate
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value="#[payload]"
+					doc:name="dataTreausury"
+					doc:id="3a5eda06-0205-4bc6-b922-8353438c38f4"
+					variableName="dataTreausury" />
+				<http:request method="GET" doc:name="Request"
+					doc:id="79228f59-c6f9-42e0-90a2-fed3ce230240"
+					config-ref="HTTP_Request_configuration_SPM"
+					path="${secure::sapiSPMConfig.pathSelectOne}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+					<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"client_secret" : p("secure::sapiSPMConfig.clientSecret"),
+	"client_id" : p("secure::sapiSPMConfig.clientID"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+{
+	"iso_code": vars.dataTreausury.IsoCode,
+	"start_date": vars.dataTreausury.StartDate,
+	"conversion_rate": vars.dataTreausury.ConversionRate
+}]]]></http:query-params>
+				</http:request>
+				<choice doc:name="Choice"
+					doc:id="a962bd5e-e1cc-438e-984d-b5aaad903566">
+					<when expression="#[sizeOf(payload) != 0]"
+						doc:id="94479db7-8b61-417b-b42e-5686a6050266">
+						<set-payload
+							value='#[{
+&#10;	message: "Rate alredy inserted",
+&#10;	data: vars.dataTreausury
+&#10;}]'
+							doc:name="Set Payload"
+							doc:id="765bf4fc-a1e6-4a85-a43f-7b8007ee289b" />
+						<ee:transform doc:name="Transform Message"
+							doc:id="3016d1b9-d071-48d1-9907-c555defcde69">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+}]]></ee:set-payload>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="lsResponseSPM"><![CDATA[%dw 2.0
+output application/json
+---
+vars.lsResponseSPM + payload]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<logger level="INFO" doc:name="Logger" doc:id="6ad8fdeb-ddb8-4a31-94fd-fd3c938f7986" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+					</when>
+					<otherwise>
+						<set-payload
+							value='#[{
+&#10;	message: "New rate inserted",
+&#10;	data: vars.dataTreausury
+&#10;}]'
+							doc:name="Set Payload"
+							doc:id="7b9fa71a-603c-4c89-a94f-5ed5c8e7d9cd" />
+						<ee:transform doc:name="Transform Message"
+							doc:id="8df8b174-083c-4dcb-8248-3217c4a41931">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+}]]></ee:set-payload>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="lsInsertSPM"><![CDATA[%dw 2.0
+output application/json
+---
+vars.lsInsertSPM + vars.dataTreausury]]></ee:set-variable>
+								<ee:set-variable variableName="lsResponseSPM"><![CDATA[%dw 2.0
+output application/json
+---
+vars.lsResponseSPM + payload]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<logger level="INFO" doc:name="Logger" doc:id="2f99deb8-07f8-4f28-8f86-9deb6f20bb6a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+					</otherwise>
+				</choice>
+
+			</foreach>
+			<choice doc:name="Choice"
+				doc:id="2200ccbf-1615-4fa0-a341-e050f44891aa">
+				<when expression="#[sizeOf(vars.lsInsertSPM) != 0]">
+					<logger level="INFO" doc:name="Logger" doc:id="bdcc8db1-4cf3-46cd-81a3-5be20f30b03e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+					<http:request method="POST" doc:name="Request"
+						doc:id="fd73cd59-ab38-41f0-a5a0-6fe445f1af0c"
+						config-ref="HTTP_Request_configuration_SPM"
+						path="${secure::sapiSPMConfig.pathInsert}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+						<reconnect count="3" />
+						<http:body><![CDATA[#[vars.lsInsertSPM]]]></http:body>
+						<http:headers ><![CDATA[#[output application/java
+---
+{
+	"client_secret" : p("secure::sapiSPMConfig.clientSecret"),
+	"client_id" : p("secure::sapiSPMConfig.clientID"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId
+}]]]></http:headers>
+					
+</http:request>
+				</when>
+				<otherwise>
+					<logger level="INFO" doc:name="Logger" doc:id="790e5a2a-9582-4015-99c2-ab48e6edada4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+				</otherwise>
+			</choice>
+			<logger level="INFO" doc:name="Logger" doc:id="bb30b180-6aec-49f9-8c20-6322fa633cb5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+		</try>
+	</sub-flow>	
+	<sub-flow name="subFlowPapi"
+		doc:id="76d5cdab-6466-4b9f-b519-304e5d69e5de">
+		<logger level="INFO" doc:name="Logger" doc:id="1a08b4a0-ae71-4c7f-b0b2-bfa458cf7454" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;START CALL SAPI TREAUSURY&quot; &#10;}]" />
+		<http:request method="GET"
+			doc:name="Request Sapi treausuryun"
+			doc:id="1d8a3282-fa9d-4aeb-939a-bef9d4485e51"
+			config-ref="HTTPS_Request_configuration"
+			path="${secure::sapiConfig.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="4" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"client_secret" : p("secure::sapiConfig.clientSecret"),
+	"client_id" : p("secure::sapiConfig.clientID"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId
+}]]]></http:headers>
+		</http:request>
+		<ee:transform doc:name="Transform Message"
+			doc:id="cef0f3c4-cb72-40c3-9e81-a1dc1e727ec6">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload.response.*un_operational_rates map () -> {
+	"abbrv_name": $.abbrv_name,
+    "name": $.name,
+    "f_curr_code": $.f_curr_code,
+    "eff_date": if ($.eff_date != null) ($.eff_date splitBy("T"))[0] ++ "T" ++ (($.eff_date splitBy("T"))[1] splitBy("-"))[0] else "",
+    "rate": $.rate,
+    "abclist": $.abclist
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[payload]" doc:name="lsOperational"
+			doc:id="e97a1e89-f72d-4395-9659-fdd4f734be64"
+			variableName="lsOperational" />
+		<set-variable value='#[[] as Array&lt;Object&gt;]'
+			doc:name="lsResponseGSM"
+			doc:id="d6e1287b-3912-4d99-8918-b3e376b4fbd3"
+			variableName="lsResponseGSM" />
+		<set-variable value="#[[] as Array&lt;Object&gt;]"
+			doc:name="lsResponseSPM"
+			doc:id="a9885d0e-86a4-4e6e-90f2-3f8adf3005c6"
+			variableName="lsResponseSPM" />
+		<scatter-gather doc:name="Scatter-Gather"
+			doc:id="60e5598e-b925-4bf2-b41c-1b4531105f5f">
+			<route>
+				<try doc:name="Try"
+					doc:id="21b3ef5d-98e3-4511-b121-dacb4fd12cbb">
+					<logger level="INFO" doc:name="Logger" doc:id="164a3ea3-8d5e-47ba-a1e8-7a44aa9c295b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM &quot; &#10;}]" />
+					<flow-ref doc:name="Flow Reference"
+						doc:id="4d693d7e-e5dd-4d4b-9399-5de56c24d484" name="subFlowGSM" />
+					<logger level="INFO" doc:name="Logger" doc:id="fdadefea-5d1f-4e29-afe6-ec88796f7d41" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;INSERT #[vars.lsInsertRates]&quot; &#10;}]" />
+				</try>
+			</route>
+			<route>
+				<try doc:name="Try"
+					doc:id="8eabbbfc-00cc-4f80-b071-c4999cff5863">
+					<logger level="INFO" doc:name="Logger" doc:id="c4929743-bc5f-4f6b-ab4d-8131c14e58b1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;SPM&quot; &#10;}]" />
+					<flow-ref doc:name="Flow Reference"
+						doc:id="d93d8eaf-f4b7-4963-9db7-f3795f5d8666" name="subFlowSPM" />
+					<logger level="INFO" doc:name="Logger" doc:id="daaa2b90-5bc8-48b8-bb76-8f9b035ba725" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" />
+					<error-handler>
+						<on-error-continue enableNotifications="true"
+							logException="true" doc:name="On Error Continue"
+							doc:id="624183c6-1782-415c-8896-bc83f063f2ad" type="HTTP:TIMEOUT">
+							<ee:transform doc:name="Transform Message"
+								doc:id="82cadac8-30b9-45fc-98e0-ffc9ce53c811">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+{
+}]]></ee:set-payload>
+								</ee:message>
+								<ee:variables>
+									<ee:set-variable variableName="lsResponseSPM"><![CDATA[%dw 2.0
+output application/java
+---
+vars.lsResponseSPM + error.detailedDescription]]></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<logger level="INFO" doc:name="Logger" doc:id="c7de6769-c2b7-46f1-9182-a8488a3b5a3e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;ERROR PAPI:  #[payload.un_operational_rates]&quot; &#10;}]" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+			</route>
+		</scatter-gather>
+		<ee:transform doc:name="Transform Message"
+			doc:id="b565349b-1ea9-4c7b-bf97-c3cca5d34e92">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "status": "200",
+  "response": [
+  	"responseGSM": vars.lsResponseGSM,
+  	"responseSPM": vars.lsResponseSPM
+  ]
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="fb029b34-3da0-4801-87ad-486b0cc4be52" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;END CALL PAPI TREAUSURY #[payload]&quot; &#10;}]" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+ 
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="create-freight-invoice-gsm" doc:id="746b4d93-050e-4e02-bae4-8b552c2b27e2" >
+		<logger level="INFO" doc:name="start file processing" doc:id="78c3b502-e97b-4fc2-9192-7d9794bd271e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.fileName, &#10;'message': &quot;Started processing file &quot; &#10;}]" />
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;true]" doc:name="move file flag" doc:id="8a0edbdc-a0f9-4f9b-bcf0-29a3ea1b22d2" variableName="moveFileFlag"/>
+		<set-variable value="#[(vars.filename splitBy  ('__'))[1]]" doc:name="batchId" doc:id="191fb255-98df-4b8d-83fc-b4f1f440a23c" variableName="batchId" />
+		<sftp:read doc:name="read file data" doc:id="a1f6b41a-a5c6-457b-8c49-cb6c9e07b435" config-ref="Workday_SFTP" path='#[Mule::p("onenetwork.outputoutbox") ++ (vars.fileName replace ".csv.pgp" with ".csv")]' />
+		<set-variable value="#[payload]" doc:name="file content" doc:id="38e0ec95-3709-4c30-bec7-3409111fb1ea" variableName="fileContent"/>
+		<ee:transform doc:name="transform payload for GSM" doc:id="9e6d7c90-d7e8-4fd5-892a-a85486a25b0c">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/freightInvoices/create_invoice.dwl" />
+			
+</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+ 
+---
+{
+	"batchId" : vars.batchId,
+	"intId": vars.eventQueryParams.intId
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="d0736293-0223-4e92-bd35-d84f9451e262" >
+			<when expression="#[!(isEmpty(payload))]">
+				<sftp:rename doc:name="rename the file to .inprogress" doc:id="f7b80c68-c0bb-49da-8187-74879b55a060" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.outputoutbox') ++ (vars.fileName replace &quot;.csv.pgp&quot; with &quot;.csv&quot;)]" to='#[(vars.fileName splitBy(".csv"))[0] ++ ".inprogress"]' overwrite="true" />
+				<set-variable value='#[(vars.fileName splitBy(".csv"))[0] ++ ".inprogress"]' doc:name="new file name" doc:id="0ae5d8fd-4915-491b-8c4e-562b2a93a4bb" variableName="fileName" />
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	intId : p('integrationId.freightInvoices.1039'),&#10;	batchId: vars.batchId&#10;}]" doc:name="queryParams" doc:id="d680d7ce-6d40-4fa5-b0f7-6d7c9b0aef98" variableName="queryParams" />
+				<flow-ref doc:name="send records to sapi gsm" doc:id="02b486ae-4acf-45a1-bb85-608e86e238fc" name="request-sapi-gsm-genericinbound" />
+				<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: p('objecstoretypes.freightInvoices.type'),&#10;    &quot;uniquekey&quot;:  (p('objecstoretypes.freightInvoices.integrationid') ++ &quot;-&quot; ++ vars.batchId),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;intId&quot;:  p('objecstoretypes.freightInvoices.integrationid'),&#10;        &quot;batchId&quot;: vars.batchId, &#10;        &quot;fileName&quot; : vars.fileName&#10;    } &#10;}]" doc:name="prepare payload for object store" doc:id="dded6560-7a9e-410c-8a5c-f79f43f920c1" />
+				<flow-ref doc:name="store batchId in os" doc:id="9396a323-c4b3-47de-8d22-1d7b5e7b2793" name="request-post-papi-bms-objectstore" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="empty file" doc:id="9d5c38bf-0cdf-4f0c-8e37-d1556970403e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message':  vars.fileName ++ &quot; is an empty file&quot;&#10;}]"/>
+				<sftp:move doc:name="rename the file to .empty and move to processed folder" doc:id="3686fe5c-34b7-4222-af58-a324cc48b379" config-ref="Workday_SFTP" targetPath='#[p("onenetwork.processedoutone")]' renameTo='#[(vars.fileName splitBy(".csv"))[0] ++ ".empty"]' sourcePath="#[Mule::p('onenetwork.outputoutbox') ++ (vars.fileName replace &quot;.csv.pgp&quot; with &quot;.csv&quot;)]" createParentDirectories="false" overwrite="true" />
+			</otherwise>
+		</choice>
+		<error-handler>
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="daee44f6-68da-47a9-926c-0db6da04064a" >
+				<choice doc:name="check file content is null?" doc:id="5a907c17-ab1f-4422-9936-c632430563f6" >
+					<when expression="#[vars.fileContent != null]" >
+						<set-variable value="#[vars.fileContent]" doc:name="email attachment" doc:id="389b2966-5abb-492d-9ead-14691b4daf4c" variableName="emailAttachment" />
+						<set-variable value='#[vars.fileName replace ".csv.pgp" with ".csv"]' doc:name="attachment name" doc:id="0fe85456-a74d-47d8-86a4-8d9fdcbdcaa1" variableName="attachmentName" />
+					</when>
+				</choice>
+				<flow-ref doc:name="email notification freight invoices" doc:id="b11b1b3a-e824-45e0-8dc1-9e87d5dd735f" name="email-notification-freight-invoices" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="get-freight-invoice-gsm-status" doc:id="a2f13f53-d7bb-492e-9194-971ffaf17aef" >
+		<logger level="INFO" doc:name="info logger" doc:id="0c627834-ec0b-4c8f-963e-2c4a0b5f0545" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start get freight invoices status papi&quot; &#10;}]"/>
+		<set-variable value="#[output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.freightInvoices.type'),&#10;	&quot;propertyname&quot;: &quot;intId&quot;,&#10;	&quot;propertyvalue&quot;: Mule::p('objecstoretypes.freightInvoices.integrationid')&#10;}]" doc:name="query params objstore" doc:id="cec511aa-1704-4561-ba06-a230b08f786b" variableName="objstoreQueryParams"/>
+		<flow-ref doc:name="get data from object store" doc:id="1a4479ac-3e8e-491a-b8c6-04e07c141b91" name="request-get-papi-bms-objectstore"/>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="save payload into objectstorecontent" doc:id="d9e89da3-3637-480a-96b5-84fcd79189e6" variableName="objectStoreContent"/>
+		<choice doc:name="check object store contains any batchId's?" doc:id="f8eefde6-f78c-43d5-b690-e7df00711294" >
+			<when expression="#[sizeOf(vars.objectStoreContent)&gt;0]">
+				<foreach doc:name="for each batch id" doc:id="89261248-5c04-4cc7-b20d-fe34729523e3" collection="#[vars.objectStoreContent]">
+				<try doc:name="Try" doc:id="0b560511-b459-40ab-b9ee-2dfa46746e0b">
+					<ee:transform doc:name="initalize variables to null" doc:id="4dc2c4e2-80ce-44ab-98b8-513be321ce42">
+						<ee:message>
+						</ee:message>
+						<ee:variables>
+							<ee:set-variable variableName="fileContent"><![CDATA[%dw 2.0
+output application/java
+---
+null]]></ee:set-variable>
+								<ee:set-variable variableName="emailAttachment"><![CDATA[%dw 2.0
+output application/java
+---
+null]]></ee:set-variable>
+								<ee:set-variable variableName="emailAttachments"><![CDATA[%dw 2.0
+output application/java
+---
+null]]></ee:set-variable>
+								<ee:set-variable variableName="attachmentName"><![CDATA[%dw 2.0
+output application/java
+---
+null]]></ee:set-variable>
+								<ee:set-variable variableName="moveFileFlag" ><![CDATA[%dw 2.0
+output application/java
+---
+false]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+						<set-variable value='#[payload.objectproperties.fileName]' doc:name="file name" doc:id="a8794f00-647e-4cdd-9410-ab912447c53a" variableName="fileName" />
+						<set-variable value="#[payload.objectproperties.batchId]" doc:name="batchId" doc:id="457a7be2-c754-44a2-9e54-c0fd92cbe8b3" variableName="batchId" />
+						<set-variable value='#[output application/java&#10;---&#10;{&#10;	"batchId" : vars.batchId,&#10;	"intId": vars.eventQueryParams.intId&#10;}]' doc:name="query params for sapi gsm" doc:id="28ff7f14-89b8-4231-b134-0ccbe803cdab" variableName="queryParams" />
+						<set-variable value="#[payload.uid]" doc:name="uid" doc:id="05695517-a63a-4d7e-9c5f-d9dca7affbf9" variableName="uid" />
+						<flow-ref doc:name="get status from sapi gsm" doc:id="78514ec0-8f17-46b6-90bf-601c8b780ac7" name="request-sapi-gsm-genericinboundstatus" />
+					<choice doc:name="email attachment ?" doc:id="16dbd500-8efc-4fde-b5fd-a9d5c4d842b4">
+						<when expression="#[sizeOf(payload) == 0]">
+								<logger level="INFO" doc:name="no records from staging table" doc:id="0a53fc4a-29b6-4e77-b543-7fdcb631a691" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message': &quot;Did not received records from staging table&quot; &#10;}]" />
+</when>
+			<when expression='#[(payload.statusFlag contains  "F")]'>
+								<logger level="INFO" doc:name="received failed records" doc:id="d614e0eb-0583-4cab-aa2a-8ea31bc00780" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message': &quot;Received failed records from staging table&quot; &#10;}]" />
+								<set-variable value='#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;(payload filter ((item, index) -&gt; item.statusFlag == "F")) map ((item, index) -&gt; &#10;{&#10;    "BATCH_ID" : item.batchId,&#10;    "INVOICE_NUMBER" : item.invoiceNum,&#10;    "ERROR_MESSAGE" : item.errorMessage default null,&#10;    "INVOICE_LINE_NO": item.invoiceLineNo&#10;})]' doc:name="failed records" doc:id="e33f9193-000f-47d6-a441-409b0e6e8b34" variableName="failedRecords" />
+								<sftp:read doc:name="read file data" doc:id="1b4ccbfb-7302-4ae4-8c54-970e3c2ccf1c" config-ref="Workday_SFTP" path='#[Mule::p("onenetwork.outputoutbox") ++ vars.fileName]' outputMimeType="application/csv" target="fileContent"/>
+							<ee:transform doc:name="convert files to base64" doc:id="2d218818-707a-4a0e-8e7b-29cbd1befb3c">
+									<ee:message />
+									<ee:variables>
+									<ee:set-variable variableName="failedCsvFile" ><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+---
+toBase64(write (vars.failedRecords, 'application/csv'))]]></ee:set-variable>
+									<ee:set-variable variableName="convertedCsvFile" ><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+---
+toBase64(write (vars.fileContent, 'application/csv'))]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<ee:transform doc:name="convert files to base64" doc:id="09c9eb38-f465-4ee1-ab70-266c4ae0690b">
+									<ee:message />
+									<ee:variables>
+									<ee:set-variable variableName="failedCsvFile" ><![CDATA[%dw 2.0
+import fromBase64 from dw::core::Binaries
+output text/plain
+---
+fromBase64(vars.failedCsvFile)]]></ee:set-variable>
+									<ee:set-variable variableName="convertedCsvFile" ><![CDATA[%dw 2.0
+import fromBase64 from dw::core::Binaries
+output text/plain
+---
+fromBase64(vars.convertedCsvFile)]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<set-variable value='#[output application/java&#10;---&#10;{&#10;	((vars.fileName splitBy(".csv"))[0] ++ ".csv") : vars.convertedCsvFile,&#10;	("INT" ++ upper(vars.eventQueryParams.intId) ++ "_" ++ (now() as String {format : "ddMMMYYYYHHmmss"}) ++ ".csv"): vars.failedCsvFile&#10;}]' doc:name="emailAttachments" doc:id="e8fd4287-6d0e-430b-86de-0578b94299d5" variableName="emailAttachments" />
+								<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;true]" doc:name="move file flag" doc:id="468760d1-b2c2-455c-bbd6-af996b11161f" variableName="moveFileFlag"/>
+								<flow-ref doc:name="email notification freight invoices" doc:id="1fa2dbf2-591a-4d81-9663-d1a4976f3cf2" name="email-notification-freight-invoices" />
+							<set-variable value="#[output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.freightInvoices.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.freightInvoices.action'),&#10;	&quot;propertyvalue&quot;: vars.uid&#10;}]" doc:name="query params for object store" doc:id="8813feb3-a9f2-4319-b8ee-a325bf6e5316" variableName="objstoreQueryParams" />
+							<flow-ref doc:name="delete batchId from os" doc:id="4d1c06b1-6bb6-447c-ac53-8faf2e6dcbd3" name="request-delete-papi-bms-objectstore" />
+			
+ 
+</when>
+						<when expression='#[(payload.statusFlag contains  "N")]'>
+							<logger level="INFO" doc:name="status is not updated to staging table" doc:id="3fb025ae-62bb-489d-84bc-4527c087819e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message': &quot;Status of records not updated to staging table yet&quot; &#10;}]" />
+						</when>
+						<otherwise>
+							<logger level="INFO" doc:name="no email logger" doc:id="29ab44d6-9bdf-4a2f-aad9-ef3b4027ff35" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.batchId, &#10;'message': &quot;no failures received&quot; &#10;}]" />
+							<sftp:move doc:name="rename the file and move to processed folder" doc:id="cf960715-8177-4a66-853d-dfc1c05c2a33" config-ref="Workday_SFTP" targetPath='#[p("onenetwork.processedoutone")]' renameTo='#[(vars.fileName splitBy(".inprogress"))[0] ++ ".processed"]' sourcePath="#[Mule::p('onenetwork.outputoutbox') ++ vars.fileName]" createParentDirectories="false" overwrite="true" />
+							<set-variable value="#[output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.freightInvoices.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.freightInvoices.action'),&#10;	&quot;propertyvalue&quot;: vars.uid&#10;}]" doc:name="query params for object store" doc:id="5e5098e7-5a09-493c-a258-d74d6858b45e" variableName="objstoreQueryParams" />
+							<flow-ref doc:name="delete batchId from os" doc:id="19b376c0-f5a4-470a-9e5d-b363a6ecd772" name="request-delete-papi-bms-objectstore" />
+					
+ 
+</otherwise>
+		</choice>
+						<error-handler>
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="285da24e-721d-4979-a90f-8f4e57b733b4">
+								<try doc:name="Try" doc:id="13785b7f-01c4-4712-8c04-71b1dd550e31">
+									<sftp:read doc:name="read file data" doc:id="b29c5547-ca8d-432e-807d-98141936d74b" config-ref="Workday_SFTP" path='#[Mule::p("onenetwork.outputoutbox") ++ (vars.fileName replace ".csv.pgp" with ".csv")]' target="fileContent"/>
+								<error-handler>
+										<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b1463f61-71c0-4831-869f-c97b4476b642">
+											<logger level="INFO" doc:name="Failed while reading file from sftp" doc:id="89f8bafd-a7c8-4328-8f7b-d0a10664db8e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed while reading file from SFTP: &quot; ++ (vars.fileName default &quot;&quot;) &#10;}]" />
+										</on-error-continue>
+									</error-handler>
+								</try>
+								<choice doc:name="check file content is null?" doc:id="ea84cc33-2691-40ce-8c80-f5fa294a5c5e">
+									<when expression="#[vars.fileContent != null]">
+										<set-variable value="#[vars.fileContent]" doc:name="email attachment" doc:id="6cd69d37-c5ec-4f53-809b-3c6a04ded305" variableName="emailAttachment" />
+										<set-variable value='#[(vars.fileName splitBy(".csv"))[0] ++ ".csv"]' doc:name="attachment name" doc:id="09645dd6-738c-45d2-82d8-242ec80e7b82" variableName="attachmentName" />
+ 
+									</when>
+								</choice>
+								<flow-ref doc:name="email notification freight invoices" doc:id="cd4b5c40-443f-43fd-8bf0-25dfcf6c1e36" name="email-notification-freight-invoices" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+				</foreach>
+</when>
+			<otherwise >
+				<logger level="INFO" doc:name="info logger" doc:id="b4bc58b1-f592-4a07-8b4c-4c68c133e022" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Object store does not contain batchIds&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "status" : "success"&#10;}]' doc:name="response payload" doc:id="23846cd7-bc05-4afd-837a-3866acde2aca" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="cf954d3a-9a37-4243-932a-797367573a8a" >
+				<flow-ref doc:name="email notification freight invoices" doc:id="917a3e50-bcd9-410b-8ae1-39d9fea7ac51" name="email-notification-freight-invoices"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="email-notification-freight-invoices" doc:id="1ed3ca77-b80c-4f96-883c-cc7057a20241" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ Mule::p('integrationId.freightInvoices.1039') ++ &quot;] [Freight Invoice] [ERROR]&quot;]" doc:name="email subject" doc:id="6611af23-d143-49ef-8f8a-a2c8852b6276" variableName="emailSubject" />
+		<set-variable value="${email.freightInvoices.fromAddress}" doc:name="email from address" doc:id="7bb4eea9-cc27-4dee-87d4-58be09317b8d" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.freightInvoices default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="f8c8d746-0d41-4904-ad82-f33f8dc9b467" variableName="toAddress" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	notificationCategory: "Error",&#10;	integrationId: "1039",&#10;	integrationAction: "Sync Freight Invoices from ONE to GSM",&#10;	messageInfo: "Job has been failed with errors",&#10;	messageDetails: (error.description default ""),&#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;" &#10;	 ++ "&lt;br&gt;Batch Id: " ++ (vars.batchId default ""),&#10;	fileName: "/papi-connectors-core-hq/implementation/src/main/mule/freightInvoices/freightInvoices.xml",&#10;	messageUniqueId: "d3c774b2-dc57-48ba-978b-52ae02370c98",&#10;	"filePath" : (if(vars.fileName != null)&#10;				 (p("onenetwork.outputoutbox") ++ ((vars.fileName splitBy(".csv"))[0] ++ ".error"))&#10;				  else&#10;                 "Error occurred before file processing started")&#10;}]' doc:name="email content details" doc:id="f0dd8dba-dd51-494a-8bca-4a21e71c5940" variableName="emailContentDetails"/>
+		<ee:transform doc:name="create email body" doc:id="597ff001-fef0-436f-b973-500d2d594cbe" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="e05857de-d78e-40fd-bcc5-f040ca945595" name="sendEmail" />
+		<choice doc:name="move file?" doc:id="a6a678b1-0197-4662-acb8-531bab182d1f" >
+			<when expression="#[vars.fileName != null and vars.moveFileFlag]" >
+				<sftp:move doc:name="rename and move the file to results folder" doc:id="4f9286e6-c0a2-4034-b1bc-625c9754462d" config-ref="Workday_SFTP" sourcePath="#[Mule::p('onenetwork.outputoutbox') ++ (vars.fileName replace &quot;.csv.pgp&quot; with &quot;.csv&quot;)]" targetPath='#[p("onenetwork.processedoutone")]' createParentDirectories="false" overwrite="true" renameTo='#[(vars.fileName splitBy(".inprogress"))[0] ++ ".error"]' />
+			</when>
+		</choice>
+	</sub-flow>
+</mule>

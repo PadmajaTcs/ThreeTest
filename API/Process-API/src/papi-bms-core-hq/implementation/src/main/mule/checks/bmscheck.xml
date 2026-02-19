@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:cloudhub="http://www.mulesoft.org/schema/mule/cloudhub"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" 
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/cloudhub http://www.mulesoft.org/schema/mule/cloudhub/current/mule-cloudhub.xsd">
+	<flow name="bmscheckFlow" doc:id="bb6100b6-f451-4d51-9784-873fbb812f14" >
+		<logger level="INFO" doc:name="Start BMS Check" doc:id="49fa0dc3-bd4d-4833-a32f-48617d3f8d30" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start BMS Check&quot; &#10;}]" />
+		<set-variable value="#['spm']" doc:name="Set variable system name" doc:id="28716553-8870-47ba-81f0-493b94260f2a" variableName="systemNameIntegration"/>
+		<flow-ref doc:name="Test Secured Property" doc:id="af04d871-eddb-49f3-8b19-94e8f2db853b" name="bmscheckFlow_readsecuredproperty"/>
+<!-- [STUDIO:"call tokenmgtflow"]		<flow-ref doc:name="call tokenmgtflow" doc:id="7ca493b3-599e-46b3-8d75-4b48ab14354a" name="delme-testgenericflowFlow" /> [STUDIO] -->
+		<choice doc:name="Choice" doc:id="1f7dac4c-319c-4f2c-9b08-a9f19075726b" >
+			<when expression='#["connections" == vars.eventQueryParams.action]'>
+				<flow-ref doc:name="Test Connection for sapi-salesforce-core-hq (connectionstatus, connectionpayload)" doc:id="93100e63-6fd0-4508-aff7-e0ff9a014e0b" name="bmscheckFlow_testConnection_sapisalesforce" />
+				<flow-ref doc:name="Test Connection for sapi-gsm-core-hq (connectionstatus2, connectionpayload2)" doc:id="a33a19b0-416a-4252-81af-e14397b80bad" name="bmscheckFlow_testConnection_sapigsm" />
+				<flow-ref doc:name="Test Connection for sapi-workday-core-hq (connectionstatus3, connectionpayload3)" doc:id="a104bd3b-ef62-4a4e-99cf-431d053f7471" name="bmscheckFlow_testConnection_sapiworkday" />
+				<flow-ref doc:name="Test Connection for papi-bms-scheduler-hq (connectionstatus4, connectionpayload4)" doc:id="0fbea889-7c60-4e1b-972d-1c7f7ba6379f" name="bmscheckFlow_testConnection_papischeduler" />
+				<flow-ref doc:name="Test Connection for sapi-ext-core-hq (connectionstatus6, connectionpayload6)" doc:id="aae761c4-7100-40be-a1ff-855ef59b3648" name="bmscheckFlow_testConnection_sapiextsys" />
+			</when>
+			<otherwise >
+				<set-variable value='#["Not tested"]' doc:name="connectionstatus" doc:id="bffad6fa-1d99-4cd2-b9d2-1d38e12cc79a" variableName="connectionstatus" />
+				<set-variable value='#["Not tested"]' doc:name="connectionstatus2" doc:id="f6f87ca0-c6fc-47db-8dad-6c58a8b38ebf" variableName="connectionstatus2" />
+				<set-variable value='#["Not tested"]' doc:name="connectionstatus3" doc:id="804e6a0e-b2d9-42bb-befc-df9e1c096278" variableName="connectionstatus3" />
+				<set-variable value='#["Not tested"]' doc:name="connectionstatus4" doc:id="c575d4d9-ac13-4bee-8677-4ea2160eec2f" variableName="connectionstatus4" />
+				<set-variable value='#["Not tested"]' doc:name="connectionstatus6" doc:id="a2791279-cc7c-4650-9fb5-42aa8c4870dc" variableName="connectionstatus6" />
+			</otherwise>
+		</choice>
+		<choice doc:name="Choice" doc:id="c26db5e2-2949-43d4-ae88-39af94cbf2db" >
+			<when expression='#["yes" == vars.eventQueryParams.email]'>
+				<flow-ref doc:name="sendEmail (connectionstatus5)" doc:id="08cd6547-47be-456f-acd5-020edaa66117" name="bmscheckFlow_testConnection_email" />
+				<flow-ref doc:name="check notification (notificationvariable)" doc:id="55ce37ab-84b6-476e-8efc-66488dbba87e" doc:description="5-Jan-23: We do not use anymore cloudhub. We will use email through sendgrid" name="bmscheckFlow_checknotification" />
+			</when>
+			<otherwise >
+				<set-variable value='#["Not tested"]' doc:name="Set connectionstatus5" doc:id="2e2fbaa1-3c2b-48d1-8d24-5e3475f17259" variableName="connectionstatus5" />
+				<set-variable value='#["Not tested"]' doc:name="Set notificationvariable" doc:id="a05929dd-14b8-4224-8dbb-b436b13e8770" variableName="notificationvariable" />
+			</otherwise>
+		</choice>
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	APIName: &quot;papi-bms-core-hq&quot;,&#10;    APIPhase: &quot;phase 3.0&quot;,&#10;	DateTime: now() &gt;&gt; &quot;Europe/Paris&quot;,&#10;	ReadSecuredProperty: vars.securedpropvalue,&#10;	CheckSAPISalesforce: vars.connectionstatus,&#10;	CheckSAPIGSM: vars.connectionstatus2,&#10;	CheckSAPIWD: vars.connectionstatus3,&#10;	CheckSAPIEXTSYS: vars.connectionstatus6,&#10;	CheckPAPIScheduler: vars.connectionstatus4,&#10;	CheckSendGrid: vars.connectionstatus5,&#10;	CheckCloudHubNotification: vars.notificationvariable,&#10;	Env: Mule::p('mule.env'),&#10;	Action: vars.eventQueryParams.action,&#10;	CheckSAPISalesforceDetails: vars.connectionpayload,&#10;	CheckSAPIGSMDetails: vars.connectionpayload2,&#10;	CheckSAPIWDDetails: vars.connectionpayload3,&#10;	CheckSAPIEXTSYSDetails: vars.connectionpayload6,&#10;	CheckPAPISchedulerDetails: vars.connectionpayload4,&#10;	GlobalConfig: vars.globalconfigvariable&#10;}]" doc:name="Set Payload" doc:id="fba47eb6-3460-48fd-bb6f-6f04315c6121" />
+<!-- [STUDIO:"Build info to be loged in Azure Table"]		<ee:transform doc:name="Build info to be loged in Azure Table" doc:id="89d48d97-eff7-451f-9268-37ea1d6db1ec" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "128",
+	"action": "call one HR",
+	"status": "failed",
+	"logpayload": true,
+	"message": ""
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+<!-- [STUDIO:"Add record in Azure Table"]		<flow-ref doc:name="Add record in Azure Table" doc:id="e3fb0d7d-6eb0-40c5-a0a6-5c8471ce267c" name="azurestorageFlow" /> [STUDIO] -->
+<!-- [STUDIO:"Build info to be loged in Azure Table1"]		<ee:transform doc:name="Build info to be loged in Azure Table1" doc:id="1de8c664-d1bf-4443-91ae-dce3d49514fe">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "22",
+	"action": "Clear check",
+	"status": "success",
+	"logpayload": false,
+	"message": "All good!"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+<!-- [STUDIO:"Add record in Azure Table1"]		<flow-ref doc:name="Add record in Azure Table1" doc:id="0aad00cf-95ff-40e0-9f88-b78387255d6f" name="azurestorageFlow" /> [STUDIO] -->
+		<logger level="INFO" doc:name="End BMS Check" doc:id="857c90e4-5e9f-4d9c-9ecc-08ad385e5728" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End BMS Check&quot; &#10;}]" />
+	
+</flow>
+	<flow name="bmscheckFlow_readsecuredproperty" doc:id="c3a350f2-f872-4dd7-a6de-adbd7d59e31b" >
+		<set-variable value='#[Mule::p("secure::papi.bmsCore.config.appname")]' doc:name="Set Variable" doc:id="24fae9cb-ca18-40ff-849f-87f3088c5374" variableName="securedpropvalue"/>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="4aee0402-af00-4aea-bcc8-4f25b29ed6e8" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="8babfccd-8756-48eb-8acf-7ee2830458ba" variableName="securedpropvalue" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_testConnection_sapisalesforce" doc:id="baf351ec-6aae-470a-a2f3-858ae8a407be" >
+		<http:request method="GET" doc:name="test call sapi-salesforce-core-hq" doc:id="27b34914-f900-45e4-a843-6e82e3927be0" config-ref="HTTP_Request_configuration_SAPI_SALESFORCE" path="${sapi.salesforce.resources.bmscheck.path}">
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	"systemName": vars.systemNameIntegration
+}]]]></http:query-params>
+		</http:request>
+<!-- [STUDIO:"test call sapi-salesforce-core-hq1"]		<http:request method="GET" doc:name="test call sapi-salesforce-core-hq1" doc:id="09fbeac0-4895-4eac-8d4d-1df7649ef21b" config-ref="HTTP_Request_configuration_SAPI_SALESFORCE" path="/bmscheck">
+			<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"action" : vars.eventQueryParams.action
+}]]]></http:query-params>
+		</http:request> [STUDIO] -->
+		<set-variable value='#["OK"]' doc:name="Set Variable" doc:id="093d3b03-b437-4988-b5a1-c121f80334dc" variableName="connectionstatus"/>
+		<set-variable value='#[payload]' doc:name="Set Variable" doc:id="c36e1943-0b00-4b9d-99c9-71d5b56219eb" variableName="connectionpayload" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ea3ef298-aaaf-432f-84a7-f4a4326416a1" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="1f3272cc-81be-494f-99c4-830fb9c43c0a" variableName="connectionstatus" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	Error: "Error while calling sapi-salesforce-core-hq - check the logs"&#10;}]' doc:name="Set Variable" doc:id="6a6b2b27-9d25-4d99-9681-a8a8fefd35ed" variableName="connectionpayload" />
+				<logger level="ERROR" doc:name="Log error description" doc:id="5c631f66-1041-44c4-b9ec-70e4f8276263" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			
+</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_testConnection_sapigsm" doc:id="f608b52d-401b-44f5-9188-dfe104985eb6" >
+		<http:request method="GET" doc:name="test call sapi-gsm-core-hq" doc:id="85348f1b-8994-4d47-b970-26a3efbed1f7" config-ref="HTTP_Request_configuration_SAPI_GSM" path="${sapi.salesforce.resources.bmscheck.path}">
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+		</http:request>
+<!-- [STUDIO:"test call sapi-gsm-core-hq1"]		<http:request method="GET" doc:name="test call sapi-gsm-core-hq1" doc:id="b796720b-08e2-493a-ae92-ad87038356ff" config-ref="HTTP_Request_configuration_SAPI_GSM" path="/bmscheck">
+			<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"action" : vars.eventQueryParams.action
+}]]]></http:query-params>
+		</http:request> [STUDIO] -->
+		<set-variable value='#["OK"]' doc:name="Set Variable" doc:id="a26f2304-f071-4b9f-97d5-70ab92a28241" variableName="connectionstatus2"/>
+		<set-variable value="#[payload]" doc:name="Set Variable" doc:id="c62becf0-1667-4509-bd0d-791e3f8b667f" variableName="connectionpayload2" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ec9dfb3a-0622-4e07-8b7d-1d4aaeebb8d1" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="04862f8a-6d75-4cff-a3f7-87858a26fbcd" variableName="connectionstatus2" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	Error: "Error while calling sapi-gsm-core-hq - check the logs"&#10;}]' doc:name="Set Variable" doc:id="f2a79614-10ae-4988-89f9-b65e7321c38d" variableName="connectionpayload2" />
+				<logger level="ERROR" doc:name="Log error description" doc:id="97a4fa20-43b7-4fb4-b3b3-db9e87e741ca" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			
+</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_testConnection_sapiworkday" doc:id="adf35952-71fb-4b1b-b299-fdb55d9f31e7" >
+		<http:request method="GET" doc:name="test call sapi-one-core-hq" doc:id="8eab6b73-0041-4aa0-b357-5cc5fbc02022" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.salesforce.resources.bmscheck.path}" >
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+		</http:request>
+<!-- [STUDIO:"test call sapi-one-core-hq1"]		<http:request method="GET" doc:name="test call sapi-one-core-hq1" doc:id="c2450c6f-1de6-4d5a-aa5c-bebd7cf35fbb" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="/bmscheck">
+			<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"action" : vars.eventQueryParams.action
+}]]]></http:query-params>
+		</http:request> [STUDIO] -->
+		<set-variable value='#["OK"]' doc:name="Set Variable" doc:id="7627d0f3-8f5a-436c-a8cb-8d068b6acd72" variableName="connectionstatus3" />
+		<set-variable value="#[payload]" doc:name="Set Variable1" doc:id="525d159e-0282-4838-851b-4421dabfa391" variableName="connectionpayload3" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="aebec10b-c7d1-4dd9-bd41-8daa6d79d596" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="ca3870a6-536a-471b-8009-62b2efbc5495" variableName="connectionstatus3" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	Error: "Error while calling sapi-workday-core-hq - check the logs"&#10;}]' doc:name="Set Variable1" doc:id="a3306822-ce2c-4985-b75f-bf18a0859af0" variableName="connectionpayload3" />
+				<logger level="ERROR" doc:name="Log error description" doc:id="aadc04b3-8941-4747-ab1b-149a699a7453" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_testConnection_papischeduler" doc:id="c70eb8a9-bf48-41c7-b8f1-94b047d418c0" >
+		<http:request method="GET" doc:name="test call papi-scheduler-hq" doc:id="fa971ffc-15f8-4b42-ab30-109084336687" config-ref="HTTP_Request_configuration_PAPI_SCHEDULER" path="${sapi.salesforce.resources.bmscheck.path}" >
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<set-variable value='#["OK"]' doc:name="Set Variable" doc:id="fc5c064b-2dff-498b-9e5a-6dbe1b2de34b" variableName="connectionstatus4" />
+		<set-variable value="#[payload]" doc:name="Set Variable1" doc:id="752eca1e-dc3d-4d28-b67a-9507e93cc955" variableName="connectionpayload4" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="81a42b7e-b075-455c-8ffc-4ffdba879976" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="a840b4b6-953a-4d24-b412-c74445671917" variableName="connectionstatus4" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	Error: "Error while calling papi-bms-scheduler-hq - check the logs"&#10;}]' doc:name="Set Variable1" doc:id="c59fa91d-535c-4d54-94fc-a02de7192a94" variableName="connectionpayload4" />
+				<logger level="ERROR" doc:name="Log error description" doc:id="134af466-aa51-470c-9581-aa428746b975" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_testConnection_email" doc:id="e63642c5-3262-4b0a-b437-43c49905e9c8" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Test email BMS Check for papi-bms-core&quot;]" doc:name="emailSubject" doc:id="d4f98b59-4839-4123-a6cb-4c98e7f4c2df" variableName="emailSubject" />
+				<set-variable value="#[vars.globalconfigvariable.BMSCheck.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="a81a0e9b-be6f-4f41-87b6-8ef7fe496651" variableName="toAddress" />
+				<set-variable value="${email.bmscheck.fromaddress}" doc:name="emailFromAddress" doc:id="983456d0-b9f8-4730-9a0a-b06b16fbff2e" variableName="fromAddress" />
+				<ee:transform doc:name="Transform Message" doc:id="981a45f8-f1fb-4ec0-bccc-57833e543445">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContent"><![CDATA[%dw 2.0
+output text/plain
+---
+"environment:" ++ Mule::p('mule.env') ++ "<br>
+filename: /papi-bms-core-hq/src/main/mule/checks/bmscheck.xml<br>
+message: No error reported during the BMS check"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+<!-- [STUDIO:"emailContent"]		<set-variable value='Test email BMS Check for papi-bms-scheduler' doc:name="emailContent" doc:id="b9c3c207-bcfc-4a7b-b8d4-03591106ae19" variableName="emailContent" /> [STUDIO] -->
+				<flow-ref doc:name="sendEmail" doc:id="ca6e57b3-cce2-4624-8394-397cc52b411a" name="sendEmail" />
+		<set-variable value='#[payload]' doc:name="Set connectionstatus5" doc:id="53c865e6-a945-4d7e-bf08-d77cd7befe57" variableName="connectionstatus5" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="debccd4f-c2de-4b87-9cd8-c00527370773" >
+				<set-variable value='#["ERROR"]' doc:name="Set connectionstatus5" doc:id="eaaca3a3-ab1b-47ed-a9cb-746c036a3fa9" variableName="connectionstatus5" />
+				<logger level="ERROR" doc:name="Log error description" doc:id="04c966db-bc75-46e2-88ca-da770dd1ec36" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_checknotification" doc:id="4a208763-8196-4ca9-afff-05230b4f5dc0" doc:description="5-Jan-23: We do not use anymore cloudhub. We will use email through sendgrid">
+			<set-variable value='#["OK"]' doc:name="Set notificationvariable" doc:id="1fec0c1c-80ae-4ab3-a99b-31ae1cd01d5d" variableName="notificationvariable" />
+		<cloudhub:create-notification domain="${cloudhub.domain}" doc:name="Create Notification" doc:id="898e1b6e-95a0-431e-b6ad-4943daf6b4db" config-ref="CloudHub_Config" priority="ERROR" transactionId="#[uuid()]">
+			<cloudhub:message ><![CDATA[#["ERROR_SENDING_EMAIL_WITH_SENDGRID : This is a test message to confirm that the notifications are working fine from MuleSoft. There is no issue with SendGrid. No action required. Environment:" ++ Mule::p('mule.env')]]]></cloudhub:message>
+		</cloudhub:create-notification>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="6a7895c1-5f6e-4979-b8ce-68fbdfe2f12a" >
+				<set-variable value='#["ERROR"]' doc:name="Set notificationvariable" doc:id="4452dfc9-5965-4c48-ae33-1e2bb6979e62" variableName="notificationvariable" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+<flow name="bmscheckFlow_testConnection_sapiextsys" doc:id="c529e47a-4c90-41f9-8240-9ab4660d5666" >
+		<http:request method="GET" doc:name="test call sapi-extsys-hq" doc:id="10056d2a-8b5e-4a5a-91a4-c5e5d3762bc7" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.salesforce.resources.bmscheck.path}" >
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<set-variable value='#["OK"]' doc:name="Set connectionstatus6" doc:id="c14502f8-30cd-4df7-a988-769a05b3d1be" variableName="connectionstatus6" />
+		<set-variable value="#[payload]" doc:name="Set connectionpayload6" doc:id="7e871ba3-7c9d-425e-9b7f-6d213c940cc3" variableName="connectionpayload6" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="41eb23c2-ec61-4cd6-9eae-0c882cdb9465" >
+				<set-variable value='#["ERROR"]' doc:name="Set connectionstatus6" doc:id="610d1bfe-f2b8-43ee-8107-03c78c329ba9" variableName="connectionstatus6" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	Error: "Error while calling sapi-extsys-hq - check the logs"&#10;}]' doc:name="Set connectionpayload6" doc:id="40abdce2-2d43-4fed-9a05-7e75aaa3a95f" variableName="connectionpayload6" />
+				<logger level="ERROR" doc:name="Log error description" doc:id="19621e54-25cb-45bc-8506-579da3c4cc25" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

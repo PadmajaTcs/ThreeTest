@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="workday-business-process-step-update" doc:id="b31a4226-0d22-44cf-b76c-f6257c772f24" >
+		<until-successful doc:name="Until Successful" doc:id="3ac2ce31-dd92-4116-a7c3-05bdb0fd89b7" maxRetries="#[Mule::p('workday.updateWdBpStepGeneric.untilSuccessful.retries') as Number]" millisBetweenRetries="#[Mule::p('workday.updateWdBpStepGeneric.untilSuccessful.wait') as Number]">
+			<try doc:name="Try" doc:id="8d72dec6-11f5-4731-b4e2-90011c292dcc">
+			<http:request method="POST" doc:name="post update workday business process step" doc:id="41ebacb5-6352-4b8b-b232-1a32eaa33852" config-ref="HTTP_Request_Workday_WebService" path="${workday.updateWdBpStepGeneric.path}">
+		<reconnect count="3" />
+					<http:body><![CDATA[#[vars.bpStepRequest]]]></http:body>
+				</http:request>
+				<error-handler>
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="fda4d590-e68d-4030-8733-8dc7e5de6b81">
+					<set-variable value='#[((error.errorMessage.payload.Envelope.Body.Fault.faultstring as String default error.description) default "unknown error")]' doc:name="bp step error response" doc:id="606e1dc4-7d63-461b-a8d8-9cb2704ac37b" variableName="bpStepErrorResponse"/>
+				</on-error-propagate>
+			</error-handler>
+		</try>
+		</until-successful>
+	</sub-flow>
+	<flow name="update-wd-bp-step-generic-flow" doc:id="6b2107af-fdec-47fd-b0e4-dfaf93e15619" >
+		<logger level="INFO" doc:name="start flow update workday business process step generic" doc:id="592a411c-c47f-49f7-8e66-ee5c88a2c83f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;update workday business process step generic Flow start&quot; &#10;}]" />
+		<ee:transform doc:name="query params" doc:id="986fd48f-8639-4382-8339-47cc0ff294d8">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.intId]]></ee:set-variable>
+				<ee:set-variable variableName="transactionName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName]]></ee:set-variable>
+				<ee:set-variable variableName="originalPayload" ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;readUrl("classpath://dwl/mapping/updatewdbpstepgeneric/" ++ vars.intId ++ "/" ++ vars.transactionName ++ "_request_mapping.dwl", "text/plain")]' doc:name="request body for workday" doc:id="5ee75350-efa0-4969-a0c0-d4b3fe6065b5" variableName="requestBody" />
+		<set-variable value="#[[]]" doc:name="workday response" doc:id="a3a29397-de43-45d8-9c71-2a573e75f35f" variableName="workdayResponse" />
+		<set-variable value="#[[]]" doc:name="bp step error response" doc:id="a59de989-f412-4b63-b469-4a5a5573a58d" variableName="bpStepErrorResponse"/>
+		<foreach doc:name="for each record" doc:id="c60171b6-4993-4168-ae73-5257b0634c90" collection="#[payload]">
+			<ee:dynamic-evaluate doc:name="dynamic evaluate payload in workday format" doc:id="f7f28514-4b1f-43b1-8080-133302c7fc54" expression="#[vars.requestBody]" target="bpStepRequest"/>
+			<try doc:name="Try" doc:id="02c12133-6344-43f1-8095-e102de310f26" >
+				<set-variable value="#[payload]" doc:name="store current payload" doc:id="56ff815f-69b2-4f5c-8783-3f9f60468b7b" variableName="requestPayload"/>
+				<flow-ref doc:name="call workday business process step update api" doc:id="24157c88-2f9e-4814-9a40-15c731d77d51" name="workday-business-process-step-update" target="bpStepResponse"/>
+				<ee:transform doc:name="workday success response" doc:id="497c458d-0ac8-4550-8044-f00d3b8a96f6">
+			<ee:message>
+			</ee:message>
+				<ee:variables>
+						<ee:set-variable resource="dwl/mapping/updatewdbpstepgeneric/workday_success_response.dwl" variableName="workdayResponse" />
+				</ee:variables>
+		</ee:transform>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b2e4fa27-e139-4f29-a8cb-c22d56ec3e36" >
+						<ee:transform doc:name="workday error response mapping" doc:id="bf594ac3-b108-4fa1-bff6-49cd2bf75111" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable resource="dwl/mapping/updatewdbpstepgeneric/workday_error_response.dwl" variableName="workdayResponse" />
+							</ee:variables>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</foreach>
+		<set-payload value="#[vars.workdayResponse]" doc:name="set response payload" doc:id="9c9e0d4e-0166-4f4c-9919-fdf44f0ce6bc" />
+		<logger level="INFO" doc:name="end logger for workday call" doc:id="ee57fd31-c013-4088-b987-71e606a7967a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call. Response is &quot; ++ write(payload, &quot;application/json&quot;) &#10;}]" />
+	</flow>
+</mule>

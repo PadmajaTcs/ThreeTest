@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:batch="http://www.mulesoft.org/schema/mule/batch"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"  xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+	<sub-flow name="syncDangerPayAreas-flow" doc:id="831c6b41-8828-42eb-8df0-97ac030b7424" >
+		<logger level="INFO" doc:name="Start sync danger pay areas" doc:id="2c1712df-6077-4d4d-8bf6-3775f86250d1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sync danger pay areas&quot; &#10;}]" />
+		<try doc:name="Try" doc:id="ef66ee6c-0b6c-45ce-bce3-61084e0ba43b" >
+			<http:request method="POST" doc:name="Request to call syncGradedEmergencies papi" doc:id="90171ea1-d11e-4f03-9a8c-c00bebee3c49" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.dangerpayareas.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+				<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+payload default {}]]]></http:body>
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+			<set-variable value='#[%dw 2.0&#10;output application/csv quoteValues=true,header=true,separator=","&#10;---&#10;payload]' doc:name="Email attachment" doc:id="51262bc2-4aa9-42c3-a226-4fd88d3fa5c2" variableName="emailAttachment" />
+			<set-variable value='#["INT-351-report.txt"]' doc:name="Attachment name" doc:id="993e41be-f376-4efc-b069-22a58f204a6b" variableName="attachmentName" />
+			<flow-ref doc:name="Send email" doc:id="a7a29320-4d9e-4c1f-9e24-f7654ae0109a" name="sync-dangerpayareas-flow" />
+			<error-handler >
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="96901136-b731-40f3-8aa8-0b6d5b465f79" >
+					<flow-ref doc:name="Flow Reference" doc:id="5d25b9c1-943e-43b1-ae53-b3490f9f67f6" name="icsc2sap-errorFlow"/>
+				</on-error-propagate>
+			</error-handler>
+		</try>
+		<logger level="INFO" doc:name="Stop sync danger pay areas" doc:id="bd381200-dbf8-487b-8bb3-aa7d30c3ea75" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Stop sync danger pay areas&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="sync-dangerpayareas-flow" doc:id="f5a31a79-5926-4836-8a57-1e2e7c02e679" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Icsc2Sap] [Int# 351] [Success]&quot;]" doc:name="Email subject" doc:id="77dcf75a-8e6b-4d42-bea5-f0b036631d57" variableName="emailSubject" />
+		<set-variable value="${email.syncdangerpayareas.fromaddress}" doc:name="Email from address" doc:id="797b1bd5-d58b-411e-9812-15ef5ef049d7" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.SAP.syncDangerPayAreasNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="Email to address" doc:id="620fcb17-057f-4bd2-943e-fbb4c09a856d" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="9e5bda08-e32b-4fb2-88a9-7578e4285005" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/dangerpayareas/SuccessEmail.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email response" doc:id="e4481bde-eeed-4235-8896-ab70573fd61f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Send email response" doc:id="38594977-8527-4dc6-903d-959ddbc2a7ae" name="sendEmail" />
+	</sub-flow>
+</mule>

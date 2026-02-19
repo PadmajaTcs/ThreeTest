@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="sync-workerdataFlow" doc:id="151c1fd5-f0d6-4e0c-9b1d-3a9050c5f9de" >
+		<set-variable value='#[Mule::p("integrationname.workerdata")]' doc:name="integrationid" doc:id="99c9e93d-a9b1-4d66-a69c-cd20d1f9b36a" variableName="integrationid" />
+		<set-variable value="Contact" doc:name="spmObjectType" doc:id="cc4fb028-5e04-4de4-95a8-6028b963cacd" variableName="spmObjectType" />
+		<set-variable value="External_ID__c" doc:name="spmExternalId" doc:id="316ca688-0789-4ee2-88ad-97e633ff7ce7" variableName="spmExternalId" />
+		<set-variable value="${file::dwl/mapping/workday2spm/workerdata/workerdata.dwl}" doc:name="mappingLogic" doc:id="5680ecea-490b-4d19-926f-aa0df22d6153" variableName="mappingLogic" />
+		<set-variable value="aggregate-worker-data" doc:name="workdayFlow" doc:id="c6320e88-a976-484b-af1d-33d76fd841a9" variableName="workdayFlow" />
+		<set-variable value="spm" doc:name="systemName" doc:id="2a4bc0cb-96ce-4c34-8ed3-d53ff0191991" variableName="systemName" />
+		<flow-ref doc:name="Generic batch process" doc:id="2cd419aa-fc1c-49b6-90b8-84e486568d0a" name="generic-workday-batch-process" />
+	</flow>
+	<sub-flow name="aggregate-worker-data" doc:id="85ab95d6-a369-449c-aa41-b026cc5ca536" >
+		<flow-ref doc:name="Query SF Accounts" doc:id="85c38f52-808b-4bbd-9789-08cdccc979f4" name="query-salesforce-accounts" target="sfAccounts"/>
+		<set-variable value="1" doc:name="page" doc:id="b85f097f-3e73-4829-829a-24ca9e1c360f" variableName="page" />
+		<ee:transform doc:name="Set sql params" doc:id="f0eba465-7b8f-4453-b981-431f447a107e" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="params" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: "int126",
+    page: vars.page,
+    pageSize: p("workerdata.sql.pageSize"),
+	workerType: "spm",
+	workerData: "fullData",
+	disablemasking: "yes"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Before first sql call" doc:id="5feed3f4-c506-4daf-806f-a97c684055d9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before first get organization daily call&quot;&#10;}]" />
+		<flow-ref doc:name="Get Sql" doc:id="9b646cb9-57a1-46f1-bb43-0b046acfd9b3" name="get-sql-call" target="sqlData" />
+		<set-variable value="#[vars.sqlData.totalPages as Number]" doc:name="np" doc:id="7b10fdd6-bb36-4add-9c80-65c31c16ea7f" variableName="np" />
+		<set-variable value="#[vars.sqlData.asOf]" doc:name="asOf" doc:id="4c1faf88-9c3c-4efb-bfac-b33b8dd94267" variableName="asOf"/>
+		<ee:transform doc:name="Set result variable" doc:id="0a3df3d4-314a-4489-814f-374094b5d86e" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailAttachment" ><![CDATA[%dw 2.0
+output application/json
+---
+(vars.sqlData.data filter (isEmpty(vars.sfAccounts filter (item) -> item.Name == $.position.supervisoryOrgName))) map (elem) -> {
+	employeeNumber: elem.employeeNumber,
+	fullName: elem.fullName,
+	email: elem.email
+}]]></ee:set-variable>
+				<ee:set-variable resource="dwl/mapping/workday2spm/workerdata/firstResultMapping.dwl" variableName="result" />
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="e8b8d0f2-bdef-415a-bc59-2532bc831f98" collection="#[if (vars.np - 1 &gt; 0) (1 to (vars.np - 1)) else []]" >
+			<set-variable value="#[(vars.page as Number) + 1]" doc:name="page" doc:id="bab08b44-017b-48ab-93b3-90ab29caa0d9" variableName="page" />
+			<ee:transform doc:name="Set sql params" doc:id="5ef3662d-69a0-4b0b-9c2e-131386c14960" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="params" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+    data: "int126",
+    page: vars.page,
+    pageSize: p("workerdata.sql.pageSize"),
+	workerType: "spm",
+	workerData: "fullData",
+	asOf: vars.asOf,
+	disablemasking: "yes"
+}]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<flow-ref doc:name="Get Sql" doc:id="98f4d375-b1b0-47bb-a7f7-19a2f3812033" name="get-sql-call" target="sqlData" />
+			<ee:transform doc:name="Set result variable" doc:id="af5e97f1-2824-458c-aa47-951c815ebbf5" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="emailAttachment" ><![CDATA[%dw 2.0
+output application/json
+---
+(vars.emailAttachment ++ (vars.sqlData.data filter (isEmpty(vars.sfAccounts filter (item) -> item.Name == $.position.supervisoryOrgName)))) map (elem) -> {
+	employeeNumber: elem.employeeNumber,
+	fullName: elem.fullName,
+	email: elem.email
+}]]></ee:set-variable>
+					<ee:set-variable resource="dwl/mapping/workday2spm/workerdata/resultMapping.dwl" variableName="result" />
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+		<ee:transform doc:name="Set final payload" doc:id="3e5ca18a-5903-4941-b037-1d9f193ba9c8" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+vars.result]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-variable value="INT126cErroredRecords.json" doc:name="attachmentName" doc:id="4cefb823-3f7c-4ff8-b011-0b1177f2f715" variableName="attachmentName"/>
+		<remove-variable doc:name="Remove Result Variable" doc:id="e40367dd-a1ee-4c7b-99f3-0b4febcaf65a" variableName="result" />
+	</sub-flow>
+	<sub-flow name="query-salesforce-accounts" doc:id="cfe78e6d-9a53-4dfd-951f-75789e6e8caf" >
+		<logger level="INFO" doc:name="Start of query to SF" doc:id="a9c81ccf-a81b-4491-8704-0b6d2cf41734" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Querying record type from SF&quot; &#10;}]" />
+		<ee:transform doc:name="SF query" doc:id="a58d21d8-7d51-4ec5-883d-e3dace479d4f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	query: "select ID,name,RecordType.Name, External_ID__c from Account 
+where RecordType.Name=':recordType'",
+    params: {
+    	recordType: "Internal"
+    }
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<salesforce:query doc:name="Query Record Type" doc:id="6b117c29-66fe-47ee-a571-0f429d585e6e" config-ref="Salesforce_Generic_Config">
+			<salesforce:salesforce-query ><![CDATA[#[payload.query]]]></salesforce:salesforce-query>
+			<salesforce:parameters ><![CDATA[#[payload.params]]]></salesforce:parameters>
+		</salesforce:query>
+		<logger level="INFO" doc:name="End of query to SF" doc:id="2533a85f-2659-441c-b2b2-3c3fe2dcfcfc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Result of query to SF&quot; &#10;}]" />
+	</sub-flow>
+</mule>

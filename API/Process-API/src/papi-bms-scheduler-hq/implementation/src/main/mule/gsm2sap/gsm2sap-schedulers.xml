@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="gsm2sapAndCvent-org-units-hierarchy-scheduler" doc:id="42b9f5f7-52c0-41e3-923f-6826d8889b6a" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="2d1f4a67-6473-400c-a11e-2810456ebb8f">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.orgUnitsHierarchy}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="d8787973-0d55-4a90-a0d6-a1d69cba1946">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="2e8ec65e-c799-492b-80d3-6b04ba6f1e29">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.orgUnitsHierarchy as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled sync of workday to sap concur" doc:id="4f04e2b8-e183-4810-9704-0c26a83ed68a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start scheduled sync of workday to sap concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT330" doc:id="b84b65f0-d5a0-41bb-bfe0-51872f200886">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT330",
+	"action": "Sync Org units into SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2sap/integrations/orgunitshierarchy/sync-orgunitshierarchy.xml",
+	"message": ""
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="3e841540-17de-4ac1-8790-bfd6d169ca98" variableName="defaultapplicationid" />
+				<flow-ref doc:name="Add record in Azure Table" doc:id="4d02c89d-a44f-4cc6-b0d7-344442b366f6" name="azurestorageFlow" />
+				<flow-ref doc:name="delta call to syncOrgUnitHierarchy-flow" doc:id="35f7d4c3-0424-47cc-9d88-d7ec006be762" name="sync-orgunitshierarchy-sap" />
+				<choice doc:name="Choice" doc:id="5c071029-aa6b-41be-949e-dd7eb296525e">
+					<when expression='#[vars.globalconfigvariable.Schedulers.CVENT.orgUnitsHierarchy as String == "On"]'>
+						<ee:transform doc:name="Build info to be loged in Azure Table INT480" doc:id="3c87b9d5-bc2a-48c6-a070-edc3ca9834e6">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT480",
+	"action": "Send GSM Organization Units Hierarchy to Cvent",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2cvent/integrations/orgunitshierarchy/sync-orgunitshierarchy.xml",
+	"message": ""
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+						<flow-ref doc:name="Add record in Azure Table" doc:id="b091cf96-aa84-4620-914b-9da399ea2f63" name="azurestorageFlow" />
+						<async doc:name="Async" doc:id="94bbf42f-fa1d-49d6-ada7-c1aedca09b6b">
+					<flow-ref doc:name="Send Org Units Hierarchy to Cvent" doc:id="9273a119-1a98-44b1-bb89-25c29a95329b" name="sync-orgunitshierarchy-cvent" />
+				</async>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="480 disabled" doc:id="036992e0-92f3-4bc7-9e1f-c978cc20b63d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;480 is disabled while 330 is still enabled&quot; &#10;}]" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="scheduled sync of workday to sap concur" doc:id="541ebd53-f0ea-4381-8913-ddcf36016fee" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled sync of orgUnitsHierarchy because scheduler is OFF&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+	</flow>
+</mule>

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd  ">
+  <flow name="queuing-schedulerFlow" doc:id="11ecf01d-2aac-487d-b0e1-abfb5db8d6aa" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="65163ebc-fa3e-4651-be49-ed64497d47a1">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.queuing.processqueue}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="390abc6e-6c95-45a7-937e-5c3f2b5687a6">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="8ae7e0fb-b367-4071-80f7-8d695e0713b7">
+      <when expression="#[vars.globalconfigvariable.Schedulers.QUEUEING.processqueue as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled queuing job" doc:id="b2b042ed-4bd4-4cab-b5e0-77c9a562736f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled queuing job&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table Queuing" doc:id="a8f77db1-946d-4241-abfb-388ca11f2056">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "Queuing",
+	"action": "Manage queuing system",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/queuing/queuing-scheduler.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="ec36acd2-b35e-42c1-8160-cfd81e4fc4c0" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="6f0dd594-1be1-4b37-9003-40466a40fa7f" name="azurestorageFlow"/>
+        <flow-ref doc:name="call queuingflow_processqueue" doc:id="f0735e70-bbf2-4c9b-88a0-5abcbaeb5adb" name="queuingflow_processqueue"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled queuing job1" doc:id="1a5d926a-57a7-4a5a-bb02-4c368c21b173" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled queuing job because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

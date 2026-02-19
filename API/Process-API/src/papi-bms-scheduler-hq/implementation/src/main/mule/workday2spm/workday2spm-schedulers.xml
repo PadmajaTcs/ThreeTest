@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="workday2spm-job-profiles-schedulerFlow" doc:id="0f88b624-59c6-4e94-94a3-b421f408661c" maxConcurrency="1">
+    <scheduler doc:name="Job Profiles" doc:id="9c66c93e-baff-4120-9d51-e8e693004e17">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2spm.jobprofiles}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="1a215b00-e028-485c-8e7d-4292ce8fbafd">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="f9bf3345-7d0f-4ed1-bc87-124783d42524">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.JobProfiles as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Job Profiles" doc:id="31bdcf3f-a823-4cef-b591-fc4e944cbb2f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Job Profiles&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT174" doc:id="dbf1e3ee-00c4-44a7-b9d3-605fabccd27f">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT174",
+	"action": "Generic Job Profiles",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2spm/workday2spm-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="ca455ed3-5c7d-46f8-95bb-ff5c364e01b7" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="edaa5763-56c5-496f-b529-07b823883e07" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync-job-profiles" doc:id="f9e999fe-6a55-4f90-a241-9b63d4bc170c" name="sync-jobprofilesreferencedataFlow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Job Profiles1" doc:id="347fefd3-0dac-4580-b48f-053357fa1a0e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Job Profiles&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <!-- [STUDIO:"workday2spm-organization-schedulerFlow"]<flow name="workday2spm-organization-schedulerFlow" doc:id="2e9378ee-0c95-496f-8574-6c742db1e9b1" maxConcurrency="1">
+		<scheduler doc:name="Organization" doc:id="5987b6e0-b289-4911-b16f-4daf480cd95a" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.workday2spm.organizationreferencedata.organizationreferencedata}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="9f01bb3e-90f0-4e9e-a594-ac90f711ea36">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="532a7395-b350-417b-a98c-71605af08b77" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.Org as String == "On"&#93;'>
+				<logger level="INFO" doc:name="Start Scheduled Sync of Organizations" doc:id="28c30b66-d1d2-4eee-bd33-185fbc447045" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Organizations&quot; &#10;}&#93;" />
+				<ee:transform doc:name="Build info to be loged in Azure Table INT175" doc:id="f3f2002d-9dc5-4512-9407-de417509ba26">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT175",
+	"action": "Custom Organization Outbound (Duty Station)",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2spm/workday2spm-schedulers.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="d1e69918-cfda-4afc-8693-aec61a440a33" variableName="defaultapplicationid" />
+				<flow-ref doc:name="Add record in Azure Table" doc:id="45dda67d-ab27-4bf5-a4a3-94ca068f76ec" name="azurestorageFlow" />
+				<flow-ref doc:name="sync-organization" doc:id="ca406d99-b867-4780-892e-11b24d0b9c29" name="sync-organizationreferencedataFlow" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of Organizations1" doc:id="80349b0c-f4cb-40e3-b6e8-26a1a65683a0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Organizations&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice> 
+</flow> [STUDIO] -->
+  <flow name="workday2spm-custom-organization-schedulerFlow" doc:id="7b30034c-0d76-44ac-87dc-76f66f7f5ff6" maxConcurrency="1">
+    <scheduler doc:name="Custom Organization" doc:id="213265bd-187e-45f5-bcd4-eacac140a328">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2spm.organizationreferencedata.customorganizationreferencedata}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="c320e9cd-127e-4a42-b154-ad8969b64ab3">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="67862b25-14af-4255-9596-78f8cd226068">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.CustomOrg as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Custom Organizations" doc:id="e5e32926-c21e-42ff-aed7-0c3cf51f6f07" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Custom Organizations&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT127" doc:id="dca8d81d-27e1-4203-a4ad-7f723ba330b4">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT127",
+	"action": "Generic Org - sync with SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2spm/workday2spm-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="45a2dce5-1578-4206-b819-9cf4d293a364" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="6759529d-9615-4ab4-9545-9ccc0b687532" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync-custom-organization" doc:id="47b1c2e8-d879-4fd7-a0ec-4ddb00a471ec" name="sync-customorganizationreferencedataFlow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Custom Organizations1" doc:id="cdb292e6-cc0b-417e-bcbe-f43a89238939" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Custom Organizations&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <!-- [STUDIO:"workday2spm-generic-positions-schedulerFlow"]<flow name="workday2spm-generic-positions-schedulerFlow" doc:id="e61bc907-010c-4d6a-a649-3b7e42adb6fe" maxConcurrency="1">
+		<scheduler doc:name="Positions" doc:id="1f7fa049-9dc0-4a70-b0a6-acde10cece91" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.workday2spm.organizationreferencedata.positions}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="e91bf4c6-60c1-4741-b628-e10e006e5ef2">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="15c153f3-0593-4d24-aa84-f0ec8aa62c19" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.Positions as String == "On"&#93;' >
+				<logger level="INFO" doc:name="Start Scheduled Sync of Positions" doc:id="ec071b82-c2e2-41f1-9a28-ffcaff759a99" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Positions&quot; &#10;}&#93;" />
+				<ee:transform doc:name="Build info to be loged in Azure Table INT129" doc:id="5098318d-1216-42ec-b97b-8f4e73ba5b56">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT129",
+	"action": "Generic Positions",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2spm/workday2spm-schedulers.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="6e041fdf-8901-4136-8aa7-a568d867c077" variableName="defaultapplicationid" />
+				<flow-ref doc:name="Add record in Azure Table" doc:id="f16b1f68-fb97-434a-954d-519c3038c30c" name="azurestorageFlow" />
+				<flow-ref doc:name="removeVars" doc:id="13af7bcc-3df9-4950-8a6e-6452da312206" name="removeVars"/>
+				<flow-ref doc:name="sync-generic-positions" doc:id="92205b81-75bc-45dc-87cb-961c13747a86" name="sync-genericpositionsFlow" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of Positions" doc:id="e07cef4f-1ab6-406c-ac86-b14163bd0a79" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Positions&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"workday2spm-worker-data-scheduler-Flow"]<flow name="workday2spm-worker-data-scheduler-Flow" doc:id="6687e46c-53e3-48db-9f21-0603bdfa1633" maxConcurrency="1" >
+		<scheduler doc:name="Worker Data" doc:id="52c554d9-1ef1-4d00-89a9-2fa05199fc5d" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.workday2spm.workerdata}" />
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="c97774de-cdbd-4f79-bf24-2af80cbabbec" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="globalconfigvariable" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="870074c0-ed6d-4e6c-8f5a-a809784c4a82" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.WorkerData as String == "On"&#93;' >
+				<logger level="INFO" doc:name="Start Scheduled Sync of Worker Data" doc:id="20769c08-641f-4c75-aa20-7ed07bb5e202" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Worker Data&quot; &#10;}&#93;" />
+				<ee:transform doc:name="Build info to be loged in Azure Table INT126c" doc:id="28beb148-2e53-45c9-a3f8-7c96345b19f4" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT126c",
+	"action": "Insert WD Worker Data to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workday2spm/workday2spm-schedulers.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="2aa7a3d8-5ced-43d2-96ce-28a5d5ad062a" variableName="defaultapplicationid" />
+				<flow-ref doc:name="Add record in Azure Table" doc:id="0e574218-5ed9-4840-9154-b79b5fe173b4" name="azurestorageFlow" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Start Scheduled Sync of Worker Data" doc:id="3884dadc-6162-435c-baae-b264df0fda48" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Sync of Worker Data&quot; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+	</flow> [STUDIO] -->
+</mule>

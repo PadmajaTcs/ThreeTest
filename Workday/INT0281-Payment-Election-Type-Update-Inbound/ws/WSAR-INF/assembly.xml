@@ -1,0 +1,419 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.15">
+        <cc:local-out id="CallCriticalErr1" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/CriticalErr"/>
+        <cc:async-mediation id="Initialize" routes-to="CallProcessFile" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="LP">
+                    <cc:expression>props['lp.validation.mode'] = lp.getSimpleData('Validation Mode')</cc:expression>
+                    <cc:expression>props['lp.entry.datetime'] = lp.sentOn.substring(0,19)</cc:expression>
+                    <cc:expression>props['Worker.WID'] = lp.getReferenceData('Worker','WID');</cc:expression>
+                    <cc:expression>props['Country.WID'] = lp.getReferenceData('Country','WID');</cc:expression>
+                    <cc:expression>props['Currency.WID'] = lp.getReferenceData('Currency','WID');</cc:expression>
+                    <cc:expression>props['Bank.WID'] = lp.getReferenceData('Bank','Bank_Institution_Name');</cc:expression>
+                </cc:eval>
+                <cc:eval id="Attr">
+                    <cc:expression>props['p.myHashMap']= new java.util.HashMap()</cc:expression><cc:expression>props['attr.ws.version'] = intsys.getAttribute('Workday Web Service Version')</cc:expression>
+                    <cc:expression>props['attr.doc.retention.days'] = intsys.getAttribute('Document Retention Days')</cc:expression>
+                    <cc:expression>props['attr.Pay.Rules'] = intsys.getAttributeReferenceDataList('Payment Election Rules', 'Payment_Election_Rule_ID')</cc:expression>
+                    <cc:expression>props['attr.Pay.Rules.count'] = props['attr.Pay.Rules'].size()</cc:expression>
+                    <cc:expression>foreach(x : props['attr.Pay.Rules.count']){props['p.myHashMap'].put(props['attr.Pay.Rules'].get(x-1),'1')}</cc:expression>
+                </cc:eval>
+                <cc:eval id="Prop">
+                    <cc:expression>props['continue.processing'] = true</cc:expression>
+                    <cc:expression>props['audit.file'] = lp.getSequencedValue('INT0281-SequenceGenerator')</cc:expression>
+                    <cc:expression>props['total.error.count'] = 0</cc:expression>
+                    <cc:expression>props['close.audit.agg'] = false</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                        <cc:text>props['attr.Pay.Rules'] = @{props['attr.Pay.Rules']}</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="CallCriticalErr1"/>
+        </cc:async-mediation>
+        <cc:workday-in id="StartHere" routes-to="Initialize">
+            <cc:integration-system name="INT0281 Payment Election Type Update Inbound">
+        <cloud:param name="Validation Mode">
+          <cloud:type>
+            <cloud:simple-type>boolean</cloud:simple-type>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Worker">
+          <cloud:type>
+            <cloud:class-report-field description="Worker" type="WID" singular="true">ec614fb7912d465cab2f18552f45ba96</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Country">
+          <cloud:type>
+            <cloud:class-report-field description="Country" type="WID" singular="true">c07a97ef80194d25bf0a5e50856b5d32</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Currrency">
+          <cloud:type>
+            <cloud:class-report-field description="Currency" type="WID" singular="true">5539bb65911b4f02904f6eb8c813978b</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Bank">
+          <cloud:type>
+            <cloud:class-report-field description="Bank Institution" type="WID" singular="true">0ce9aeb230031000089ea54169272586</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT0281-Attribute">
+          <cloud:attribute name="Document Retention Days">
+            <cloud:type>
+              <cloud:simple-type>number</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Payment Election Rules">
+            <cloud:type>
+              <cloud:class-report-field description="Payment Election Rules" type="WID" singular="false">39f80116f30410000f90ec1b3e12006c</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Workday Web Service Version">
+            <cloud:type>
+              <cloud:class-report-field description="Web Service Version" type="WID" singular="true">526a88b70875488183e1b80f52481ee8</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:sequence-generator-service name="INT0281-Sequence-GeneratorService">
+          <cloud:sequencer>INT0281-SequenceGenerator</cloud:sequencer>
+        </cloud:sequence-generator-service>
+        <cloud:report-service name="INT0281-ReportService">
+          <cloud:report-alias description="CR INT0281 Worker Payment Election Update" name="INT0281-CR-Service">
+            <cloud:report-reference description="CR INT0281 Worker Payment Election Update" type="WID">6526b462b274101e43f7583754600000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:async-mediation id="ContinueFlag">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['continue.processing'] = false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CriticalErrMsg" routes-response-to="ContinueFlag" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error occurred at ' # context.errorComponentId"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-in id="CriticalErr" routes-to="CriticalErrMsg"/>
+        <cc:local-out id="Note-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'An unknown error occured at ' # context.errorComponentId"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:send-error id="global-error-handler" rethrow-error="false" routes-to="Note-Error"/>
+        <cc:local-out id="PutIntegrationMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="if (props['total.error.count'] > 0)&#xD;&#xA; {'ERROR';}&#xD;&#xA;else if (props['empty.data'] == true)&#xD;&#xA; {'WARNING';}&#xD;&#xA;else&#xD;&#xA; {'INFO';}"/>
+            <cc:set name="is.message.summary" value="if (props['empty.data'] == true)&#xD;&#xA; {context.errorMessage;}&#xD;&#xA;else&#xD;&#xA; {'Please review audit file for load details.';}"/>
+        </cc:local-out>
+        <cc:local-out id="CallProcessFile" store-message="none" execute-when="props['continue.processing'] == true" routes-response-to="CallCloseAuditAgg" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/ProcessFile"/>
+        <cc:local-out id="CallCloseAuditAgg" store-message="none" execute-when="props['continue.processing'] == true" routes-response-to="PutIntegrationMessage" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/CloseAuditAgg">
+            <cc:set name="close.audit.agg" value="true"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessFile" routes-to="AsyncMediation4"/>
+        <cc:splitter id="Splitter">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation"/>
+            <cc:xml-stream-splitter xpath="/wd:Report_Data/wd:Report_Entry/wd:PaymentElection_group"/>
+        </cc:splitter>
+        <cc:async-mediation id="GetEEID" routes-to="Splitter" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="Report.Output"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['error.count'] = 0</cc:expression>
+                    <cc:expression>props['error.message'] = '' </cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr00"/>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="GetPaymentElections" routes-response-to="GetEEID" extra-path="@{props['report.filter']}"/>
+        <cc:async-mediation id="PreparePaymentElectionWWS" routes-to="SubmitPaymentElectionWWS" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="PaymentElectionWWS.xsl"/>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:set-headers id="SetHeaders">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="X-Validate-Only" value="@{props['lp.validation.mode']}"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>*******************Before Submit Payment WWS***************</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr0"/>
+        </cc:async-mediation>
+        <cc:local-out id="CallCriticalErr3" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/CriticalErr"/>
+        <cc:async-mediation id="FormatAuditFile">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>***********Before Audit xslt 2****************</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:xslt-plus execute-when="false" id="XsltPlus" url="FormatAudit.xsl"/>
+                <cc:store id="Store" expiresIn="P@{props['attr.doc.retention.days']}D" title="@{props['audit.file']}"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="CallCriticalErr3"/>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator0" routes-to="FormatAuditFile" collate-when="!props['close.audit.agg']" force-batch-on-last-message="false" force-batch-when="props['close.audit.agg']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;AuditFile></cc:header-text>
+        <cc:footer-text>&lt;/AuditFile></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="CloseAuditAgg" routes-to="Aggregator0"/>
+        <cc:local-out id="PIM2" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Encounter an error preparing audit file for: ' + props['ee.id']"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="ProcessAuditFile" routes-to="Aggregator0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>****Before Audit xslt 1 *************&#xD;
+props['error.count'] = @{props['error.count']}&#xD;
+props['error.message'] = @{props['error.message']}</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:xslt-plus id="XsltPlus" url="GenerateAudit.xsl"/>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:text>**********After Audit Xslt1***************</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM2"/>
+        </cc:async-mediation>
+        <cc:local-in id="Audit" routes-to="ProcessAuditFile"/>
+        <cc:workday-out-soap id="SubmitPaymentElectionWWS" routes-response-to="GetPaymentElections0" application="Cash_Management" version="@{props['attr.ws.version']}"/>
+        <cc:async-mediation id="GetErr0" routes-to="CallAuditErr" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/Audit"/>
+        <cc:workday-out-rest id="GetPaymentElections0" routes-response-to="SaveReport" extra-path="@{intsys.reportService.getExtrapath('INT0281-CR-Service')}?Worker!WID=@{props['Worker.WID']}"/>
+        <cc:async-mediation id="SaveReport" routes-to="CallAuditSuccess">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="after.report"/>
+                <cc:eval id="Eval">
+                    <cc:expression>vars['after.report'] = vars['after.report'].text.replace('wd:Report_Data','After')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditSuccess" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/Audit"/>
+        <cc:local-in id="CallWebService" routes-to="PreparePaymentElectionWWS"/>
+        <cc:async-mediation id="GetErr00" routes-to="CallAuditErr0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr0" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/Audit"/>
+        <cc:async-mediation id="AsyncMediation" routes-to="Route" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['rp.PaymentRule'] = parts[0].xpath('wd:PaymentElection_group/wd:ElectionRule/wd:ID[@wd:type = &quot;Payment_Election_Rule_ID&quot;]')</cc:expression>
+                    <cc:expression>props['PaymentRule.check'] = props['p.myHashMap'].get(props['rp.PaymentRule'])</cc:expression>
+                    <cc:expression>props['rp.PaymentType'] = parts[0].xpath('wd:PaymentElection_group/wd:PaymentType/wd:ID[@wd:type = &quot;Payment_Type_ID&quot;]')</cc:expression>
+                    <cc:expression>props['rp.Country'] = parts[0].xpath('wd:PaymentElection_group/wd:Country/wd:ID[@wd:type = &quot;ISO_3166-1_Alpha-3_Code&quot;]')</cc:expression>
+                    <cc:expression>props['rp.Currency'] = parts[0].xpath('wd:PaymentElection_group/wd:Currency/wd:ID[@wd:type = &quot;Currency_ID&quot;]')</cc:expression>
+                    <cc:expression>props['rp.Bank'] = parts[0].xpath('wd:PaymentElection_group/wd:BankName')</cc:expression>
+                    <cc:expression>props['ee.id'] = parts[0].xpath('wd:PaymentElection_group/wd:Worker/wd:ID[@wd:type = &quot;Employee_ID&quot;]')</cc:expression>
+                    <cc:expression>props['rp.PaymentOrder'] = parts[0].xpath('wd:PaymentElection_group/wd:PaymentOrder')</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                        <cc:text>props['rp.PaymentRule'] = @{props['rp.PaymentRule']}&#xD;
+props['PaymentRule.check'] = @{props['PaymentRule.check']}&#xD;
+props['ee.id']  = @{props['ee.id']}</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr00"/>
+        </cc:async-mediation>
+        <cc:route id="Route">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['PaymentRule.check'] == 1" route="PaymentRuleCheck"/>
+                <cc:choose-route expression="props['PaymentRule.check'] != 1" route="ErrorOut"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="PaymentRuleCheck" routes-to="CallPayTypes"/>
+            <cc:sub-route name="ErrorOut" routes-to="GetErr000"/>
+        </cc:route>
+        <cc:local-out id="CallPayTypes" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/GetPayTypes"/>
+        <cc:async-mediation id="GetErr000" routes-to="CallAuditErr00" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr00" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/Audit"/>
+        <cc:local-in id="GetPayTypes" routes-to="AsyncMediation0"/>
+        <cc:async-mediation id="AsyncMediation0" routes-to="Call_GetPayment_Type" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['EXP'] = 'EXP_' + props['rp.Country'] + '_' + props['rp.Currency'] + '_' + props['rp.Bank']</cc:expression>
+                    <cc:expression>props['PPT'] = 'PPT_' + props['rp.Country'] + '_' + props['rp.Currency'] + '_' + props['rp.Bank']</cc:expression>
+                    <cc:expression>props['d.payment_type'] = props['rp.PaymentRule'] == 'USA_Payroll_Payment' ? props['PPT'] : props['EXP']</cc:expression>
+                </cc:eval>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; ?>&#xD;
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Get_Payment_Types_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;@{props['attr.ws.version']}&quot;>&#xD;
+            &lt;wd:Request_References>&#xD;
+                &lt;wd:Payment_Type_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;Payment_Type_ID&quot;>@{props['d.payment_type']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Payment_Type_Reference>&#xD;
+            &lt;/wd:Request_References>&#xD;
+            &lt;wd:Response_Filter>&#xD;
+                &lt;wd:Page>1&lt;/wd:Page>&#xD;
+                &lt;wd:Count>1&lt;/wd:Count>&#xD;
+            &lt;/wd:Response_Filter>&#xD;
+            &lt;wd:Response_Group>&#xD;
+                &lt;wd:Include_Reference>true&lt;/wd:Include_Reference>&#xD;
+            &lt;/wd:Response_Group>&#xD;
+        &lt;/wd:Get_Payment_Types_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>**************Before Get Payment Type**************</cc:text>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr00000"/>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="Call_GetPayment_Type" routes-response-to="AsyncMediation1" application="Financial_Management" version="@{props['attr.ws.version']}"/>
+        <cc:async-mediation id="AsyncMediation1" routes-to="Route0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:message-content/>
+                        <cc:text>******After Get Payment Type**********</cc:text>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['wb.paymenttype_id'] = parts[0].xpath('/env:Envelope/env:Body/wd:Get_Payment_Types_Response/wd:Response_Data/wd:Payment_Type/wd:Payment_Type_Data/wd:Payment_Type_ID')</cc:expression>
+                </cc:eval>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:text>props['wb.paymenttype_id'] = @{props['wb.paymenttype_id']}</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr0000"/>
+        </cc:async-mediation>
+        <cc:route id="Route0">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['d.payment_type'] == props['wb.paymenttype_id']" route="CallPaymentType"/>
+                <cc:choose-route expression="props['d.payment_type'] != props['wb.paymenttype_id']" route="CallDefaultPaymentType"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="CallPaymentType" routes-to="AsyncMediation2"/>
+            <cc:sub-route name="CallDefaultPaymentType" routes-to="AsyncMediation3"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation2" routes-to="CallWebserviceMod" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['f.payment.type'] = props['wb.paymenttype_id'];</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation3" routes-to="CallWebserviceDefault" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['f.payment.type'] = 'Direct_Deposit';</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="GetErr0000" routes-to="CallAuditErr000" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr000" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/Audit"/>
+        <cc:async-mediation id="GetErr00000" routes-to="CallAuditErr0000" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr0000" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/Audit"/>
+        <cc:local-out id="CallWebserviceMod" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/CallWebService"/>
+        <cc:local-out id="CallWebserviceDefault" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/CallWebService"/>
+        <cc:async-mediation id="AsyncMediation4" routes-to="GetPaymentElections" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['BPEvent'] = intsys.reportService.getExtrapath('INT0281-CR-Service');</cc:expression>
+                    <cc:expression>props['BPEvent'] = props['BPEvent'] # '?Worker!WID=' # props['Worker.WID'];</cc:expression>
+                    <cc:expression>props['AdhocEvent'] = intsys.reportService.getExtrapath('INT0281-CR-Service');</cc:expression>
+                    <cc:expression>props['AdhocEvent'] = props['AdhocEvent'] # '?Bank_Name=' # props['Bank.WID'] # '&amp;Country!WID=' # props['Country.WID'] # '&amp;Currency!WID=' # props['Currency.WID'];</cc:expression>
+                    <cc:expression>props['report.filter'] = props['Worker.WID'] == null ? props['AdhocEvent'] : props['BPEvent'];</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="GetErr001"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="GetErr001" routes-to="CallAuditErr01" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['total.error.count'] = props['total.error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.count'] = props['error.count'] + 1</cc:expression>
+                    <cc:expression>props['error.message'] = context.errorMessage</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAuditErr01" store-message="none" endpoint="vm://INT0281-Payment-Election-Type-Update-Inbound/Audit"/>
+	</cc:assembly>
+
+</beans>

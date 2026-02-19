@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd ">
+    <flow name="papi-salesforceplatformevents-core-hq-main">
+        <http:listener path="${api.path}" config-ref="HTTPS_Listener_config_standard">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="1004574a-8ec5-4aed-a11a-4c2eb5a33338" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ENTRY POINT: papi-salesforceplatformevents-core main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (7bf6a0f8-f25a-49b7-8e9c-6e1febac6639)&quot;&#10;}]" />
+		<set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="368157cb-ae6f-4c8d-99f1-337c664cf66e" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="7e7c3ac3-ef8a-47aa-b534-a8d99b608833" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="101f2c07-b523-4485-b963-598bd27385cf">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <apikit:router config-ref="papi-salesforceplatformevents-core-hq-config" />
+    </flow>
+    <flow name="papi-salesforceplatformevents-core-hq-console">
+        <http:listener path="/console/*" config-ref="HTTPS_Listener_config_standard">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="papi-salesforceplatformevents-core-hq-config" />
+    </flow>
+    <flow name="post:\simulateeventspm:application\json:papi-salesforceplatformevents-core-hq-config">
+        <choice doc:name="Choice" doc:id="9043725b-4ed6-4d6c-a831-c27e1872feec" >
+			<when expression="#[vars.eventQueryParams.event == 'int209']">
+				<flow-ref doc:name="Event abolish position" doc:id="e307a52a-22e9-46f8-afe3-fe56950e87f4" name="salesforce-event-processor-abolish-position" />
+			</when>
+			<when expression="#[vars.eventQueryParams.event == 'int24']">
+				<choice doc:name="Choice" doc:id="7add17f7-c4fc-46d2-8fdb-1c0264a82899" >
+					<when expression="#[vars.eventQueryParams.system == 'status']">
+						<flow-ref doc:name="Flow workplan workforce job" doc:id="e7263534-362d-4116-8d66-35a2fe59a2d6" name="salesforce-event-workplanworkforce-job"/>
+					</when>
+					<otherwise >
+						<flow-ref doc:name="Event workplan workforce to projects" doc:id="645a249c-2d66-4e93-94e0-3398b7a731e8" name="salesforce-event-processor-workplan-workforce-to-projects" />
+					</otherwise>
+				</choice>
+			</when>
+			<when expression="#[vars.eventQueryParams.event == 'int201']">
+				<choice doc:name="Choice" doc:id="08ec872d-7a48-48d1-b8c1-b58018b86736" >
+					<when expression="#[vars.eventQueryParams.system == 'status']">
+						<flow-ref doc:name="Flow financial approval job" doc:id="b0d8f446-31f4-4f63-b7a3-37a526dd1d3a" name="salesforce-event-financialapproval-job"/>
+					</when>
+					<otherwise >
+						<flow-ref doc:name="Event financial approver" doc:id="e3477b5f-6c06-40da-8342-88a87dff370a" name="salesforce-event-processor-financial-approver-to-projects" />
+					</otherwise>
+				</choice>
+			</when>
+			<when expression="#[vars.eventQueryParams.event == 'int25a']">
+                <choice doc:name="Choice" doc:id="cc30c2e9-dd50-4c1d-9b77-f9f37474145c" >
+                    <when expression="#[vars.eventQueryParams.system == 'status']">
+                        <flow-ref doc:name="Flow planning job" doc:id="210b2f8b-27d7-4fad-a546-70f91b9445fc" name="salesforce-event-planning-job"/>
+                    </when>
+                    <otherwise >
+                        <flow-ref doc:name="Event processor pe" doc:id="f0eac6be-32c8-4cf4-bc3c-18cb3ee7bf58" name="salesforce-event-processor-pe" />
+                    </otherwise>
+                </choice>			
+            </when>
+			<when expression="#[vars.eventQueryParams.event == 'int25b']">
+                <choice doc:name="Choice" doc:id="8f1c6783-d14e-488b-9740-f7eb6c9571cc" >
+                    <when expression="#[vars.eventQueryParams.system == 'status']">
+                        <flow-ref doc:name="Flow positions job" doc:id="462c59c4-c343-48c8-bbc6-e892bdbc9f43" name="salesforce-event-positions-job"/>
+                    </when>
+                    <otherwise >
+                        <flow-ref doc:name="Event approval sync" doc:id="63850b24-36df-44fd-b8ea-a275e6d0db23" name="salesforce-event-processor-approved-plan-approval-sync" />
+                    </otherwise>
+                </choice>			
+            </when>
+			<when expression="#[vars.eventQueryParams.event == 'int177']">
+				<flow-ref doc:name="Event position to projects" doc:id="53a10cb1-529b-4e88-89a1-74da6a9a133e" name="salesforce-event-processor-position-to-projects"/>
+			</when>
+			<when expression="#[vars.eventQueryParams.event == 'int28a']">
+				<flow-ref doc:name="Event org unit" doc:id="ec18e196-b06b-4872-98ae-c2468e0fc8d4" name="salesforce-event-processor-org-unit"/>
+			</when>
+			<when expression="#[vars.eventQueryParams.event == 'int28b']">
+				<flow-ref doc:name="Event create position" doc:id="ae0b81bf-c833-48ad-b721-db4abbb0dd66" name="salesforce-event-processor-create-position"/>
+			</when>
+			<when expression="#[vars.eventQueryParams.event == 'int469']">
+				<flow-ref doc:name="Event travel plan project" doc:id="1b61510f-4def-4b28-9390-bceb3add2924" name="salesforce-event-processor-travel-plan-project"/>
+			</when>
+			<!-- 20250625 - ramya shenoy - commenting this as INT 103 AA+ will be replacing INT 103. Hence, descoped -->
+			<!-- <when expression="#[vars.eventQueryParams.event == 'int103']">
+				 <flow-ref doc:name="Event cem awards" doc:id="29e75d53-7889-493b-9384-5b312d51f567" name="salesforce-event-processor-cem-sponsor-project"/>
+			</when> -->
+			<!-- 20250625 - ramya shenoy - INT 103 AA+ adhoc-->
+			<when expression="#[vars.eventQueryParams.event == 'int103aa']">
+				 <flow-ref doc:name="Event cem awards" doc:id="fd577394-a518-4d26-a3f5-cae1676b03d7" name="salesforce-event-processor-award-activation-request"/>
+			</when>
+			<when expression="#[vars.eventQueryParams.event == 'int1074']">
+				<flow-ref doc:name="Event cem instalment" doc:id="e34d56c1-d903-4206-8c03-191c433fcc1e" name="salesforce-event-processor-awards-instalment"/>
+			</when>
+			<otherwise >
+				<raise-error doc:name="Event error message " doc:id="3c916aa8-9fa4-4771-ba67-83a9a576f1fd" description="Add the integration number for one event" type="EVENT:NOTFOUND"/>
+			</otherwise>
+		</choice>
+        <!-- [STUDIO:"Response"]        <ee:transform doc:name="Response">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+  status: "success",
+  message: "Please check the logs for details."
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform> [STUDIO] -->
+    </flow>
+    <flow name="get:\bmscheck:papi-salesforceplatformevents-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="807de60e-17b9-408c-9b89-554bde84abc1" name="bmscheckFlow" />
+    </flow>
+</mule>

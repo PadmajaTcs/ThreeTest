@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="asn-get" doc:id="8c9a92b7-b9d9-4296-b4ae-75a957d59a69" >
+		<logger level="INFO" doc:name="Start ASN" doc:id="8ec49fc4-a26c-4372-bc53-d0d700135aad" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start ASN results&quot;&#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate time - start" doc:id="25156a41-8ba4-4b2c-b00d-9cd61e6cbbaf" variableName="startTime" />
+		<http:request method="POST" doc:name="Request ASN" doc:id="4b9cb2e3-7412-4c4d-8088-9036e3876f88" config-ref="Picklist_HTTP_Request_configuration" path="${one.asn.path}">
+				<reconnect count="3" />
+				<http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+filters: payload ++ {"state": ["Delivered","Intransit"]}]]]></http:body>
+				<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.eventQueryParams.loginToken
+}]]]></http:headers>
+			</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate time - end" doc:id="70c9bcf1-128e-4241-a038-a38ff9f6bf5e" variableName="endTime" />
+		<ee:transform doc:name="Response" doc:id="ba3e460a-3167-44bf-9371-ff88af109e50" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere", indent=false
+---
+if (attributes.statusCode == 200)
+{
+	records: sizeOf(payload.records),
+	duration: vars.endTime - vars.startTime,
+	data: payload.records map {
+		shipmentNumber: $.shipmentNumber,
+		deliveryDateRangeStart: $.deliveryDateRangeStart,
+		deliveryDateRangeEnd: $.deliveryDateRangeEnd,
+		state: $.state,
+		unNumber : $.unNumber,
+		bolNumber : $.bolNumber,
+		shipFromSite: {
+			enterpriseName: $.shipFromSite.enterpriseName,
+			organizationName: $.shipFromSite.organizationName, 
+			name: $.shipFromSite.name
+		},
+		shipFromAddress: {
+			country: $.shipFromAddress.country,
+			city: $.shipFromAddress.city,
+			street1: $.shipFromAddress.street1,
+			street2: $.shipFromAddress.street2
+		},
+		shipToSite: {
+			enterpriseName: $.shipFromSite.enterpriseName,
+			organizationName: $.shipFromSite.organizationName, 
+			name: $.shipFromSite.name
+		},
+		shipToAddress: {
+			country: $.shipFromAddress.country,
+			city: $.shipFromAddress.city,
+			street1: $.shipFromAddress.street1,
+			street2: $.shipFromAddress.street2
+		},
+		shipmentLines: $.shipmentLines map {
+			shipmentLineNumber: $.shipmentLineNumber,
+			commodityCode: $.commodityCode,
+			ownerCode: $.ownerCode,
+			unNumber: $.unNumber,
+			program: $.program,
+			orderNumber: $.orderDeliverySchedule.orderNumber,
+			item: {
+				name: $.item.name,
+				enterpriseName: $.item.enterpriseName
+			}			 
+		}		
+	}
+
+}
+else {}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End ASN" doc:id="553f1102-2d4e-4f02-9564-b01bb8cf1b8f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End ASN results&quot; &#10;}]" />
+	</sub-flow>	
+</mule>

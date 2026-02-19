@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd  ">
+  <flow name="sync-oneHr2workday-background-check-schedulerFlow" doc:id="ada60f03-281b-476e-ad84-df1ff8841ede" maxConcurrency="1">
+    <scheduler doc:name="Background Check" doc:id="b7095041-d340-4698-9475-c3900b23ddd1">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.oneHr2Workday.backgroundCheck}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="c0f68a75-88b1-415c-95a2-86e0f451ab70">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="f47bcdac-1448-4a35-90ce-0f0db754ca2a">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.oneHR as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Sync of Background Check" doc:id="05fc4baf-96bc-4a70-98c4-4ab2e2e2c186" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Background Check&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT141" doc:id="27b102b6-d8cf-4e79-ad1c-7dd026b3d4d2">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT141",
+	"action": "Sync pending job from onehr to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/oneHr2workday/onehr2workday-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="d1d41159-880d-43ab-be16-fd9b44a821a4" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="b0844383-5396-4897-917d-ea53ade92abd" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync-backgroundCheckSub_Flow" doc:id="91758066-008f-4e6c-a9b2-343537c3067a" name="sync-backgroundCheckSub_Flow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Sync of Background Check" doc:id="496f98f1-12d9-449a-b63e-9ac34e24ec79" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Background Check&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

@@ -1,0 +1,1050 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2019.35">
+        <cc:local-out id="criticalErrorMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'A critical error occurred: ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:send-error id="globalErrorHandling" routes-to="criticalErrorMessage"/>
+        <cc:local-out id="CallStoreFile0" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreFile">
+            <cc:set name="p.file.name" value="'iLoadHelper_AllFiles'"/>
+        </cc:local-out>
+        <cc:aggregator id="zipCollectively" routes-to="CallStoreFile0" force-batch-on-last-message="true">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:zip-file-collater output="message" message-entity-name="@{props['zip.entry.name']}"/>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation17" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['tenant.extension'] = props['filename.postfix'] == empty ? &quot;&quot; : &quot;_&quot; # props['filename.postfix']</cc:expression>
+                    <cc:expression>props['zip.entry.name'] = props['p.outputFileName'] # props['tenant.extension'] # '.xml'</cc:expression>
+                </cc:eval>
+                <cc:store id="Store" output="variable" output-mimetype="text/xml" output-variable="vStoreOutput" createDocumentReference="true" expiresIn="P1D" title="@{props['zip.entry.name']}"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage3"/>
+        </cc:async-mediation>
+        <cc:local-in id="aggregateCollectively" routes-to="AsyncMediation17" access="public">
+            <cc:parameter default="true" name="p.collate" type="boolean"/>
+            <cc:parameter default="false" name="p.batch" type="boolean"/>
+        </cc:local-in>
+        <cc:async-mediation id="AsyncMediation3">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['tenant.extension'] = props['filename.postfix'] == empty ? &quot;&quot; : &quot;_&quot; # props['filename.postfix']</cc:expression>
+                    <cc:expression>props['p.file.name'] =  props['p.file.name'] #  props['tenant.extension'] # &quot;.&quot; # props['fileExtension']</cc:expression>
+                </cc:eval>
+                <cc:store id="StoreStep0" output="variable" output-variable="outputXML" contentDisposition="attachment;filename=&quot;@{props['p.file.name']}&quot;  " createDocumentReference="true" expiresIn="P2M" title="@{props['p.file.name']}"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="StoreFile" routes-to="AsyncMediation3" access="public">
+            <cc:parameter name="p.file.name" type="string"/>
+        </cc:local-in>
+        <cc:async-mediation id="AsyncMediation53">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" header="iLoad Helper" level="info" message="@{props['p.outputFileName']}" message-details="@{parts[0].xpath('item/name')}" output-file-type="HTML" reference-id="parts[0].xpath('item/id')" variable-name="cloud.log.progress"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['items.in.log']=true</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter4" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation53"/>
+            <cc:xml-stream-splitter xpath="root/item"/>
+        </cc:splitter>
+        <cc:sync-mediation id="SyncMediation" routes-to="CheckID_Messages">
+            <cc:request-steps>
+                <cc:xslt-plus id="XsltPlus" url="extractNames.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['items.in.log']=false</cc:expression>
+                </cc:eval>
+            </cc:request-steps>
+            <cc:response-steps/>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage0"/>
+        </cc:sync-mediation>
+        <cc:async-mediation id="AsyncMediation52">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="cloud.log.file" input="variable" input-variable="cloud.log.progress" title="iLoad_Helper_Outbound_Log.html"/>
+                <cc:eval id="Eval">
+                    <cc:expression>vars['cloud.log.progress']=null</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="BuildCloudLog" routes-to="SyncMediation" access="public"/>
+        <cc:local-out id="CallStoreFile" store-message="none" execute-when="parts[0].xpathB('wd:root/*')" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreFile">
+            <cc:set name="p.file.name" value="props['p.outputFileName']"/>
+        </cc:local-out>
+        <cc:local-out id="callAggregateCollectively" store-message="none" execute-when="parts[0].xpathB('wd:root/*')" endpoint="vm://INT_Studio_Migration_Helper_Common/aggregateCollectively">
+            <cc:set name="p.collate" value="parts[0].xpathB('wd:root/*')"/>
+            <cc:set name="p.batch" value="false"/>
+        </cc:local-out>
+        <cc:route id="Route21">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['p.zip.collectively']" route="Zipping"/>
+                <cc:choose-route expression="true" route="SeparateFiles"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="Zipping" routes-to="callAggregateCollectively"/>
+            <cc:sub-route name="SeparateFiles" routes-to="CallStoreFile"/>
+        </cc:route>
+        <cc:local-out id="CallCloudLog" store-message="none" execute-when="parts[0].xpathB('wd:root/*')" routes-response-to="Route21" endpoint="vm://INT_Studio_Migration_Helper_Common/BuildCloudLog" clone-request="true"/>
+        <cc:local-in id="StoreMessageSubRoutine" routes-to="CallCloudLog" access="public">
+            <cc:parameter default="'MissingName'" name="p.outputFileName" type="string"/>
+        </cc:local-in>
+        <cc:workday-out-soap id="WorkdayOutSoap" execute-when="props['execute.it'] &amp;&amp; !props['paged.get']" application="@{props['application']}" version="@{props['p.web.service.version']}"/>
+        <cc:local-out id="PagedGet0" execute-when="props['execute.it'] &amp;&amp; props['paged.get']" routes-response-to="WorkdayOutSoap" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.application" value="props['application']"/>
+            <cc:set name="is.paged.get.version" value="props['p.web.service.version']"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="props['aggregate.xpath']"/>
+            <cc:set name="is.paged.get.aggregate.header" value="props['header']"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="props['footer']"/>
+            <cc:set name="is.paged.get.parallel" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation0" routes-to="AsyncMediation" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['request.refs.found'] = parts[0].xstreamB('env:Envelope/env:Body/*/wd:Request_References')</cc:expression>
+                    <cc:expression>props['refs.child.found'] = parts[0].xstreamB('env:Envelope/env:Body/*/wd:Request_References/*')</cc:expression>
+                    <cc:expression>props['request.missing.child'] = props['request.refs.found'] &amp;&amp; !props['refs.child.found']  // If it either has Request_References with child nodes or Request-References doesn't exist, we can execute it</cc:expression>
+                    <cc:expression>props['criteria.found'] = parts[0].xstreamB('env:Envelope/env:Body/*/wd:Request_Criteria') || parts[0].xstreamB('env:Envelope/env:Body/*/wd:Integration_System_Request_Criteria')</cc:expression>
+                    <cc:expression>props['criteria.child.found'] = parts[0].xstreamB('env:Envelope/env:Body/*/wd:Request_Criteria/*') || parts[0].xstreamB('env:Envelope/env:Body/*/wd:Integration_System_Request_Criteria/*')</cc:expression>
+                    <cc:expression>props['criteria.missing.child'] = props['criteria.found'] &amp;&amp; !props['criteria.child.found']   // If it either has Request_Criteria with child nodes or Request-References doesn't exist, we can execute it</cc:expression>
+                    <cc:expression>//props['execute.it'] = props['execute.all.records'] || props['refs.found'] || props['criteria.found']</cc:expression>
+                    <cc:expression>props['has.results']=false</cc:expression>
+                    <cc:expression>props['dont.execute'] = props['request.missing.child'] || props['criteria.missing.child'] // Don't execute if there is references or criteria with no child</cc:expression>
+                    <cc:expression>props['execute.it'] = props['dont.execute']==false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage"/>
+        </cc:async-mediation>
+        <cc:local-in id="Execute" routes-to="AsyncMediation0" access="public">
+            <cc:parameter default="true" name="execute.all.records" required="false" type="boolean"/>
+            <cc:parameter name="application" type="string"/>
+            <cc:parameter default="'env:Envelope/env:Body/*/wd:Response_Data'" name="aggregate.xpath" type="string"/>
+            <cc:parameter default="true" name="paged.get" required="false" type="boolean"/>
+            <cc:parameter default="'&lt;root>'" name="header" required="false" type="string"/>
+            <cc:parameter default="'&lt;/root>'" name="footer" required="false" type="string"/>
+        </cc:local-in>
+        <cc:local-out id="PutIMsgWithTarget" execute-when="props['pipe.pos'] > 0" routes-response-to="PutMsgNoTarget" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'WARNING'"/>
+            <cc:set name="is.message.summary" value="props['display.message']"/>
+        <cc:set name="is.message.targets" value="props['target']"/><cc:set name="is.message.targets.type" value="props['target.type']"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation42" routes-to="PutIMsgWithTarget">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['display.message'] = props['xsltstep.messages'].get(props['msg.index'])</cc:expression>
+                    <cc:expression>props['pipe.pos'] = props['display.message'].toString().indexOf('|')</cc:expression>
+                    <cc:expression>props['target.test'] = props['pipe.pos'] > 0 ? props['display.message'].toString().substring(0, props['pipe.pos']) : ''</cc:expression>
+                    <cc:expression>props['hat.pos'] = props['target.test'].toString().indexOf('^')</cc:expression>
+                    <cc:expression>props['target'] = props['pipe.pos'] > 0 ? props['target.test'].toString().substring(props['hat.pos']+1) : ''</cc:expression>
+                    <cc:expression>props['target.type'] = props['pipe.pos'] > 0 ? props['target.test'].toString().substring(0,props['hat.pos']) : ''</cc:expression>
+                    <cc:expression>props['display.message'] = props['pipe.pos'] > 0 ? props['display.message'].toString().substring(props['pipe.pos']+1) : props['display.message']</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route1">
+            <cc:loop-strategy condition="props['msg.index'] &lt; props['msg.count']" increment="props['msg.index'] = props['msg.index'] + 1" init="props['msg.index'] = 0;&#xA;props['msg.count'] = props['xsltstep.messages'].size()"/>
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation42"/>
+        </cc:route>
+        <cc:local-in id="ProcessXSLTMessages" routes-to="Route1" access="public"/>
+        <cc:local-out id="callStoreGeneratorMessage0" execute-when="props['has.results']" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine">
+            <cc:set name="p.outputFileName" value="props['outputFileName']"/>
+        </cc:local-out>
+        <cc:local-out id="CheckForMessages" store-message="none" routes-response-to="callStoreGeneratorMessage0" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessXSLTMessages" clone-request="true"/>
+        <cc:local-out id="PutIntegrationMessage2" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error processing ' # props['extract.xslt'] # ' ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation1" routes-to="CheckForMessages" execute-steps-when="props['execute.it']">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="@{props['extract.xslt']}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['has.results'] = parts[0].xstreamB('wd:root/*')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage2"/>
+        </cc:async-mediation>
+        <cc:local-out id="CallExecute" store-message="none" routes-response-to="AsyncMediation1" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="execute.all.records" value="props['execute.all']"/>
+            <cc:set name="application" value="props['application']"/>
+            <cc:set name="aggregate.xpath" value="props['aggregate.xpath']"/>
+            <cc:set name="paged.get" value="props['paged.get']"/>
+            <cc:set name="header" value="props['agg.header']"/>
+            <cc:set name="footer" value="props['agg.footer']"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationMessage1" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error processing ' # props['request.xslt'] # ' ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation5" routes-to="CallExecute" execute-steps-when="props['request.xslt']!=null" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="@{props['request.xslt']}"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage1"/>
+        </cc:async-mediation>
+        <cc:local-in id="ExecuteAndStore" routes-to="AsyncMediation5" access="public">
+            <cc:parameter name="application" type="string"/>
+            <cc:parameter default="'NoName'" name="outputFileName" type="string"/>
+            <cc:parameter name="extract.xslt" type="string"/>
+            <cc:parameter default="'env:Envelope/env:Body/*/wd:Response_Data'" name="aggregate.xpath" required="false" type="string"/>
+            <cc:parameter name="request.xslt" required="false" type="string"/>
+            <cc:parameter default="false" name="execute.all" required="false" type="boolean"/>
+            <cc:parameter default="true" name="paged.get" required="false" type="boolean"/>
+            <cc:parameter name="agg.header" required="false" type="string"/>
+            <cc:parameter name="agg.footer" required="false" type="string"/>
+        </cc:local-in>
+        <cc:local-out id="PutIntegrationMessage0" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="'Error creating log file ' # context.errorMessage"/></cc:local-out>
+        <cc:local-out id="CallProcessReport" store-message="none" execute-when="parts[0].xstreamB('wd:Get_Tenanted_Report_Definitions_Request/wd:Request_References/wd:Tenanted_Report_Definition_Reference')" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessCustomReport"/>
+        <cc:async-mediation id="AsyncMediation34" routes-to="CallProcessReport">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="createGetReportServiceReports.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation44" routes-to="AggregatorReports" execute-steps-when="props['collate.reports']">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="createGetReportServiceReports.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="AggregateReports" routes-to="AsyncMediation44" access="public">
+            <cc:parameter name="collate.reports" type="boolean"/>
+            <cc:parameter name="batch.reports" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="callGetAnalyticCFs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/GenerateCalcFields">
+            
+            
+        </cc:local-out>
+        <cc:local-out id="callStoreAnalyticIndicators" store-message="none" routes-response-to="callGetAnalyticCFs" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'AnalyticIndicators'"/>
+            <cc:set name="extract.xslt" value="'Reports-XSLT/ExtractReports.xsl'"/>
+            <cc:set name="request.xslt" value="'CalcFields/createGetAnalyticIndicators.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="StoreBusinessLayoutAttachments" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'CustomBusinessFormLayoutAttachment'"/>
+            <cc:set name="request.xslt" value="'Reports-XSLT/createGetBusinessFormAttachment_Request.xsl'"/>
+            <cc:set name="extract.xslt" value="'Reports-XSLT/ExtractReports.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="StoreBusinessLayoutTranslations" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'CustomBusinessFormLayoutTranslation'"/>
+            <cc:set name="request.xslt" value="'Reports-XSLT/createGetBusinessFormTranslation_Request.xsl'"/>
+            <cc:set name="extract.xslt" value="'Reports-XSLT/ExtractReports.xsl'"/>
+        </cc:local-out>
+        <cc:route id="Route5">
+            <cc:all-strategy/>
+            <cc:sub-route name="Translation" routes-to="StoreBusinessLayoutTranslations"/>
+            <cc:sub-route name="Attachment" routes-to="StoreBusinessLayoutAttachments"/>
+        </cc:route>
+        <cc:local-out id="StoreBusinessLayoutPreliminary" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'CustomBusinessFormLayout'"/>
+            <cc:set name="extract.xslt" value="'Reports-XSLT/ExtractReports.xsl'"/>
+            <cc:set name="request.xslt" value="'Reports-XSLT/createGetCustomBusinessFormLayout.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="callStoreReportTag" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'CustomReportTags'"/>
+            <cc:set name="extract.xslt" value="'Reports-XSLT/ExtractReports.xsl'"/>
+            <cc:set name="aggregate.xpath" value="'/*'"/>
+            <cc:set name="request.xslt" value="'postProcessReportTags.xsl'"/>
+            <cc:set name="execute.all" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="CallGetCalculatedFields20" endpoint="vm://INT_Studio_Migration_Helper_Common/GenerateCalcFields">
+            
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation24">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['report.has.own.cfs'] = parts[0].xpathB(&quot;//wd:Calculated_Field_Data&quot;)</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="callStoreBaseReport" store-message="none" routes-response-to="AsyncMediation24" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'BaseCustomReport'"/>
+            <cc:set name="extract.xslt" value="'Reports-XSLT/ExtractReports.xsl'"/>
+            <cc:set name="request.xslt" value="'Reports-XSLT/postProcessBaseReportData.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="callStoreReport" store-message="none" routes-response-to="callAggISUs" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine">
+            <cc:set name="p.outputFileName" value="'CustomReports'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation33" routes-to="callStoreReport">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Reports-XSLT/ExtractReports.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route4">
+            <cc:all-strategy/>
+            <cc:sub-route name="StoreReport" routes-to="AsyncMediation33"/>
+            <cc:sub-route name="Base Report" routes-to="callStoreBaseReport"/>
+            <cc:sub-route name="CalcFields" routes-to="CallGetCalculatedFields20"/>
+            <cc:sub-route name="Tags" routes-to="callStoreReportTag"/>
+            <cc:sub-route name="BusinessForm" routes-to="AsyncMediation6"/>
+            <cc:sub-route name="Analytics" routes-to="callStoreAnalyticIndicators"/>
+        </cc:route>
+        <cc:local-out id="CallExecuteReports" store-message="none" routes-response-to="CallAggBusinessLayouts" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessCustomReport" routes-to="CallExecuteReports" access="public"/>
+        <cc:async-mediation id="prepCFData">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="CalcFields/prepCFs.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['has.dependencies'] = parts[0].xstreamB('env:Envelope/env:Body/wd:Get_Calculated_Fields_Request/wd:Request_References/wd:Calculated_Field_Reference')</cc:expression>
+                    <cc:expression>props['calc.fields'] = parts[0].xstream('env:Envelope/env:Body/wd:Get_Calculated_Fields_Request/wd:Request_References/wd:Calculated_Field_Reference')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAggregateCFs" store-message="none" routes-response-to="prepCFData" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCalcFields">
+            <cc:set name="collate.it" value="true"/>
+            <cc:set name="batch.it" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="CallGetCFs" store-message="none" routes-response-to="CallAggregateCFs" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation21" routes-to="CallGetCFs">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="saved.cfs" append-to-output-element="true" input-xpath="env:Envelope/env:Body/wd:Get_Calculated_Fields_Request/wd:Request_References" stream-xpath="true"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['calc.fields.found']=true</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route3">
+            <cc:loop-strategy condition="props['has.dependencies']" repeat-limit="25"/>
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation21"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation25" routes-to="Route3" execute-steps-when="vars['saved.cfs']==empty">
+            <cc:steps>
+                <cc:write id="Write" output="variable" output-variable="saved.cfs">
+                    <cc:message>
+                        <cc:text>&lt;AlreadyCalled/></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="getCalculatedFields0" routes-to="AsyncMediation25" execute-steps-when="!props['initial.call']">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="CalcFields/prepCFs.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['has.dependencies'] = parts[0].xstreamB('env:Envelope/env:Body/wd:Get_Calculated_Fields_Request/wd:Request_References/wd:Calculated_Field_Reference')</cc:expression>
+                    <cc:expression>props['calc.fields.found']=false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:sync-mediation id="SyncMediation2" routes-to="getCalculatedFields0">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['has.dependencies'] = true</cc:expression>
+                </cc:eval>
+            </cc:request-steps>
+            <cc:response-steps/>
+        </cc:sync-mediation>
+        <cc:local-in id="GenerateCalcFields" routes-to="SyncMediation2" access="public">
+            
+            <cc:parameter default="false" name="initial.call" required="false" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="StoreCFs" store-message="none" execute-when="parts[0].xstreamB('wd:root/*')" routes-response-to="CFsCustObjects" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine" clone-request="true">
+            <cc:set name="p.outputFileName" value="'CalculatedFields'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation20" routes-to="StoreCFs">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="CalcFields/ExtractCalcFields.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="AggregateCalcFields" routes-to="Aggregator0" access="public">
+            <cc:parameter name="collate.it" type="boolean"/>
+            <cc:parameter name="batch.it" type="boolean"/>
+            <cc:parameter name="cf.file.name" required="false" type="string"/>
+        </cc:local-in>
+        <cc:local-in id="StoreLogFile" routes-to="AsyncMediation52"/>
+        <cc:local-in id="FinalWrapUp" routes-to="CreateZIPFile" access="public"/>
+        <cc:local-out id="CreateZIPFile" store-message="none" routes-response-to="CallStoreLogFile" endpoint="vm://INT_Studio_Migration_Helper_Common/MergeAndZIP"><cc:set name="p.collate" value="false"/><cc:set name="p.batch" value="true"/></cc:local-out>
+        <cc:local-out id="CallStoreLogFile" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreLogFile"/>
+        <cc:async-mediation id="AsyncMediation" routes-to="PagedGet0" execute-steps-when="props['paged.get']">
+            <cc:steps>
+                <cc:xslt-plus id="AddPaging" url="AddPaging.xsl"/></cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorReports" routes-to="AsyncMediation34" collate-when="props['collate.reports']" force-batch-when="props['batch.reports']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="PutIntegrationMessage3" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="'Error storing file to the event ' # context.errorMessage"/></cc:local-out>
+        <cc:aggregator id="Aggregator0" routes-to="AsyncMediation20" collate-when="props['collate.it']" force-batch-when="props['batch.it']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="AddSegToAgg" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ISSGsAndSegs"/>
+        <cc:local-out id="GetSegBasedSecGroups0" store-message="none" routes-response-to="AddSegToAgg" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AllSegBasedSecGroups" routes-to="GetSegBasedSecGroups0">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text> &lt;wd:Get_Segment-Based_Security_Groups_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot;>
+ &lt;/wd:Get_Segment-Based_Security_Groups_Request></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="AddToAgg" store-message="none" routes-response-to="AllSegBasedSecGroups" endpoint="vm://INT_Studio_Migration_Helper_Common/ISSGsAndSegs"/>
+        <cc:local-out id="CallGetISSGs" store-message="none" routes-response-to="AddToAgg" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*'"/>
+        </cc:local-out>
+        <cc:async-mediation id="ISSG_Request" routes-to="CallISSGs">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/createGetISSGs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallSaveX509" store-message="none" routes-response-to="ISSG_Request" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore" clone-request="true">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'X509'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/>
+            <cc:set name="request.xslt" value="'Integrations/createGetX509s.xsl'"/>
+        </cc:local-out>
+        <cc:aggregator id="AggregateISUs" routes-to="AsyncMediation8" collate-when="!props['batch.isus']" force-batch-when="props['batch.isus']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;ISUs></cc:header-text>
+        <cc:footer-text>&lt;/ISUs></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="Process_ISUs" routes-to="AsyncMediation2" access="public"><cc:parameter name="batch.isus" type="boolean"/></cc:local-in>
+        <cc:local-out id="AggregateISSGsAndSegs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggSegments"/>
+        <cc:aggregator id="AggregatorISSGs" routes-to="AggregateISSGsAndSegs">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="ISSGsAndSegs" routes-to="AggregatorISSGs"/>
+        <cc:local-out id="GetSegments1" store-message="none" execute-when="props['process.segments']" routes-response-to="AggregatorSegs" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation41" routes-to="GetSegments1" execute-steps-when="props['process.segments']">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text> &lt;wd:Get_Integration_System_Security_Segments_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot;>
+ &lt;/wd:Get_Integration_System_Security_Segments_Request></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="SaveSegments" store-message="none" execute-when="props['process.segments']" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine">
+            <cc:set name="p.outputFileName" value="'IntegrationSegments'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation43" routes-to="SaveSegments" execute-steps-when="props['process.segments']">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getSegments.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorSegs" routes-to="AsyncMediation43">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="StoreFullDomains" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreDomains"/>
+        <cc:local-out id="ExecuteDomains" store-message="none" routes-response-to="StoreFullDomains" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation170" routes-to="ExecuteDomains">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;wd:Get_Domain_Security_Policy_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot;>
+&lt;/wd:Get_Domain_Security_Policy_Request></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="StoreSegDomains" store-message="none" routes-response-to="AsyncMediation170" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreDomains"/>
+        <cc:local-out id="StoreSegGroups" store-message="none" execute-when="props['process.segments']" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine">
+            <cc:set name="p.outputFileName" value="'SegmentBasedSecurityGroup'"/>
+        </cc:local-out>
+        <cc:async-mediation id="GetSegSecGroups" routes-to="StoreSegGroups" execute-steps-when="props['process.segments']">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/ExtractSecurity.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route17">
+            <cc:all-strategy/>
+            <cc:sub-route name="SegGroups" routes-to="GetSegSecGroups"/>
+            <cc:sub-route name="SegDomains" routes-to="StoreSegDomains"/>
+            <cc:sub-route name="AggSegments" routes-to="AggregatorSegs"/>
+        </cc:route>
+        <cc:async-mediation id="GetSegments" routes-to="Route17">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getSegmentSecGroups.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['process.segments'] = parts[0].xstream('wd:root/*')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="StoreISSGDomains" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreDomains"/>
+        <cc:local-out id="SaveISSGs" store-message="none" routes-response-to="StoreISSGDomains" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine" clone-request="true">
+            <cc:set name="p.outputFileName" value="'ISSGs'"/>
+        </cc:local-out>
+        <cc:async-mediation id="ExtractISSGs" routes-to="SaveISSGs">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/ExtractISSGs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route16">
+            <cc:all-strategy/>
+            <cc:sub-route name="SaveISSGs" routes-to="ExtractISSGs"/>
+            <cc:sub-route name="SegSecGroups" routes-to="GetSegments"/>
+            <cc:sub-route name="Segments" routes-to="AsyncMediation41"/>
+        </cc:route>
+        <cc:local-in id="AggSegments" routes-to="Route16"/>
+        <cc:local-out id="SaveDomainFile" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine">
+            <cc:set name="p.outputFileName" value="'Domains'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation200" routes-to="SaveDomainFile">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/extractDomains.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorDomains" routes-to="AsyncMediation200">
+            <cc:size-batch-strategy batch-size="3"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;Domains></cc:header-text>
+        <cc:footer-text>&lt;/Domains></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="StoreDomains" routes-to="AggregatorDomains"/>
+        <cc:local-out id="callAggISUs" store-message="none" routes-response-to="callRptISSGs" endpoint="vm://INT_Studio_Migration_Helper_Common/Process_ISUs" clone-request="true"><cc:set name="batch.isus" value="false"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation2" routes-to="AggregateISUs" execute-steps-when="!props['batch.isus']">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getISUs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="AggBusinessLayouts" routes-to="AggregateBusLayouts"/>
+        <cc:aggregator id="AggregateBusLayouts" routes-to="AsyncMediation4">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;BusLayouts></cc:header-text>
+        <cc:footer-text>&lt;/BusLayouts></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation4" routes-to="StoreBusinessLayout">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Reports-XSLT/extractBusLayouts.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAggBusinessLayouts" store-message="none" routes-response-to="Route4" endpoint="vm://INT_Studio_Migration_Helper_Common/AggBusinessLayouts" clone-request="false"><cc:set name="batch.bus.layouts"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation6" routes-to="ExecuteBusLayouts">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Reports-XSLT/createGetCustomBusinessFormLayout.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="ExecuteBusLayouts" store-message="none" routes-response-to="AggBusLayouts" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute"><cc:set name="application" value="'Core_Implementation_Service'"/><cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/></cc:local-out>
+        <cc:local-out id="AggBusLayouts" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggBusinessLayouts"><cc:set name="batch.bus.layouts"/></cc:local-out>
+        <cc:local-out id="StoreBusinessLayout" store-message="none" routes-response-to="Route5" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine"><cc:set name="p.outputFileName" value="'CustomBusinessFormLayout'"/></cc:local-out>
+        <cc:local-in id="ProcessISSGS" routes-to="CallGetISSGs" access="public"/>
+        <cc:local-out id="CallISSGs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessISSGS"/>
+        <cc:local-out id="callRptISSGs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ReportISSGs"/>
+        <cc:local-in id="ReportISSGs" routes-to="AsyncMediation7"/>
+        <cc:async-mediation id="AsyncMediation7" routes-to="ProcessRptISSGs">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/createGetISSGs1.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="ProcessRptISSGs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessISSGS"/>
+        <cc:local-out id="CallBPSecurity" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'BPSecurity'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/>
+            <cc:set name="request.xslt" value="'Integrations/createBPSecurity.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallGetConditionRules" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/GenerateConditions">
+            <cc:set name="cf.file.name" value="'BPConditionRules'"/>
+            <cc:set name="initial.call" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="GetPGPKeys" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'PGPKeys'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractPGPKeys.xsl'"/>
+            <cc:set name="request.xslt" value="'Integrations/createGetPGPKeys.xsl'"/>
+        </cc:local-out>
+        <cc:local-out id="CallAggCustServices" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCustomServices">
+            <cc:set name="batch.services" value="false"/>
+            <cc:set name="collate.services" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="CallAggregateBPReports" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateReports">
+            <cc:set name="collate.reports" value="true"/>
+            <cc:set name="batch.reports" value="false"/>
+        </cc:local-out>
+        <cc:route id="Route6">
+            <cc:all-strategy/>
+            <cc:sub-route name="Reports" routes-to="CallAggregateBPReports"/>
+            <cc:sub-route name="Services" routes-to="CallAggCustServices"/>
+            <cc:sub-route name="PGPKeys" routes-to="GetPGPKeys"/>
+            <cc:sub-route name="ConditionRules" routes-to="CallGetConditionRules"/>
+            <cc:sub-route name="BPSecurity" routes-to="CallBPSecurity"/>
+        </cc:route>
+        <cc:local-in id="ProcessBPs" routes-to="Route6" access="public"/>
+        <cc:aggregator id="AggregatorCustSrv" routes-to="CallGetServices" collate-when="props['collate.services']" force-batch-when="props['batch.services']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation35" routes-to="AggregatorCustSrv" execute-steps-when="props['collate.services']">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/postProcessIntServices.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="AggregateCustomServices" routes-to="AsyncMediation35" access="public">
+            <cc:parameter name="collate.services" type="boolean"/>
+            <cc:parameter name="batch.services" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="CallCustomObjects" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCustObjects"/>
+        <cc:local-out id="CallAggENUMs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateENUMs">
+            <cc:set name="collate.enums" value="true"/>
+            <cc:set name="batch.enums" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="CallProcesDBs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessDocBuilders"/>
+        <cc:local-out id="CallAggregateReports" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateReports">
+            <cc:set name="collate.reports" value="true"/>
+            <cc:set name="batch.reports" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="CallGetCalculatedFields2010" endpoint="vm://INT_Studio_Migration_Helper_Common/GenerateCalcFields">
+            
+            
+        </cc:local-out>
+        <cc:local-out id="CallAggSeqGen" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateSeqGens">
+            <cc:set name="collate.seq.gens" value="true"/>
+        </cc:local-out>
+        <cc:route id="Route7">
+            <cc:all-strategy/>
+            <cc:sub-route name="SeqGen" routes-to="CallAggSeqGen"/>
+            <cc:sub-route name="CalcFields" routes-to="CallGetCalculatedFields2010"/>
+            <cc:sub-route name="Reports" routes-to="CallAggregateReports"/>
+            <cc:sub-route name="DocBuilders" routes-to="CallProcesDBs"/>
+            <cc:sub-route name="ENUMS" routes-to="CallAggENUMs"/>
+            <cc:sub-route name="CustObjects" routes-to="CallCustomObjects"/>
+        </cc:route>
+        <cc:local-out id="CallGetServices" store-message="none" routes-response-to="Route7" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="request.xslt" value="'Integrations/createGetCustomServicesBP.xsl'"/>
+            <cc:set name="outputFileName" value="'CustomIntegrationServices'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/>
+            <cc:set name="execute.all" value="props['getAllIntSys']"/>
+        </cc:local-out>
+        <cc:local-out id="CallSeqGens" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Integrations'"/>
+            <cc:set name="outputFileName" value="'SequenceGenerators'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractSequenceGenerators.xsl'"/>
+            <cc:set name="request.xslt" value="'Integrations/getSequenceGenerators.xsl'"/>
+        </cc:local-out>
+        <cc:aggregator id="AggregatorSeqGens" routes-to="CallSeqGens" collate-when="props['collate.seq.gens']" force-batch-when="!props['collate.seq.gens']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation440" routes-to="AggregatorSeqGens" execute-steps-when="props['collate.seq.gens']">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getSeqGens.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="AggregateSeqGens" routes-to="AsyncMediation440" access="public">
+            <cc:parameter name="collate.seq.gens" type="boolean"/>
+        </cc:local-in>
+        <cc:async-mediation id="AsyncMediation320">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getDocBuilders.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['more.doc.builders'] = props['getAllIntSys'] ? false : parts[0].xstreamB('wd:Get_Document_Builders_Request/wd:Request_References/wd:Document_Builder_Reference')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallDBCFs" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/GenerateCalcFields"/>
+        <cc:route id="Route12">
+            <cc:all-strategy/>
+            <cc:sub-route name="SubRoute" routes-to="CallDBCFs"/>
+            <cc:sub-route name="Alternate" routes-to="AsyncMediation320"/>
+        </cc:route>
+        <cc:local-out id="CallAggDocBuilder" store-message="none" routes-response-to="Route12" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateDocBuilders">
+            <cc:set name="collate.it" value="true"/>
+            <cc:set name="batch.it" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="CallGetDocumentBuilders" store-message="none" routes-response-to="CallAggDocBuilder" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="paged.get" value="true"/>
+            <cc:set name="execute.all.records" value="props['getAllIntSys']"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:route id="Route11">
+            <cc:loop-strategy condition="props['more.doc.builders']"/>
+            <cc:sub-route name="SubRoute" routes-to="CallGetDocumentBuilders"/>
+        </cc:route>
+        <cc:local-out id="PutIntegrationMessage30" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:sync-mediation id="SyncMediation5" routes-to="Route11" routes-response-to="CallAggDocBuilderFinal">
+            <cc:request-steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getDocBuilders.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['more.doc.builders']=props['p.web.service.version'] >= 'v33.0'</cc:expression>
+                    <cc:expression>props['doc.builders.exist'] = parts[0].xstreamB('wd:Get_Document_Builders_Request/wd:Request_References/wd:Document_Builder_Reference')</cc:expression>
+                    <cc:expression>props['doc.builders.error'] = props['doc.builders.exist'] &amp;&amp; !props['more.doc.builders']</cc:expression>
+                </cc:eval>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="Document builders exist but will not be output when web service version is less than v33.0">!props['doc.builders.error']</cc:expression>
+                </cc:validate-exp>
+            </cc:request-steps>
+            <cc:response-steps/>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage30"/>
+        </cc:sync-mediation>
+        <cc:local-out id="CallAggDocBuilderFinal" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateDocBuilders">
+            <cc:set name="collate.it" value="false"/>
+            <cc:set name="batch.it" value="true"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessDocBuilders" routes-to="SyncMediation5"/>
+        <cc:local-out id="CallDocBuilders" store-message="none" execute-when="props['p.web.service.version'] >= 'v33.0'" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine">
+            <cc:set name="p.outputFileName" value="'DocumentBuilders'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation22" routes-to="CallDocBuilders">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/extractDocumentBuilders.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorDBs" routes-to="AsyncMediation22" collate-when="props['collate.it']" force-batch-when="props['batch.it']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="AggregateDocBuilders" routes-to="AggregatorDBs">
+            <cc:parameter name="collate.it" type="boolean"/>
+            <cc:parameter name="batch.it" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="ExecuteEnums" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="outputFileName" value="'Enumerations'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/>
+            <cc:set name="request.xslt" value="'Integrations/postProcessEnumerationServices.xsl'"/>
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+        </cc:local-out>
+        <cc:aggregator id="AggregatorEnums" routes-to="ExecuteEnums" collate-when="props['collate.enums']" force-batch-when="props['batch.enums']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="AggregateENUMs" routes-to="AggregatorEnums" access="public">
+            <cc:parameter name="collate.enums" type="boolean"/>
+            <cc:parameter name="batch.enums" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="ConditionCalcFields" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/GenerateCalcFields"/>
+        <cc:local-out id="SaveConditionRules" store-message="none" routes-response-to="ConditionCalcFields" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine">
+            <cc:set name="p.outputFileName" value="props['condition.filename']"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation19" routes-to="SaveConditionRules">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/extractConditions.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregatorCond" routes-to="AsyncMediation19" collate-when="props['collate.conditions']" force-batch-when="!props['collate.conditions']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;Conditions></cc:header-text>
+        <cc:footer-text>&lt;/Conditions></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="AggregateConditions" routes-to="AggregatorCond">
+            <cc:parameter name="collate.conditions" type="boolean"/>
+            <cc:parameter name="condition.filename" type="string"/>
+        </cc:local-in>
+        <cc:async-mediation id="prepConditionData">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/createGetConditionRules.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['has.dependencies'] = parts[0].xstreamB('wd:Get_Condition_Rules_Request/wd:Request_References/wd:Condition_Rule_Reference')</cc:expression>
+                    <cc:expression>//props['calc.fields'] = parts[0].xstream('env:Envelope/env:Body/wd:Get_Calculated_Fields_Request/wd:Request_References/wd:Calculated_Field_Reference')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallAggregateConditions" store-message="none" routes-response-to="prepConditionData" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateConditions">
+            <cc:set name="collate.conditions" value="true"/>
+            <cc:set name="condition.filename" value="props['cf.file.name']"/>
+        </cc:local-out>
+        <cc:local-out id="CallGetConditions" store-message="none" routes-response-to="CallAggregateConditions" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation210" routes-to="CallGetConditions">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="saved.conditions" append-to-output-element="true" input-xpath="wd:Get_Condition_Rules_Request/wd:Request_References" stream-xpath="true"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['conditions.found']=true</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route30">
+            <cc:loop-strategy condition="props['has.dependencies']" repeat-limit="25"/>
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation210"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation250" routes-to="Route30">
+            <cc:steps>
+                <cc:write id="Write" output="variable" output-variable="saved.conditions">
+                    <cc:message>
+                        <cc:text>&lt;AlreadyCalled/></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="getConditions" routes-to="AsyncMediation250">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/createGetConditionRules.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['has.dependencies'] = parts[0].xstreamB('wd:Get_Condition_Rules_Request/wd:Request_References/wd:Condition_Rule_Reference')</cc:expression>
+                    <cc:expression>props['conditions.found']=false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:sync-mediation id="SyncMediation20" routes-to="getConditions" routes-response-to="CallFinalConditionsAgg">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['has.dependencies'] = true</cc:expression>
+                </cc:eval>
+            </cc:request-steps>
+            <cc:response-steps/>
+        </cc:sync-mediation>
+        <cc:local-out id="CallFinalConditionsAgg" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateConditions">
+            <cc:set name="collate.conditions" value="false"/>
+            <cc:set name="condition.filename" value="props['cf.file.name']"/>
+        </cc:local-out>
+        <cc:local-in id="GenerateConditions" routes-to="SyncMediation20" access="private">
+            <cc:parameter default="'ConditionRules'" name="cf.file.name" type="string"/>
+            <cc:parameter default="false" name="initial.call" required="false" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="CallProcessCustObjects" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessCustObjects"/>
+        <cc:local-out id="SaveCOs" store-message="none" routes-response-to="CallProcessCustObjects" endpoint="vm://INT_Studio_Migration_Helper_Common/ExecuteAndStore">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'CustomObjects'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/>
+            <cc:set name="request.xslt" value="'Integrations/createGetCustomObjects.xsl'"/>
+        </cc:local-out>
+        <cc:aggregator id="AggregateCustomObjects" routes-to="SaveCOs" collate-when="!props['batch.cust.objects']" force-batch-when="props['batch.cust.objects']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;CustomObjects></cc:header-text>
+        <cc:footer-text>&lt;/CustomObjects></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="AggregateCustObjects" routes-to="AggregateCustomObjects" access="public">
+            <cc:parameter default="false" name="batch.cust.objects" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="CallCOValidations" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/CustObjectValidations" clone-request="false"/>
+        <cc:local-out id="CallConditionRules" store-message="none" routes-response-to="CallCOValidations" endpoint="vm://INT_Studio_Migration_Helper_Common/CustObjectRules" clone-request="true">
+            <cc:set name="cf.file.name" value="'CustObjectConditionRules'"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessCustObjects" routes-to="CallConditionRules" access="public"/>
+        <cc:local-out id="GetCORules" store-message="none" routes-response-to="AggregateCORules" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="'Core_Implementation_Service'"/>
+            <cc:set name="outputFileName" value="'CustomObjectRules'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/>
+        <cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/></cc:local-out>
+        <cc:splitter id="Splitter40" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="GetCORules"/>
+            <cc:xml-stream-splitter xpath="root/wd:Get_Custom_Object_Rules_for_OX_Request"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation30" routes-to="Splitter40">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/createGetCustObjectRules.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="CustObjectRules" routes-to="AsyncMediation30"/>
+        <cc:local-out id="GetCOValidations" store-message="none" routes-response-to="AggregateCOValidations" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute">
+            <cc:set name="application" value="props['p.web.service.version'] > 'v33.0' ? 'Core_Implementation_Service' : 'Integration_Metadata'"/>
+            <cc:set name="outputFileName" value="'CustomObjectValidations'"/>
+            <cc:set name="extract.xslt" value="'Integrations/ExtractIntegrations.xsl'"/>
+            <cc:set name="paged.get" value="false"/>
+        </cc:local-out>
+        <cc:splitter id="Splitter5" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="GetCOValidations"/>
+            <cc:xml-stream-splitter xpath="root/wd:Get_Custom_Object_Validations_for_OX_Request"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation18" routes-to="Splitter5">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/createGetCustObjectValidations.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="CustObjectValidations" routes-to="AsyncMediation18" access="private"/>
+        <cc:async-mediation id="AsyncMediation8" routes-to="AggISUBefore">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['isu.exist'] = parts[0].xstreamB('ISUs/wd:Get_Integration_System_Users_Request/wd:Integration_System_Request_Criteria/wd:System_User_Reference')</cc:expression>
+                </cc:eval>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/getISUs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="DummyISU" routes-to="AggregateISU"/>
+        <cc:local-out id="AggISUAfter" store-message="none" routes-response-to="CallSaveX509" endpoint="vm://INT_Studio_Migration_Helper_Common/DummyISU"/>
+        <cc:async-mediation id="AsyncMediation9" routes-to="StoreUsers">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/build_ISUs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="GetISUs" store-message="none" routes-response-to="AggISUAfter" endpoint="vm://INT_Studio_Migration_Helper_Common/Execute"><cc:set name="application" value="'Integrations'"/><cc:set name="aggregate.xpath" value="'env:Envelope/env:Body/*/wd:Response_Data'"/><cc:set name="header" value="'&lt;root>'"/><cc:set name="footer" value="'&lt;/root>'"/></cc:local-out>
+        <cc:local-out id="StoreUsers" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine"><cc:set name="p.outputFileName" value="'IntegrationSystemUsers'"/></cc:local-out>
+        <cc:aggregator id="AggregateISU" routes-to="AsyncMediation9">
+            <cc:size-batch-strategy batch-size="2"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;ISUs></cc:header-text>
+        <cc:footer-text>&lt;/ISUs></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="AggISUBefore" store-message="none" routes-response-to="GetISUs" endpoint="vm://INT_Studio_Migration_Helper_Common/DummyISU"/>
+        <cc:local-in id="CreateManifest" routes-to="AsyncMediation10"/>
+        <cc:async-mediation id="AsyncMediation10" routes-to="Aggregator">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;FileName>@{props['zip.entry.name']}&lt;/FileName></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;manifest></cc:header-text>
+        <cc:footer-text>&lt;/manifest></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation11" routes-to="SaveCORules">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/ExtractIntegrations.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="AggregateCORules" routes-to="AsyncMediation11">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;CORules></cc:header-text>
+        <cc:footer-text>&lt;/CORules></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="SaveCORules" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine"><cc:set name="p.outputFileName" value="'CustomObjectRules'"/></cc:local-out>
+        <cc:aggregator id="AggregateCOValidations" routes-to="AsyncMediation12">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;COValidations></cc:header-text>
+        <cc:footer-text>&lt;/COValidations></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation12" routes-to="SaveCOValidations">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="Integrations/ExtractIntegrations.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="SaveCOValidations" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/StoreMessageSubRoutine"><cc:set name="p.outputFileName" value="'CustomObjectValidations'"/></cc:local-out>
+        <cc:local-out id="CFsCustObjects" store-message="none" endpoint="vm://INT_Studio_Migration_Helper_Common/AggregateCustObjects" clone-request="true"/>
+        <cc:local-out id="CheckID_Messages" store-message="none" routes-response-to="Splitter4" endpoint="vm://INT_Studio_Migration_Helper_Common/ProcessXSLTMessages" clone-request="true"/>
+        <cc:local-out id="PutMsgNoTarget" execute-when="props['pipe.pos'] = 0" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'WARNING'"/><cc:set name="is.message.summary" value="props['display.message']"/></cc:local-out>
+        <cc:local-in id="MergeAndZIP" routes-to="GetEventDocuments"/>
+        <cc:local-out id="GetEventDocuments" routes-response-to="AsyncMediation13" endpoint="vm://wcc/GetEventDocuments"><cc:set name="ie.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/></cc:local-out>
+        <cc:async-mediation id="AsyncMediation13" routes-to="Splitter" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="GroupRepoFiles.xsl"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage31"/>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter">
+            <cc:sub-route name="SubRoute" routes-to="Route"/>
+            <cc:xml-stream-splitter xpath="/*/*"/>
+        </cc:splitter>
+        <cc:route id="Route">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="parts[0].xstreamB('/file')" route="OneFile"/>
+                <cc:choose-route expression="true" route="MultipleFiles"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="OneFile" routes-to="AsyncMediation14"/>
+            <cc:sub-route name="MultipleFiles" routes-to="AsyncMediation141"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation14" routes-to="zipCollectively">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['zip.entry.name'] = parts[0].xstream('/file/Filename')</cc:expression>
+                </cc:eval>
+                <cc:retrieve id="Retrieve" entry="@{parts[0].xstream('/file/EntryID')}"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter0">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation140"/>
+            <cc:xml-stream-splitter xpath="/*/EntryID"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation140" routes-to="Aggregator1">
+            <cc:steps>
+                <cc:retrieve id="Retrieve" entry="@{parts[0].xstream('/EntryID')}"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator1" routes-to="AsyncMediation15" force-batch-on-last-message="true">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="AsyncMediation15" routes-to="zipCollectively">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="MergeOutputs.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation141" routes-to="Splitter0">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['zip.entry.name'] = parts[0].xstream('/files/Filename')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage31" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error moving event files to zip ' # context.errorMessage"/>
+        </cc:local-out>
+	</cc:assembly>
+
+</beans>

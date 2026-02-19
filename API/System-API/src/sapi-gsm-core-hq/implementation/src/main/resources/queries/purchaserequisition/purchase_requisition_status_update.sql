@@ -1,0 +1,1 @@
+{call apps.XXWHO_GOODS_REG_ONE_INT_PKG.XXWHO_TRACK_REG_STATUS_PROC(:p_run_id, :p_status_message)}

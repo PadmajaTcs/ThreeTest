@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="zetesproxy" doc:id="4b7e894b-33a1-4f15-bcac-fc07239504dc" >
+		<ee:transform doc:name="Set path" doc:id="a928fa68-0637-4494-a6d3-2a937003391e">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="path" ><![CDATA[%dw 2.0
+output application/java
+---
+p("papi.bmsCore.resources.$(attributes.queryParams.action).path")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Before Call ZetesProxy" doc:id="5c2a5e56-2ea3-4e1b-b403-83a9f5ae5a5c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Call PAPI Zetes Proxy: HTTPS://${papi.bmsCore.config.host}:${papi.bmsCore.config.port}${papi.bmsCore.config.basePath}$(vars.path)&quot; &#10;}]" />
+		<http:request method="POST" doc:name="Call PAPI ZetesProxy" doc:id="df88766d-b3ee-4d38-bdb7-1ac020464ce9" config-ref="HTTP_Request_configuration_PAPI_BMS" path="{papi.bmsCore.config.zetesproxy.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id": vars.eventHeaders.client_id,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"papi.bmsCore.config.zetesproxy.path" : "$(vars.path)"
+}]]]></http:uri-params>
+			<http:query-params ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	"loginToken" : attributes.headers.Authorization
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="set status" doc:id="846ba5fc-b873-40d3-a14d-fa6f475cd8e0">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="httpStatus"><![CDATA[%dw 2.0
+output application/java
+---
+attributes.statusCode]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End ZetesProxy Event" doc:id="dde17181-d0b2-4e29-94d5-5d5ae66518ae" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Call PAPI Zetes Proxy: HTTPS://${papi.bmsCore.config.host}:${papi.bmsCore.config.port}${papi.bmsCore.config.basePath}$(vars.path)&quot; &#10;}]" />
+	</sub-flow>
+</mule>

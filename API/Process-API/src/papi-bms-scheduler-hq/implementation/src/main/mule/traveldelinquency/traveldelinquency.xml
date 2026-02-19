@@ -1,0 +1,445 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="travelDelinquency-scheduler" doc:id="6fe60601-0c53-4648-98b9-1c881b70458c" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="fdc6256d-4edd-4f33-93f1-a178d85ca76d">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.traveldelinquency}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="8ede60eb-37de-4120-808f-e8bab5e56a79">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="a26acd85-d23e-4ed8-93a2-650de6dcbba4">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.traveldelinquency as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled travel delinquencysap concur" doc:id="79842a4b-ef11-4a0f-adce-0579eb822ae0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start scheduled travel delinquency sap concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT472" doc:id="144ba35f-0a28-4a93-bb24-4bad40ea3002">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT472",
+	"action": "Send reminders to Workers for those Approved Requests in SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/traveldelinquency/traveldelinquency.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="1cd70a29-c60c-4672-9364-61cf5d8b1578" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="e30352c2-6f36-47a9-b30d-3a13cf6fa37a" name="azurestorageFlow"/>
+        <flow-ref doc:name="Travel Delinquency" doc:id="c870dc33-bb2e-4ad6-b490-2f421b73da56" name="traveldelinquencySubFlow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled workday to sap concur" doc:id="8102a74a-9cd0-4988-baff-20a9a40ee8eb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;scheduled workday to sap concur&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="a07033f3-fbfd-4312-a9c3-0ed18c84602f">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [TravelDelinquency] [Int# 472] [Error]&quot;]" doc:name="emailSubject" doc:id="420e8377-531d-4ba8-9c83-c60dc2275111" variableName="emailSubject"/>
+        <set-variable value="${email.traveldelinquency.fromaddress}" doc:name="emailFromAddress" doc:id="882d7f5b-da22-4e54-a955-e4658be174d9" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.TravelDelinquencyToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="2fc55599-7a9b-45af-89c1-ad9613dd8732" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="3fed350a-e090-4103-be55-5ebfdde10e05">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/traveldelinquency/error-email-content.dwl" variableName="emailContentdetails"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="99877384-d21d-4216-8556-f778ed78297e">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="6080de3e-8dda-461a-8cf5-9cce86c1f297" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="traveldelinquencySubFlow" doc:id="3c7c92e3-8bfa-42ec-99f8-80516b326916">
+    <set-variable value="#[{&#10;    &quot;deleteFlag&quot;: &quot;N&quot;,&#10;    &quot;erReportId&quot;: &quot;NULL&quot;,&#10;    &quot;dateDifferenceLower&quot;: 90,&#10;    &quot;delinFlag&quot;: &quot;NULL&quot;,&#10;    &quot;data&quot;: &quot;int472&quot;&#10;}]" doc:name="params" doc:id="b62ee26a-456b-48ac-acb7-abe095cbbc66" variableName="params"/>
+    <flow-ref doc:name="Get data from Azure DB" doc:id="089286e7-2c75-4b00-9363-312ff981b52d" name="get-sql-extsys"/>
+    <set-variable value="#[[]]" doc:name="report" doc:id="6ab35829-404f-4c82-a0f4-55b89d372035" variableName="report"/>
+    <choice doc:name="Choice" doc:id="3ba81621-e352-4e49-8cae-020e05a3bc4f">
+      <when expression="#[!isEmpty(payload)]">
+        <foreach doc:name="For Each" doc:id="dd43eb0a-10f8-4790-a1dc-9ae5af734b81">
+          <ee:transform doc:name="Set userId, requestId variables" doc:id="64f3a670-744d-449b-8e0a-fd4a544a0c80">
+            <ee:message>
+						</ee:message>
+            <ee:variables>
+              <ee:set-variable variableName="userId"><![CDATA[%dw 2.0
+output application/java
+---
+payload.TRAVELLER_UUID]]></ee:set-variable>
+              <ee:set-variable variableName="requestId"><![CDATA[%dw 2.0
+output application/java
+---
+payload.REQUEST_ID]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+          <try doc:name="Try" doc:id="673e2b81-a890-4817-81dd-11c298df4edb">
+            <flow-ref doc:name="Get Traveller Details" doc:id="cfad40f1-cc2a-4253-9624-c968408effee" name="get-traveller-sapi-sap" target="userDetails"/>
+            <set-variable value="#[[vars.userDetails.emails[0].value]]" doc:name="toAddress" doc:id="bfecb87a-022a-41b1-8735-d6865d8a41ea" variableName="toAddress"/>
+            <flow-ref doc:name="Get Traveller Manager UUID" doc:id="62e8c175-9a25-430a-be6c-6008bd6446be" name="get-traveller-manager-sapi-sap" target="userDetails"/>
+            <set-variable value="#[vars.userDetails.&quot;urn:ietf:params:scim:schemas:extension:spend:2.0:Approver&quot;.request[0].approver.value]" doc:name="userId" doc:id="ae66b6ab-afdc-42df-803f-5ac6ad080540" variableName="userId"/>
+            <flow-ref doc:name="Get Manager Details" doc:id="5ee0c913-68e5-4bd4-b2fe-ed79af4a9c40" name="get-traveller-sapi-sap" target="userDetails"/>
+            <set-variable value="#[[vars.userDetails.emails[0].value]]" doc:name="ccAddress" doc:id="0ed8c22c-e0ff-4169-b53a-ec888bca341b" variableName="ccAddress"/>
+            <set-variable value="Success" doc:name="sapResponse" doc:id="f2d75a4e-e68b-472b-a4c1-e978cfb26223" variableName="sapResponse"/>
+            <error-handler>
+              <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ac8452c8-7b19-45e9-a3dc-1e8308d96de6">
+                <ee:transform doc:name="Set action in report" doc:id="e8221758-422c-4bdd-b335-6e54055cdb16">
+                  <ee:message/>
+                  <ee:variables>
+                    <ee:set-variable variableName="report"><![CDATA[%dw 2.0
+output application/json
+---
+vars.report << {
+	"Request Id": vars.requestId,
+	"Traveller Id": vars.userId,
+	"Action": error.errorMessage.payload.message default "Error",
+	"Status": "Error"
+}]]></ee:set-variable>
+                    <ee:set-variable variableName="sapResponse"><![CDATA[%dw 2.0
+output application/java
+---
+"Error"]]></ee:set-variable>
+                  </ee:variables>
+                </ee:transform>
+                <ee:transform doc:name="Update sql request" doc:id="0f6d7b32-2c70-4d37-a867-3c2c83717c77">
+                  <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+if(payload.REMINDER_1_FLAG == null or payload.REMINDER_1_FLAG == "E"  and (daysBetween(payload.END_DATE, now()) >= 30 and daysBetween(payload.END_DATE, now()) <= 59))
+{
+    "reminder1Flag": "E"
+} else if(payload.REMINDER_2_FLAG == null or payload.REMINDER_2_FLAG == "E"  and (daysBetween(payload.END_DATE, now()) >= 60 and daysBetween(payload.END_DATE, now()) <= 84))
+{
+    "reminder2Flag": "E"
+} else {
+	"reminder3Flag": "E"
+}]]></ee:set-payload>
+                  </ee:message>
+                  <ee:variables/>
+                </ee:transform>
+                <flow-ref doc:name="Update Sql Table" doc:id="9e459949-bfe1-4d90-ae9d-509be2d2cfa7" name="update-sql-extsys"/>
+              </on-error-continue>
+            </error-handler>
+          </try>
+          <choice doc:name="Choice" doc:id="24028805-fb31-4936-861d-825e5d3f29dd">
+            <when expression="#[vars.sapResponse == &quot;Success&quot;]">
+              <set-variable value="${email.traveldelinquency.fromaddress}" doc:name="emailFromAddress" doc:id="5c20e251-7431-4539-8c48-3650a152d379" variableName="fromAddress"/>
+              <set-variable value="Notification for Submitting Expense Reports Online" doc:name="emailSubject" doc:id="0ee0509c-8378-427b-95b6-2203570c1c86" variableName="emailSubject"/>
+              <ee:transform doc:name="Email Content" doc:id="61a5dacd-5ee0-45e6-b8c3-7a887a07bacc">
+                <ee:message>
+				</ee:message>
+                <ee:variables>
+                  <ee:set-variable resource="dwl/mapping/traveldelinquency/reminder-email-content.dwl" variableName="emailContent"/>
+                </ee:variables>
+              </ee:transform>
+              <choice doc:name="Choice" doc:id="7ef572da-bf1c-4fe8-89e1-4b595d84e7c1">
+                <when expression="#[(payload.REMINDER_1_FLAG == null or payload.REMINDER_1_FLAG == &quot;E&quot;) and (daysBetween(payload.END_DATE, now()) &gt;= 30 and daysBetween(payload.END_DATE, now()) &lt;= 59)]">
+                  <flow-ref doc:name="sendEmail" doc:id="4fda9004-992c-4119-ad25-adff8993b11e" name="sendEmail"/>
+                  <ee:transform doc:name="Update sql request" doc:id="0dbf3db1-1ed6-4694-8c50-5da545341de7">
+                    <ee:message>
+                      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "reminder1Flag": "Y",
+    "reminder1SentDate": now() as Date
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+								</ee:variables>
+                  </ee:transform>
+                  <flow-ref doc:name="Update Sql Table" doc:id="81f6e2eb-bbd7-4c76-807d-e5ba17c86d4e" name="update-sql-extsys"/>
+                  <ee:transform doc:name="Set action in report" doc:id="5760f67a-abec-44d1-abba-383ab24d48ea">
+                    <ee:message>
+								</ee:message>
+                    <ee:variables>
+                      <ee:set-variable variableName="report"><![CDATA[%dw 2.0
+output application/json
+---
+vars.report << {
+	"Request Id": vars.requestId,
+	"Traveller Id": vars.userId,
+	"Action": "Reminder 1 sent.",
+	"Status": "Success"
+}]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                </when>
+                <when expression="#[(payload.REMINDER_2_FLAG == null or payload.REMINDER_2_FLAG == &quot;E&quot;) and (daysBetween(payload.END_DATE, now()) &gt;= 60 and daysBetween(payload.END_DATE, now()) &lt;= 84)]">
+                  <flow-ref doc:name="sendEmail" doc:id="c3ff70d2-a355-439e-83ee-824c6b062aa0" name="sendEmail"/>
+                  <ee:transform doc:name="Update sql request" doc:id="57c2bb6a-dd9d-4a1e-beb0-0eb6eb8cff3c">
+                    <ee:message>
+                      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "reminder2Flag": "Y",
+    "reminder2SentDate": now() as Date
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+								</ee:variables>
+                  </ee:transform>
+                  <flow-ref doc:name="Update Sql Table" doc:id="a600357f-bb9c-4003-a6ce-7eab08079cc4" name="update-sql-extsys"/>
+                  <ee:transform doc:name="Set action in report" doc:id="957bbe2d-9300-4c4c-bdba-54aa02196a84">
+                    <ee:message/>
+                    <ee:variables>
+                      <ee:set-variable variableName="report"><![CDATA[%dw 2.0
+output application/json
+---
+vars.report << {
+	"Request Id": vars.requestId,
+	"Traveller Id": vars.userId,
+	"Action": "Reminder 2 sent.",
+	"Status": "Success"
+}]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                </when>
+                <when expression="#[(payload.REMINDER_3_FLAG == null or payload.REMINDER_3_FLAG == &quot;E&quot;) and (daysBetween(payload.END_DATE, now()) &gt;= 85 and daysBetween(payload.END_DATE, now()) &lt;= 89)]">
+                  <flow-ref doc:name="sendEmail" doc:id="c067041b-4abb-4c46-9467-5b482260588b" name="sendEmail"/>
+                  <ee:transform doc:name="Update sql request" doc:id="b1f33af1-e221-40f8-8a39-91b8b08d713c">
+                    <ee:message>
+                      <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "reminder3Flag": "Y",
+    "reminder3SentDate": now() as Date
+}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+								</ee:variables>
+                  </ee:transform>
+                  <flow-ref doc:name="Update Sql Table" doc:id="a4a98424-59dd-4e7d-b063-ae02acc949fa" name="update-sql-extsys"/>
+                  <ee:transform doc:name="Set action in report" doc:id="92bd4fa2-8954-4497-83db-c3267628c451">
+                    <ee:message/>
+                    <ee:variables>
+                      <ee:set-variable variableName="report"><![CDATA[%dw 2.0
+output application/json
+---
+vars.report << {
+	"Request Id": vars.requestId,
+	"Traveller Id": vars.userId,
+	"Action": "Reminder 3 sent.",
+	"Status": "Success"
+}]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                </when>
+              </choice>
+            </when>
+          </choice>
+        </foreach>
+      </when>
+    </choice>
+    <set-variable value="#[{&#10;    &quot;deleteFlag&quot;: &quot;N&quot;,&#10;    &quot;erReportId&quot;: &quot;NULL&quot;,&#10;    &quot;dateDifferenceGreater&quot;: 90,&#10;    &quot;delinFlag&quot;: &quot;NULL&quot;,&#10;    &quot;reminder3Flag&quot;: &quot;NOT NULL&quot;,&#10;    &quot;data&quot;: &quot;int472&quot;&#10;}]" doc:name="params" doc:id="9eab1d92-5f1e-4318-a265-ba69749f2635" variableName="params"/>
+    <flow-ref doc:name="Get data from Azure DB" doc:id="1474eb48-798b-4781-bbba-2a3fd6e37fd3" name="get-sql-extsys"/>
+    <choice doc:name="Choice" doc:id="0dce16df-11bd-4a76-bdae-ce416c363e34">
+      <when expression="#[!isEmpty(payload)]">
+        <foreach doc:name="For Each" doc:id="e91c27b2-671b-4cc6-8af8-e3cee9d87883">
+          <set-variable value="#[payload.REQUEST_ID]" doc:name="requestId" doc:id="720e0cb6-c9fe-4792-b30c-10113dfa6e85" variableName="requestId"/>
+          <ee:transform doc:name="Patch Request" doc:id="3649320e-12de-4cd7-a630-49cc7a57ddea">
+            <ee:message>
+              <ee:set-payload resource="dwl/mapping/traveldelinquency/sap-patch-request.dwl"/>
+            </ee:message>
+          </ee:transform>
+          <try doc:name="Try" doc:id="9eac80d7-bb5b-4d69-a25d-7e0ad95b6212">
+            <flow-ref doc:name="Patch Traveller SAP" doc:id="72696632-f2b0-4675-8973-ff581690a38a" name="update-traveller-sapi-sap"/>
+            <set-variable value="Success" doc:name="sapResponse" doc:id="eccd581d-95c2-495f-b217-953793466565" variableName="sapResponse"/>
+            <error-handler>
+              <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="bab6afda-3f95-4d11-9b75-6605f31d9afd">
+                <ee:transform doc:name="Set action in report" doc:id="7aadfbb3-348d-4955-bc59-0fe9f3decdef">
+                  <ee:message/>
+                  <ee:variables>
+                    <ee:set-variable variableName="sapResponse"><![CDATA[%dw 2.0
+output application/java
+---
+"Error"]]></ee:set-variable>
+                    <ee:set-variable variableName="report"><![CDATA[%dw 2.0
+output application/json
+---
+vars.report << {
+	"Request Id": vars.requestId,
+	"Traveller Id": vars.userId,
+	"Action": error.errorMessage.payload.message default "Error",
+	"Status": "Error"
+}]]></ee:set-variable>
+                  </ee:variables>
+                </ee:transform>
+              </on-error-continue>
+            </error-handler>
+          </try>
+          <choice doc:name="Choice" doc:id="58f0ebbd-9248-4846-8724-880090e36fa9">
+            <when expression="#[vars.sapResponse == &quot;Success&quot;]">
+              <ee:transform doc:name="Update sql request" doc:id="50c75c63-4ec2-44f0-9b32-46c7a5592d59">
+                <ee:message>
+                  <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "delinFlag": "Y",
+    "delinDate": now() as Date
+}]]></ee:set-payload>
+                </ee:message>
+                <ee:variables>
+								</ee:variables>
+              </ee:transform>
+              <flow-ref doc:name="Update Sql Table" doc:id="cc0d72bc-a74c-4fbf-bcff-ba68c901359f" name="update-sql-extsys"/>
+              <ee:transform doc:name="Set action in report" doc:id="7f04025e-3e5c-43a5-9c34-f911cce4165e">
+                <ee:message/>
+                <ee:variables>
+                  <ee:set-variable variableName="report"><![CDATA[%dw 2.0
+output application/json
+---
+vars.report << {
+	"Request Id": vars.requestId,
+	"Traveller Id": vars.userId,
+	"Action": "Delin flagged.",
+	"Status": "Success"
+}]]></ee:set-variable>
+                </ee:variables>
+              </ee:transform>
+            </when>
+          </choice>
+        </foreach>
+      </when>
+    </choice>
+    <flow-ref doc:name="Success Email" doc:id="e2ef77b6-514f-4635-b506-0f15ff2ccd52" name="traveldelinquency-success-emailFlow"/>
+    <logger level="INFO" doc:name="End processing" doc:id="94b19260-ba51-42af-bafa-fddada6e5776" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End travel delinquency sap concur processing&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="get-sql-extsys" doc:id="44bb338e-000d-4f40-9f8b-49acdca76c18">
+    <logger level="INFO" doc:name="Before Get Sql" doc:id="58fdd1ae-ed35-46ae-9c7f-3d5a6fb5ddbb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before calling Sapi Extsys Get Sql&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Sql Extsys" doc:id="c2b6d588-eded-4064-b434-a5d0eff5d307" config-ref="HTTP_Request_configuration_SAPI_EXTSYS_Spec" path="${sapi.extsys.resources.sql.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[vars.params]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="After Get Sql" doc:id="f9eec341-6413-406b-8b43-88d6fbafc7b7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After calling Sapi Extsys Get Sql&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="update-sql-extsys" doc:id="c185b8c9-5b98-42f6-8e58-44468c5d1be2">
+    <logger level="INFO" doc:name="Before Update Sql" doc:id="eaf47390-c986-4bf9-a891-1be7a86d7202" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before calling Sapi Extsys Update Sql&quot; &#10;}]"/>
+    <http:request method="PUT" doc:name="Update Sql Extsys" doc:id="70371856-13d7-424c-8184-678a2da07c1e" config-ref="HTTP_Request_configuration_SAPI_EXTSYS_Spec" path="${sapi.extsys.resources.sql.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[{
+	"requestId": vars.requestId,
+	"data": "int472"
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="After Update Sql" doc:id="fb723fe8-c926-46b8-9f1b-daf40be67e7f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After calling Sapi Extsys Update Sql&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="get-traveller-sapi-sap" doc:id="4b558891-2d43-4ec8-9e34-6e234337d8dd">
+    <logger level="INFO" doc:name="Before Get Traveller Details" doc:id="fb63b28f-952a-4fbe-a0af-fd6592d6f2bd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before get traveller sapi sap&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Get Traveller Sapi Sap" doc:id="a8a56694-2251-45a6-8921-409f6fed6010" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.users.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[{
+    "userId": vars.userId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="After Get Traveller Details" doc:id="917e76d7-07d1-4e19-b1ab-9d7668bcbdce" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After get traveller sapi sap&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="get-traveller-manager-sapi-sap" doc:id="59b31788-eb5e-4204-a196-f00017c52452">
+    <logger level="INFO" doc:name="Before Get Traveller Details" doc:id="b7e29211-a96f-4edd-9220-88102988d0d4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before get traveller manager sapi sap&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Get Traveller Sapi Sap" doc:id="608e76db-01c8-4d9b-bdf8-477fc6d545b5" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.spendusers.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[{
+    "userId": vars.userId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="After Get Traveller Details" doc:id="4e594e01-e3f9-4443-94d4-285d4d4f2efb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After get traveller manager sapi sap&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="update-traveller-sapi-sap" doc:id="d07bc8fc-88f8-4445-bc25-dc258d814d4a">
+    <logger level="INFO" doc:name="Before Patch Traveller" doc:id="c102aa08-1079-43a7-9acd-30016c7a8ea0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before patch traveller sapi sap&quot; &#10;}]"/>
+    <http:request method="PATCH" doc:name="Patch Traveller Sapi Sap" doc:id="5adc9e75-f108-449c-9260-4e11c243a3fd" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.users.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"Authorization" : vars.authorization,
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[{
+    "userId": vars.userId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="After Patch Traveller" doc:id="4c51de69-8308-4df8-bb2f-a9ef07bf965b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After patch traveller sapi sap&quot; &#10;}]"/>
+  </sub-flow>
+  <flow name="traveldelinquency-success-emailFlow" doc:id="71c82b96-d46a-4031-be25-c28983e7796a">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [TravelDelinquency] [Int# 472] [Success]&quot;]" doc:name="emailSubject" doc:id="f9a3fe2a-cf6c-4a87-83e9-29fb6914d40f" variableName="emailSubject"/>
+    <set-variable value="${email.traveldelinquency.fromaddress}" doc:name="emailFromAddress" doc:id="402de5eb-c674-4b5d-8fa4-da32ad33f9ef" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.TravelDelinquencyToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="44fc60f3-cf68-424f-8071-ede1ef10ce33" variableName="toAddress"/>
+    <set-variable value="INT-472 report.json" doc:name="attachmentName" doc:id="d1d4052c-af40-40f6-bfa1-312c22711a21" variableName="attachmentName"/>
+    <set-variable value="#[vars.report]" doc:name="emailAttachment" doc:id="7de2e04d-a795-4929-a1af-64df50620235" variableName="emailAttachment"/>
+    <ee:transform doc:name="Prepare email body" doc:id="02c71db0-416d-43ef-a472-d2066ca90d30">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/traveldelinquency/success-email-content.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="93817795-2948-4d64-83d5-f40019b2d585">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="26b398b9-a527-4461-afa3-bbc43ce351cf" name="sendEmail"/>
+  </flow>
+</mule>

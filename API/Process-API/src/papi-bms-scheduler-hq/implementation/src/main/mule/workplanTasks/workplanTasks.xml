@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:batch="http://www.mulesoft.org/schema/mule/batch" xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd  http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd">
+  <flow name="WDBudgetDatesFlowBatccJob">
+    <batch:job jobName="WDBudgetDatesBatccJob" doc:id="9b36a9b2-fbd2-4468-bad9-5c69d82b7234" maxFailedRecords="-1" schedulingStrategy="ROUND_ROBIN" blockSize="1000" maxConcurrency="5">
+      <batch:process-records>
+        <batch:step name="Batch_Step" doc:id="0f520390-5038-4e15-96a9-028e98c53971" acceptPolicy="ALL">
+          <batch:aggregator doc:name="Batch Aggregator" doc:id="17394b7f-27a7-43c0-bd7c-5f14c2a460e1" size="100" preserveMimeTypes="true">
+            <ee:transform doc:name="budget dates update request" doc:id="b7ab21ef-4e25-447a-b26f-9bae86216345">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload map
+{
+	customOrganization: {
+		id: "Organization_Reference_ID=" ++ $.organizationReference
+	},
+	Workplan_Task_Budget_Start_Date: $.effectiveDate,
+	Workplan_Task_Budget_End_Date: $.completionDate
+}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+            <http:request method="POST" doc:name="Request Workday Get Workers" doc:id="5d910e74-9559-4b51-bcab-59e60bf909c7" config-ref="BudgetDates_Workday_HTTP_Request_configuration" path="${workday.budgetDates.path}">
+              <reconnect count="3"/>
+              <http:headers><![CDATA[#[output application/java
+---
+{
+	Authorization : "Bearer " ++ vars.authorization
+}]]]></http:headers>
+              <http:query-params><![CDATA[#[output application/java
+---
+{
+	updateIfExists : true,
+	bulk: true
+}]]]></http:query-params>
+            </http:request>
+          </batch:aggregator>
+        </batch:step>
+      </batch:process-records>
+      <batch:on-complete>
+        <logger level="INFO" doc:name="End update budget dates" doc:id="7abc14a2-b37e-4ae9-bf4f-b52d13b5e060" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End update budget dates&quot;&#10;}]"/>
+        <ee:transform doc:name="event query params" doc:id="76b71049-732f-4cf2-b2d7-06a0728c3061">
+          <ee:message>
+							</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": p('objecstoretypes.' ++ vars.intId ++ '.getObject.type'),
+	"action": p('objecstoretypes.' ++ vars.intId ++ '.getObject.deletAction'),
+	"intId": vars.intId,
+	"propertyvalue": vars.uid,
+	"propertyname": "uid"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="flow reference to clear the entry from objstore" doc:id="60e5499d-6c63-4a66-98da-eabe35257370" name="retrieve-last-rundateTime-from-os"/>
+      </batch:on-complete>
+    </batch:job>
+  </flow>
+  <!-- [STUDIO:"sync-workplan-tasks-primary-scheduler"]<flow name="sync-workplan-tasks-primary-scheduler" doc:id="3b8fc8ff-5e26-4bb9-bf20-e0c99548e703" maxConcurrency="1">
+		<scheduler doc:name="sync workplan tasks primary scheduler" doc:id="e23f356f-2bb5-449c-863e-c02544d389e7" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.gsm2workday.workplanTasksPrimary}"/>
+			</scheduling-strategy>
+		</scheduler>
+		<ee:transform doc:name="read global property and set a variable" doc:id="369d1203-6fb9-4cff-a29a-5b745cd47995">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="scheduler on ?" doc:id="201724fd-2382-4183-a5d3-15c43a9aa9e5" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.WD.workplanTasksPrimary as String == "On"&#93;'>
+				<logger level="INFO" doc:name="start sync workplan tasks primary scheduler" doc:id="dfec5e19-dad0-48c1-a75d-dab02b96ecb6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of gsm to workday workplan tasks sync primary scheduler flow&quot;  &#10;}&#93;"/>
+				<ee:transform doc:name="build info to be loged in azure table" doc:id="47a1659e-3c84-48c7-9c3f-e29b82bee6ba">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT25-2-AA+",
+	"action": "Sync workplan tasks from GSM to WD",
+	"status": "Start primary scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workplanTasks/workplanTasks.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="add record in azure table" doc:id="36e84c94-b0c2-419e-8544-d9ca976d3cfa" name="azurestorageFlow" />
+				<flow-ref doc:name="sync workplan tasks subflow reference" doc:id="4789dd4a-8e52-451e-ac3b-027284a8c987" name="sync-workplan-tasks-subflow"/>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="abort primary scheduler sync workplan tasks" doc:id="7ce96596-d4fa-4d02-8343-cd1ef4cc707d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sync workplan tasks from GSM to WD primary scheduler aborted because scheduler is OFF&quot; &#10;}&#93;"/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end sync workplan tasks primary scheduler" doc:id="ae44fc06-e81e-4c0d-baac-1eb2e1795945" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of gsm to workday workplan tasks sync primary scheduler flow&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+  <sub-flow name="sync-workplan-tasks-subflow" doc:id="de1b34bf-431a-43f4-ab56-5bf2ee778980">
+    <logger level="INFO" doc:name="start sync workplan tasks sub flow" doc:id="6e856378-fddf-4b3d-bde5-791455def89d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sync workplan tasks sub flow&quot; &#10;}]"/>
+    <ee:transform doc:name="integration id" doc:id="d927cc34-a6fc-4505-af31-17550de02ab4">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+p('integrationId.25-2aa')]]></ee:set-variable>
+        <ee:set-variable variableName="batchId"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+uuid()]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="request papi bms core generic trigger pipelines" doc:id="04eea0a9-f16d-4a78-8d94-bd4893541eb7" name="request-papi-bms-core-generic-trigger-pipelines"/>
+    <logger level="INFO" doc:name="end sync workplan tasks sub flow" doc:id="2f145c3d-106b-4df0-84c1-f612b594de0a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End sync workplan tasks sub flow&quot; &#10;}]"/>
+  </sub-flow>
+  <flow name="sync-workplan-tasks-secondary-scheduler" doc:id="9d4ecb08-b43f-4671-ac76-12a2ebc1ccd2" maxConcurrency="1">
+    <scheduler doc:name="sync workplan tasks secondary scheduler" doc:id="4a393af7-bb76-48eb-8490-23875f8bd3a3">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2workday.workplanTasksSecondary}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="f2b9a8e7-d36e-4f3d-be09-4ff01bb296b1">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="0e0f80a8-5326-4b3d-80cb-2916f510c132">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.workplanTasksSecondary as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start sync workplan tasks secondary scheduler" doc:id="d766220c-0b9a-4f99-af9b-8c6a29635ebe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of gsm to workday workplan tasks sync secondary scheduler flow&quot;  &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table" doc:id="72694ab7-dec5-43c9-a1e2-ec6f4bad5fa0">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT25-2-AA+",
+	"action": "Sync workplan tasks from GSM to WD",
+	"status": "Start secondary scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workplanTasks/workplanTasks.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="add record in azure table" doc:id="32e113b1-9245-4050-8bee-734342cfcb5c" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync sec workplan tasks subflow reference" doc:id="cb14c0ac-3c14-448f-a1cb-83f79943646a" name="sync-sec-workplan-tasks-subflow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort secondary scheduler sync workplan tasks" doc:id="17a5f3a7-84d4-48ea-adca-e4e7edbca825" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sync workplan tasks from GSM to WD secondary scheduler aborted because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end sync secondary workplan tasks scheduler" doc:id="584da901-02ee-43bc-9993-ffacb5e73cc4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of gsm to workday workplan tasks sync secondary scheduler flow&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="sync-sec-workplan-tasks-subflow" doc:id="15cbef57-4086-4051-ba9b-c1d3a36ebb59">
+    <logger level="INFO" doc:name="start sync sec workplan tasks sub flow" doc:id="45bdf33f-6ef7-4577-9348-7116ce1c3566" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sync sec workplan tasks sub flow&quot; &#10;}]"/>
+    <set-variable value="${integrationId.25-2aa}" doc:name="integration id" doc:id="f243ae30-30b5-4c24-aea6-b892f485fc6a" variableName="intId"/>
+    <flow-ref doc:name="request papi bms core generic eib status" doc:id="2fb4d876-8cb6-47cf-a544-c80aff51a1a0" name="request-papi-bms-core-generic-eib-status"/>
+    <flow-ref doc:name="update budget dates" doc:id="9b1a7803-5764-4597-bc73-97d96df15360" name="update-budget-dates"/>
+    <logger level="INFO" doc:name="end sync sec workplan tasks sub flow" doc:id="4dd58122-6e6c-4ff1-a387-bb730a7c2d55" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End sync sec workplan tasks sub flow&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="update-budget-dates" doc:id="08320a02-9509-4549-9d1a-740b434113dc">
+    <ee:transform doc:name="event query params" doc:id="c771f3de-3202-4f76-8b49-60c2221ae5a8">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": p('objecstoretypes.' ++ vars.intId ++ '.getObject.type'),
+	"action": p('objecstoretypes.' ++ vars.intId ++ '.getObject.action'),
+	"intId": vars.intId
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="flow reference to objstore" doc:id="175a72a6-2093-434d-b2a0-4a154673406c" name="retrieve-last-rundateTime-from-os"/>
+    <choice doc:name="Choice" doc:id="005b9f10-a4e2-4336-add2-0a6ff7b548a8">
+      <when expression="#[(sizeOf(payload[0].objectproperties.eibs filter (eib) -&gt; eib.eibstatus == &quot;Completed&quot;)) == (sizeOf(payload[0].objectproperties.eibs)) and &#10;payload[0].objectproperties.batchprocessing.status == &quot;not started&quot;]">
+        <ee:transform doc:name="update OS batchprocessing in progress" doc:id="0719ef3b-65de-4d19-9fea-50dad3e2ea1d">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+import * from dw::util::Values
+---
+(payload map {
+    uid: $.uid,
+    dateadded: $.dateadded,
+    typeobject: $.typeobject,
+    uniquekey: $.uniquekey,
+    objectproperties: $.objectproperties update "batchprocessing" with "batchprocessing":
+            {
+                "name": "workplandatesupdate",
+                "status": "in progress",
+                "order": 1
+            }
+
+})reduce $]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="uid"><![CDATA[%dw 2.0
+output application/java
+---
+payload.uid[0]]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="update OS" doc:id="4a661e95-971a-49b6-9015-7b8ff5dd2d09" name="store-last-rundateTime-to-os"/>
+        <ee:transform doc:name="Prepare SQL query and parameters" doc:id="3fe0aecd-b6af-43ea-8788-33e4ddafb84e">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+var table = p("adf.config.budgetDates.table")
+
+var baseQuery = "select ORGANIZATION_REFERENCE as organizationReference,
+ EFFECTIVE_DATE as effectiveDate,
+ COMPLETION_DATE as completionDate,
+ count (1) over () as maxRecords from " ++ table
+var finalQuery = baseQuery ++ " ORDER BY ORGANIZATION_REFERENCE"
+
+output application/java
+---
+{
+    query: finalQuery
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+        <logger level="INFO" doc:name="Logger before call sql" doc:id="0a92ebe5-dd6e-43b3-9613-ba8cc7253951" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Before call Sql and check payload&quot; &#10;}]"/>
+        <db:select doc:name="Run SQL query Azure" doc:id="2b671cd5-aa93-4597-94d4-4a1ad404defa" config-ref="AzureDB_Config_Sql_INT25-2aa">
+          <db:sql><![CDATA[#[payload.query]]]></db:sql>
+          <db:input-parameters><![CDATA[#[payload.params]]]></db:input-parameters>
+        </db:select>
+        <logger level="INFO" doc:name="Logger after call sql" doc:id="12c7e7a2-7e31-4766-8fbe-ecbcc8073b75" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After call Sql&quot; &#10;}]"/>
+        <ee:transform doc:name="set token params" doc:id="f3b03093-e467-4181-92ef-abe138ef7c39">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": p('objecstoretypes.' ++ vars.intId ++ '.getToken.type'),
+	"action": p('objecstoretypes.' ++ vars.intId ++ '.getToken.action'),
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="get wd token" doc:id="8dcb8f5a-6671-41e7-9d04-0e2aeade03ba" name="retrieve-last-rundateTime-from-os" target="authorization" targetValue="#[payload.objectproperties.access_token[0]]"/>
+        <logger level="INFO" doc:name="Start update budget dates" doc:id="5a9d0a1c-8219-463b-b0b0-309d1296a423" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start update budget dates&quot;&#10;}]"/>
+        <flow-ref doc:name="Call batch job WDBudgetDatesBatccJob" doc:id="15b16f47-910f-41b1-8f35-db95927d7ee2" name="WDBudgetDatesFlowBatccJob"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="task in progress" doc:id="879b7253-8ada-4458-820a-1bd7dca58b13">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status: "Budget Dates update in progress"
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+      </otherwise>
+    </choice>
+  </sub-flow>
+</mule>

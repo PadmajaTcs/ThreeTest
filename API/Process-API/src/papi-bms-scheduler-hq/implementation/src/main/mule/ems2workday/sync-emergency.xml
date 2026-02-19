@@ -1,0 +1,493 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="syncEmergencyToWorkday" doc:id="9ede2ae9-f92f-4199-8402-4d01c99729d8" >
+		<logger level="INFO" doc:name="start sync of ems2 to workday" doc:id="e73ec434-5d88-401d-93f7-07c4b3c0c8b8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start sync of ems2 to workday&quot; &#10;}]" />
+		<ee:transform doc:name="event query params" doc:id="f94d3b2a-ee4a-4c19-ae27-7e238827fcf0" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="lastupdate" ><![CDATA[vars.eventQueryParams.lastupdate]]></ee:set-variable>
+				<ee:set-variable variableName="eventQueryParams" ><![CDATA[output application/java
+---
+{
+"objecttype" : p('objecstoretypes.ems2.lastRuntime'),
+"action" : p('objecstoretypes.ems2.uniquekey')
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="flow reference to objstore" doc:id="004c5635-a623-47a4-b3a3-856ecc421abc" name="retrieve-last-rundateTime-from-os"/>
+		<ee:transform doc:name="data runtime object" doc:id="6119b360-47fd-489f-a964-4842a9934ab0" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="lastruntime" ><![CDATA[%dw 2.0
+output application/json 
+import * from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+timeRunObj(vars.lastupdate, payload.objectproperties.lastdatetimerun[0]).data]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="graded emergencies sapi-ext" doc:id="03d20796-42e9-47c4-9687-1ba3cc91e88f" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.ems2.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json 
+import * from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+emergencyGradeStruct({}, 'timing', vars.lastruntime)]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+	
+}]]]></http:headers>
+		</http:request>
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;read(payload, 'application/json')]" doc:name="set payload data" doc:id="f41c3c0c-18b4-4be5-980b-2aa726b01cc7" />
+		<choice doc:name="choice" doc:id="5c799954-ed50-4789-90c1-2cf6ecfba020" >
+			<when expression="#[sizeOf(payload.data.occurrencehistorys) != 0]">
+				<flow-ref doc:name="flow transform to wd" doc:id="0dab2dfb-e336-4d0e-9e20-4931b987b619" name="emergency-grade-transform-workday"/>
+				<ee:transform doc:name="set mail parameters" doc:id="c1a6cc36-56d3-4bd8-8cf0-1bddc71bd49d">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="emailAttachment" ><![CDATA[payload]]></ee:set-variable>
+						<ee:set-variable variableName="counting" ><![CDATA[output application/json
+---
+sizeOf(payload)]]></ee:set-variable>
+						<ee:set-variable variableName="attachmentName" ><![CDATA['INT'++ Mule::p('integrationId.187') ++ "-report.csv"]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<choice doc:name="Choice" doc:id="b887427e-4dc2-46a3-8122-386a3b589ac3" >
+					<when expression="#[%dw 2.0&#10;import countingDataStruct from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies&#10;output application/json&#10;---&#10;countingDataStruct(vars.emailAttachment).part == 'FULL SUCCESS']">
+						<flow-ref doc:name="flow data runtime" doc:id="79f7bfe5-2cd5-40e8-87a1-ea4fe5d150a5" name="sync-emergency-update-runtime"/>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="no run records" doc:id="2f533bd7-2e98-4841-ab7e-7abc450998e1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No graded emergencies data runtime&quot; &#10;}]" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no data records" doc:id="74126c29-91ab-4b49-b00e-d8470c96698e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;There is no graded emergencies available in ems2 for date&quot; ++ &quot;-&quot; ++ (vars.lastruntime default '') &#10;}]" />
+				<set-variable value="#[0]" doc:name="set count data" doc:id="389cf223-c7dd-44cc-b280-741aee5093be" variableName="counting"/>
+				<remove-variable doc:name="no email attachment" doc:id="1bbf1317-204e-4a3f-a495-d7648df097ca" variableName="emailAttachment"/>
+			</otherwise>
+		</choice>
+		<flow-ref doc:name="flow send email" doc:id="40699536-fd04-463f-95df-def21b1d5af4" name="sync-emergency-emailFlow" />
+		<logger level="INFO" doc:name="end sync of ems2 to workday" doc:id="96244204-d6ed-434c-b9d5-378cf59d1404" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end sync of ems2 to workday&quot; &#10;}]" />
+	</flow>
+	<flow name="sync-emergency-emailFlow" doc:id="d4a23482-bc2c-4986-be59-ca4e70308ec9">
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [187] [Ems2Workday] [Success]&quot;]" doc:name="email info subject" doc:id="d4c317c4-d06d-4b92-9ab5-444c546773e8" variableName="emailSubject" />
+				<set-variable value="${email.ems2wd.fromaddress}" doc:name="email from address" doc:id="5ec6eff2-c518-4f5b-872d-475fc87046d2" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.EmergencyNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="8566c869-2b87-4b1b-9abd-f17cc271c826" variableName="toAddress" />
+				<ee:transform doc:name="prepare email body" doc:id="857f2911-29b5-4a77-af00-ae7b77c22599">
+					<ee:message />
+					<ee:variables>
+				<ee:set-variable resource="dwl/ems2workday/emergency/prepareSuccessEmailBody.dwl" variableName="emailContentdetails" />
+					</ee:variables>
+				</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="701d1ee0-f227-4b2c-beb6-6fb413bfc241">
+					<ee:message />
+					<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send data email" doc:id="407f54df-b63b-40ae-aaa4-9ee17831025f" name="sendEmail" />
+	</flow>
+	<sub-flow name="sync-emergency-update-runtime" doc:id="ac4c3efc-2d19-4384-9b47-f357941f9cfc">
+		<logger level="INFO" doc:name="start update runtime" doc:id="558d9be1-cb12-4277-805a-dc736b668d86" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start to update runtime os&quot; &#10;}]" />
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;typeobject&quot;: Mule::p('objecstoretypes.ems2.lastRuntime'),&#10; 	&quot;uniquekey&quot;: Mule::p('objecstoretypes.ems2.uniquekey'),&#10; 	&quot;objectproperties&quot;: {&#10;    	lastdatetimerun : (now() &gt;&gt; &quot;CET&quot;) as String {format: &quot;yyyy-MM-dd'T'HH:mm:ss.SSS&quot;} &#10; 	}&#10;}]" doc:name="set payload request os" doc:id="01e9735f-ad56-43b6-a411-e1bfe54a6736" />
+		<flow-ref doc:name="update datetime run" doc:id="1ea576f1-a9e7-44e4-b1d4-3a9034da4213" name="store-last-rundateTime-to-os" />
+		<logger level="INFO" doc:name="end update runtime" doc:id="1ee44faf-8a59-4645-89e4-f9b6e33cdb27" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start to update runtime os&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="emergency-grade-transform-workday" doc:id="d87b6494-c93d-403e-a685-2c8027ea20d3" >
+		<logger level="INFO" doc:name="start of workday flow" doc:id="887c5c8f-e88c-4acd-beb5-475e846492a2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of subflow to sync of emergency data to workday&quot; &#10;}]" />
+		<ee:transform doc:name="set time and output params" doc:id="4525065e-aa5d-4a88-ba99-8f73c692d534" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="calculateduration_startTime" ><![CDATA[now()]]></ee:set-variable>
+				<ee:set-variable variableName="emergency4" ><![CDATA[[]]]></ee:set-variable>
+				<ee:set-variable variableName="emergency3" ><![CDATA[[]]]></ee:set-variable>
+				<ee:set-variable variableName="emergency2" ><![CDATA[[]]]></ee:set-variable>
+				<ee:set-variable variableName="emergency1" ><![CDATA[[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="for each" doc:id="d87e0ba1-cf27-4c6c-b1ec-aa930a342c25" collection="#[payload.data.occurrencehistorys]">
+			<try doc:name="try" doc:id="8fd5db30-a63d-4783-8dd1-8c0d493b99fb" >
+				<choice doc:name="choice" doc:id="be473892-11c0-4bc6-b874-872045fddbdf" >
+					<when expression="#[payload.iscurrent == 0]">
+						<try doc:name="try" doc:id="b3c45eb0-ee42-485b-bab9-b53788113abf" >
+							<flow-ref doc:name="get grade emergencies" doc:id="2e813257-bd91-40ce-824a-8ccd9366a33b" name="get-org-emergencies-grade-flow" target="grades"/>
+							<choice doc:name="Choice" doc:id="9e0bdea1-e6d7-4880-8a82-4743043f83a4">
+							<when expression="#[%dw 2.0&#10;output application/json&#10;---&#10;(vars.grades..Inactive reduce $$) == '0']" >
+									<try doc:name="try" doc:id="808c61de-f547-40e8-9932-3d29cbe2abfe" >
+										<flow-ref doc:name="inactive emergencies grade" doc:id="d64de39c-a555-4f42-b6d1-f69ab1591bf9" name="inactive-emergencies-grade-flow" target="inactives" />
+										<ee:transform doc:name="set data parameters" doc:id="e6cad0b8-bdc0-4c31-821c-2a4b7c301e9e" >
+											<ee:message />
+											<ee:variables >
+												<ee:set-variable variableName="action" ><![CDATA['Deactive']]></ee:set-variable>
+												<ee:set-variable variableName="status" ><![CDATA['success']]></ee:set-variable>
+												<ee:set-variable variableName="message" ><![CDATA['']]></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+										<error-handler >
+											<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="01f11878-eaac-4cff-a138-3c2a3e81f601" >
+												<ee:transform doc:name="set data parameters" doc:id="eaf8512e-ebd3-4e86-aead-531dc5743547" >
+													<ee:message >
+													</ee:message>
+													<ee:variables >
+														<ee:set-variable variableName="action" ><![CDATA['Deactive']]></ee:set-variable>
+														<ee:set-variable variableName="status" ><![CDATA['failure']]></ee:set-variable>
+														<ee:set-variable variableName="message" ><![CDATA[output application/json
+---
+(error.errorMessage.payload..Message reduce $$) default (error.description default '')]]></ee:set-variable>
+													</ee:variables>
+												</ee:transform>
+											</on-error-continue>
+										</error-handler>
+									</try>
+								</when>
+								<otherwise >
+									<logger level="INFO" doc:name="action message flow" doc:id="31ca40af-8066-41c3-85b5-20fc59ee2dc2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No action to sync&quot; &#10;}]" />
+									<ee:transform doc:name="set data parameters" doc:id="97ec8a65-2af9-4120-9fa1-2652eb782a0b">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="action"><![CDATA['NoAction']]></ee:set-variable>
+								<ee:set-variable variableName="status"><![CDATA['success']]></ee:set-variable>
+											<ee:set-variable variableName="message" ><![CDATA['']]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+								</otherwise>
+						</choice>
+							<error-handler >
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="fe8ff7ec-3a17-4131-897b-00438b0ca21b" >
+									<logger level="INFO" doc:name="action message flow" doc:id="f38dee03-7e15-4df2-a64d-057aab585840" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No action to sync regarding the message&quot; &#10;}]" />
+									<ee:transform doc:name="set data parameters" doc:id="b1a3b362-2a7a-4a9e-8f80-b333d3690b73" >
+										<ee:message />
+										<ee:variables >
+											<ee:set-variable variableName="action" ><![CDATA['NoAction']]></ee:set-variable>
+											<ee:set-variable variableName="status" ><![CDATA['failure']]></ee:set-variable>
+											<ee:set-variable variableName="message" ><![CDATA[output application/json
+---
+(error.errorMessage.payload..Message reduce $$) default (error.description default '')]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+								</on-error-continue>
+							</error-handler>
+						</try>
+						<ee:transform doc:name="set emergency data" doc:id="73680bf4-c855-441e-9c26-c92ab3e84edc" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable variableName="emergency4" ><![CDATA[%dw 2.0
+output application/csv
+import accGradedEmergencies from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+vars.emergency4 ++ [accGradedEmergencies(payload, [vars.action, vars.status], vars.message)]
+]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<try doc:name="try" doc:id="0bde446e-f141-42c4-a7a8-08dba34df37c" >
+							<try doc:name="try" doc:id="5b90dfb0-dee9-4661-98c5-44d7e6ada967" >
+								<flow-ref doc:name="get grade emergencies" doc:id="fe14e838-8eca-4479-be54-be3baa3254d5" name="get-org-emergencies-grade-flow" target="grades" />
+								<error-handler >
+									<on-error-continue enableNotifications="true" logException="true" doc:name="continue" doc:id="289d04fa-5a12-458e-8239-bf729dfa0031" >
+										<set-variable value="#['Error message from get grade emergencies']" doc:name="set reference errors" doc:id="4b8efac8-b68e-4085-828f-3ac087cb4a99" variableName="referenceErrors"/>
+										<logger level="INFO" doc:name="action message flow" doc:id="5af9a00c-5091-4442-a07e-a53501212bc2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No action to sync grade emergencies&quot; &#10;}]" />
+									</on-error-continue>
+								</error-handler>
+							</try>
+							<choice doc:name="Choice" doc:id="e4dc5b5e-09c7-46b5-9c90-7fd87623ec98" >
+								<when expression="#[!(vars.referenceErrors is String)]">
+									<choice doc:name="Choice" doc:id="e8e06382-1f40-4822-af14-383224b40c75">
+								<when expression="#[(payload..Inactive reduce $$) == '0']">
+									<try doc:name="try" doc:id="23460834-6e90-45ca-a3ef-fab0daa9675b">
+										<flow-ref doc:name="upsert emergencies" doc:id="3f96fb66-6ea7-4651-b2e2-9b3329742d74" name="upsert-emergencies-grade-flow" target="reactivates" />
+										<ee:transform doc:name="set data parameters" doc:id="eb57eb94-6ec9-4761-b291-1b71039317e9">
+											<ee:message />
+											<ee:variables>
+												<ee:set-variable variableName="action"><![CDATA['Update']]></ee:set-variable>
+												<ee:set-variable variableName="status"><![CDATA['success']]></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+												<error-handler>
+											<on-error-propagate enableNotifications="true" logException="true" doc:name="propagate" doc:id="bb2f40ad-8346-4d11-8bb7-7b029b7a8512">
+												<ee:transform doc:name="set data parameters" doc:id="6e351b78-b0ba-4b6a-ac6b-71723ffbdb55">
+													<ee:message />
+													<ee:variables>
+														<ee:set-variable variableName="action"><![CDATA['Update']]></ee:set-variable>
+														<ee:set-variable variableName="status"><![CDATA['failure']]></ee:set-variable>
+													</ee:variables>
+												</ee:transform>
+											</on-error-propagate>
+										</error-handler>
+									</try>
+									<try doc:name="try" doc:id="bd16537e-54c8-4a5e-9ad7-755e39113da7">
+										<flow-ref doc:name="worktags emergencies" doc:id="6bb012cd-25f6-47ea-998b-20334aadef02" name="worktags-emergencies-grade-flow" target="tags" />
+										<ee:transform doc:name="set data parameters" doc:id="e9a82d25-0097-42c1-84a5-2cac9127897c">
+											<ee:message />
+											<ee:variables>
+												<ee:set-variable variableName="action"><![CDATA['Worktag']]></ee:set-variable>
+												<ee:set-variable variableName="status"><![CDATA['success']]></ee:set-variable>
+														<ee:set-variable variableName="message" ><![CDATA['']]></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+										<error-handler>
+											<on-error-continue enableNotifications="true" logException="true" doc:name="continue" doc:id="7ffb32bd-1e31-47bd-944f-a4e919e3b99a">
+												<ee:transform doc:name="set data parameters" doc:id="4208a8f2-87bb-4dfd-a6e7-b0d280e0c89d">
+													<ee:message />
+													<ee:variables>
+														<ee:set-variable variableName="action"><![CDATA['Worktag']]></ee:set-variable>
+														<ee:set-variable variableName="status"><![CDATA['failure']]></ee:set-variable>
+																<ee:set-variable variableName="message" ><![CDATA[output application/json
+---
+(error.errorMessage.payload..Message reduce $$) default (error.description default '')]]></ee:set-variable>
+													</ee:variables>
+												</ee:transform>
+											</on-error-continue>
+										</error-handler>
+									</try>
+										<ee:transform doc:name="set emergency data" doc:id="fd6b569d-305e-4fa2-aeb6-d5b4bfae4c83">
+											<ee:message>
+											</ee:message>
+											<ee:variables>
+												<ee:set-variable variableName="emergency3"><![CDATA[%dw 2.0
+output application/csv
+import accGradedEmergencies from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+vars.emergency3 ++ [accGradedEmergencies(payload, [vars.action, vars.status], vars.message)]
+]]></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+								</when>
+								<otherwise>
+									<try doc:name="try" doc:id="b433a50a-5df8-49a0-bd7b-66f2e24cd76c">
+										<flow-ref doc:name="reactivate emergencies" doc:id="bab2cc83-6d46-40a6-a44f-e0493867db8d" name="reactivate-emergencies-grade-flow" target="reactivates" />
+										<ee:transform doc:name="set data parameters" doc:id="0b6516e1-a1e8-49c5-ae11-8e93d6bf2688">
+											<ee:message />
+											<ee:variables>
+												<ee:set-variable variableName="action"><![CDATA['Reactivate']]></ee:set-variable>
+												<ee:set-variable variableName="status"><![CDATA['success']]></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+										<error-handler>
+											<on-error-propagate enableNotifications="true" logException="true" doc:name="propagate" doc:id="7dc42609-34ca-4600-8369-b6472802137a">
+												<ee:transform doc:name="set data parameters" doc:id="a9181fb8-fcc8-45e8-8750-5ed78f29fdba">
+													<ee:message />
+													<ee:variables>
+														<ee:set-variable variableName="action"><![CDATA['Reactivate']]></ee:set-variable>
+														<ee:set-variable variableName="status"><![CDATA['failure']]></ee:set-variable>
+													</ee:variables>
+												</ee:transform>
+											</on-error-propagate>
+										</error-handler>
+									</try>
+									<try doc:name="try" doc:id="b9560734-b079-46a1-9485-e8a83e992612">
+										<flow-ref doc:name="update emergencies" doc:id="ba1a61eb-3bc3-4b72-b236-74bb5ed9a358" name="upsert-emergencies-grade-flow" target="upserts" />
+										<ee:transform doc:name="set data parameters" doc:id="46d31569-4112-44d6-bcf0-4cd4181e14e4">
+											<ee:message />
+											<ee:variables>
+												<ee:set-variable variableName="action"><![CDATA['Update']]></ee:set-variable>
+												<ee:set-variable variableName="status"><![CDATA['success']]></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+										<error-handler>
+											<on-error-propagate enableNotifications="true" logException="true" doc:name="propagate" doc:id="eeac2737-ffe4-4257-a692-9a9922a3ec96">
+												<ee:transform doc:name="set data parameters" doc:id="79074cde-4eae-4516-9d63-4ff3bbce93f4">
+													<ee:message />
+													<ee:variables>
+														<ee:set-variable variableName="action"><![CDATA['Update']]></ee:set-variable>
+														<ee:set-variable variableName="status"><![CDATA['failure']]></ee:set-variable>
+													</ee:variables>
+												</ee:transform>
+											</on-error-propagate>
+										</error-handler>
+									</try>
+									<try doc:name="try" doc:id="99486439-fb6c-4d7a-afb3-0e977ea00df6">
+										<flow-ref doc:name="worktags emergencies" doc:id="22f9e938-5fc5-4d6d-aada-7c389b80f39e" name="worktags-emergencies-grade-flow" target="tags" />
+										<ee:transform doc:name="set data parameters" doc:id="27135870-0010-46aa-a0bd-51b891da3132">
+											<ee:message />
+											<ee:variables>
+												<ee:set-variable variableName="action"><![CDATA['Worktag']]></ee:set-variable>
+												<ee:set-variable variableName="status"><![CDATA['success']]></ee:set-variable>
+														<ee:set-variable variableName="message" ><![CDATA['']]></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+										<error-handler>
+											<on-error-continue enableNotifications="true" logException="true" doc:name="continue" doc:id="c75ffe51-2396-4122-ba3f-0af182214bcf">
+												<ee:transform doc:name="set data parameters" doc:id="a0af0350-3382-4d3f-bcd9-b48cb3de30d6">
+													<ee:message />
+													<ee:variables>
+														<ee:set-variable variableName="action"><![CDATA['Worktag']]></ee:set-variable>
+														<ee:set-variable variableName="status"><![CDATA['failure']]></ee:set-variable>
+																<ee:set-variable variableName="message" ><![CDATA[output application/json
+---
+(error.errorMessage.payload..Message reduce $$) default (error.description default '')]]></ee:set-variable>
+													</ee:variables>
+												</ee:transform>
+											</on-error-continue>
+										</error-handler>
+									</try>
+								</otherwise>
+							</choice>
+								</when>
+								<otherwise >
+									<try doc:name="try" doc:id="801feecf-da95-4db2-99b3-272528b8b0f9">
+											<flow-ref doc:name="upsert emergencies" doc:id="94f96512-6c6e-442f-8472-cf128230cc0e" name="upsert-emergencies-grade-flow" target="upserts" />
+											<ee:transform doc:name="set data parameters" doc:id="9943846c-ab66-4ee1-bd8d-54c064ffebff">
+												<ee:message />
+												<ee:variables>
+													<ee:set-variable variableName="action"><![CDATA['Add']]></ee:set-variable>
+													<ee:set-variable variableName="status"><![CDATA['success']]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+											<error-handler>
+												<on-error-propagate enableNotifications="true" logException="true" doc:name="propagate" doc:id="452766bf-3f75-43e6-a4a8-8ac3d48bea22">
+													<ee:transform doc:name="set data parameters" doc:id="25f3fdaa-9014-4f1a-a860-ee02d4245f86">
+														<ee:message />
+														<ee:variables>
+															<ee:set-variable variableName="action"><![CDATA['Add']]></ee:set-variable>
+															<ee:set-variable variableName="status"><![CDATA['failure']]></ee:set-variable>
+														</ee:variables>
+													</ee:transform>
+												</on-error-propagate>
+											</error-handler>
+										</try>
+									<try doc:name="try" doc:id="9c371990-0342-4ec4-954f-ba4d00095469">
+											<flow-ref doc:name="worktags emergencies" doc:id="2eda8be0-3ff8-4373-9d42-1c491ebaf2fd" name="worktags-emergencies-grade-flow" target="tags" />
+											<ee:transform doc:name="set data parameters" doc:id="b2e61ddf-af49-469c-98b9-b629828eb70e">
+												<ee:message />
+												<ee:variables>
+													<ee:set-variable variableName="action"><![CDATA['Worktag']]></ee:set-variable>
+													<ee:set-variable variableName="status"><![CDATA['success']]></ee:set-variable>
+												<ee:set-variable variableName="message" ><![CDATA['']]></ee:set-variable>
+												</ee:variables>
+											</ee:transform>
+											<error-handler>
+												<on-error-continue enableNotifications="true" logException="true" doc:name="continue" doc:id="ed40bdf8-7bde-4799-ad3a-7d96d4e9227d">
+													<ee:transform doc:name="set data parameters" doc:id="8338c6fc-47de-4a05-8911-860b2fb0a143">
+														<ee:message />
+														<ee:variables>
+															<ee:set-variable variableName="action"><![CDATA['Worktag']]></ee:set-variable>
+															<ee:set-variable variableName="status"><![CDATA['failure']]></ee:set-variable>
+														<ee:set-variable variableName="message" ><![CDATA[output application/json
+---
+(error.errorMessage.payload..Message reduce $$) default (error.description default '')]]></ee:set-variable>
+														</ee:variables>
+													</ee:transform>
+												</on-error-continue>
+											</error-handler>
+										</try>
+								</otherwise>
+							</choice>
+							<error-handler >
+								<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="f0f08559-3b58-4207-bba5-114b51fd9023" >
+									<logger level="INFO" doc:name="action message flow" doc:id="d1a05110-7c39-4bf1-ab17-d54a85d0d396" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No action to sync regarding the message&quot; &#10;}]" />
+									<ee:transform doc:name="set data parameters" doc:id="b648a075-5163-4797-a16c-86b7354b66a4" >
+										<ee:message />
+										<ee:variables >
+											<ee:set-variable variableName="message" ><![CDATA[output application/json
+---
+(error.errorMessage.payload..Message reduce $$) default (error.description default '')]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+								</on-error-continue>
+							</error-handler>
+						</try>
+						<ee:transform doc:name="set emergency data" doc:id="001960c7-e258-42b1-98e4-1d6f36962f41">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="emergency2"><![CDATA[%dw 2.0
+output application/csv
+import accGradedEmergencies from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+vars.emergency2 ++ [accGradedEmergencies(payload, [vars.action, vars.status], vars.message)]
+]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+					</otherwise>
+				</choice>
+			</try>
+		</foreach>
+		<ee:transform doc:name="add data emergencies" doc:id="e06819fb-bafb-41e4-af5b-025943a81dc0">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/csv
+---
+(vars.emergency4 default {}) ++ (vars.emergency3 default {}) ++ (vars.emergency2 default {})]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+		<set-variable value="#[now()]" doc:name="calculate duration end time" doc:id="f1b56616-9200-42e5-9e24-b259835befcd" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="end of workday flow" doc:id="fede600f-ab8c-4053-9dd0-04478c6fcac3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of subflow to sync of emergency data to workday&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="upsert-emergencies-grade-flow" doc:id="9e7c0f47-ac7c-44dc-9711-b655962c5496" >
+		<logger level="INFO" doc:name="start of upsert flow" doc:id="fab2e0e6-1741-42bd-a192-14750815ae03" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of upsert to sync of emergency data to workday&quot; &#10;}]" />
+		<http:request method="POST" doc:name="request upsert emergencies" doc:id="5a1d449e-fbfc-4fc0-9153-319814d0681e" config-ref="WDEmergencyHTTP_Request_configuration" path="${workday.emergency.commonOraganizationPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/xml
+import * from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+emergencyGradeStruct(payload, 'idents', {})]]]></http:body>
+		</http:request>
+		<logger level="INFO" doc:name="end of upsert flow" doc:id="0f701aea-3dc0-4a6f-b4e1-13cdd96c2d8f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of upsert to sync of emergency data to workday&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="inactive-emergencies-grade-flow" doc:id="366705ae-bdd3-4267-819c-bccfe7da6f13" >
+		<logger level="INFO" doc:name="start of inactive flow" doc:id="2a7dfd64-1058-43f7-8143-094446c6e822" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of inactive to sync of emergency data to workday&quot; &#10;}]" />
+		<http:request method="POST" doc:name="request inactive emergencies" doc:id="21d2ff0f-81c1-4fa6-8153-31411a8fbe70" config-ref="WDEmergencyHTTP_Request_configuration" path="${workday.emergency.commonOraganizationPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/xml
+import * from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+emergencyGradeStruct(payload, 'points', {})]]]></http:body>
+		</http:request>
+		<logger level="INFO" doc:name="end of inactive flow" doc:id="aa25c8be-8d51-4389-acbf-1f524371dcc4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of inactive to sync of emergency data to workday&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="reactivate-emergencies-grade-flow" doc:id="fe00540b-1cc7-4121-a1f7-7657d09e92a6" >
+		<logger level="INFO" doc:name="start of reactivate flow" doc:id="382f80d2-5f10-454e-a204-655f56262a4e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of reactivate to sync of emergency data to workday&quot; &#10;}]" />
+		<http:request method="POST" doc:name="request reactivate emergencies" doc:id="d075297e-d5e6-46e4-9421-00edfdf6a6f9" config-ref="WDEmergencyHTTP_Request_configuration" path="${workday.emergency.commonOraganizationPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/xml
+import * from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+emergencyGradeStruct(payload, 'refacts', {})]]]></http:body>
+		</http:request>
+		<logger level="INFO" doc:name="end of reactivate flow" doc:id="d84d4ebf-47dc-407a-a8b6-cc95bd4f2db1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of reactivate to sync of emergency data to workday&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="get-org-emergencies-grade-flow" doc:id="30bc5204-9065-42a6-b618-eb645b444222" >
+		<logger level="INFO" doc:name="start of get org flow" doc:id="d1062a07-cc52-446f-bfa1-4940b9a8511f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of get org to sync of emergency data to workday&quot; &#10;}]" />
+		<http:request method="POST" doc:name="request org emergencies" doc:id="6fa47f4e-b037-43d5-994a-e8fd4fd4cf30" config-ref="WDEmergencyHTTP_Request_configuration" path="${workday.emergency.commonOraganizationPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/xml
+import * from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+emergencyGradeStruct(payload, 'obtains', {})]]]></http:body>
+		</http:request>
+		<logger level="INFO" doc:name="end of get org flow" doc:id="a9e7c3a5-0bcd-4a01-847e-f6f06397ffe0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of get org to sync of emergency data to workday&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="worktags-emergencies-grade-flow" doc:id="4939223a-ebfa-422b-831a-ed5efb75fe1d" >
+		<logger level="INFO" doc:name="start of worktags flow" doc:id="cb856561-c2f8-42ae-a635-1f1e965b3f8b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of worktags to sync of emergency data to workday&quot; &#10;}]" />
+		<http:request method="POST" doc:name="request worktags emergencies" doc:id="b9573238-20c2-4e85-a628-e40e785468bb" config-ref="WDEmergencyHTTP_Request_configuration" path="${workday.emergency.putRelatedWorktagsPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/xml
+import * from dwl::mapping::ems2workday::gradedemergencies::gradedemergencies
+---
+emergencyGradeStruct(payload, 'transforms', {})]]]></http:body>
+		</http:request>
+		<logger level="INFO" doc:name="end of worktags flow" doc:id="6046af09-520f-4695-89a8-4f761d53432e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of worktags to sync of emergency data to workday&quot; &#10;}]" />
+	</sub-flow>
+</mule>

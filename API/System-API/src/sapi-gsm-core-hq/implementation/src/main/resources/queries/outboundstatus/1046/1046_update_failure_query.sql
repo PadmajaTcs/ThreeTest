@@ -1,0 +1,1 @@
+UPDATE XXTRL_EMPLOYEE_DETAILS_OB_STG SET status_flag = 'F' WHERE batch_id = :batchId AND user_name = :username

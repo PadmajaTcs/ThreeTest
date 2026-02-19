@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="generic-eib-trigger-flow" doc:id="a88c901e-bf33-451f-9999-67cf7afc8610">
+    <logger level="INFO" doc:name="start eib generic trigger logger" doc:id="22d184df-0c6d-49d0-a3f1-411213c32e2c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start EIB generic trigger flow&quot; &#10;}]"/>
+    <ee:transform doc:name="webhook batch id and query param to retrieve batch id from os" doc:id="c2d85aed-570b-4fba-b665-81dc352583de">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+{
+	"objecttype": p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.type'),
+	"action": p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.action'),
+	"intId": vars.eventQueryParams.intId
+}]]></ee:set-variable>
+        <ee:set-variable variableName="webhookBatchId"><![CDATA[vars.eventQueryParams.batchId]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="flow reference to objstore" doc:id="d615b303-ec11-40f8-b059-25da0067aa72" name="objectstore_searchiteminqueue_byparameters" target="objStoreResponse"/>
+    <set-variable doc:name="batch id from object store" doc:id="8b03c216-6a79-4650-b673-b994a18c5ad6" variableName="osBatchId" value="#[vars.objStoreResponse[0].objectproperties.batchId]"/>
+    <choice doc:name="input batch id == os batch id?" doc:id="2b713c14-f9b2-4722-bbec-ba81c497dbba">
+      <when expression="#[vars.webhookBatchId == vars.osBatchId]">
+        <ee:transform doc:name="workday payload" doc:id="6a83306c-e363-4262-9509-a731149e0191">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="wdPayload"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+{
+	"transactionName": lower(vars.objStoreResponse[0].objectproperties.eibs[0].name),
+    "intId": vars.objStoreResponse[0].objectproperties.integrationid
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="wd eib integrations call" doc:id="fe433058-4632-4c8a-8888-82587e7df396" name="integration-event-request-flow"/>
+        <set-payload value="#[%dw 2.0&#10;output application/json&#10;var removeEib = vars.objStoreResponse[0].objectproperties.eibs[0]&#10;var eib = vars.objStoreResponse[0].objectproperties.eibs filter ((item, index) -&gt; item != removeEib)&#10;var updateEib = removeEib  update {&#10;    case .&quot;WDID&quot; -&gt; payload.WDID[0]&#10;    case .&quot;eibstatus&quot; -&gt; &quot;Processing&quot;&#10;}&#10;---&#10;(vars.objStoreResponse[0] - &quot;debugInfoAtUpdateTime&quot; - &quot;debugInfoAtCreationTime&quot; - &quot;uid&quot; - &quot;dateadded&quot;)  update {&#10;    case .objectproperties.eibs -&gt; flatten([updateEib] + eib)&#10;    case .objectproperties.secondaryScheduler -&gt; &quot;active&quot;&#10;}]" doc:name="object store post payload" doc:id="4a104bcf-df21-4d44-a47a-b1a1ed1ca323"/>
+        <flow-ref doc:name="flow reference to post objstore" doc:id="2b8b9b4d-ece4-4531-94df-03b75cd6c98d" name="objectstore_additeminqueue"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="unknown batch id" doc:id="7261a7ea-cd2f-477e-89ea-09d6d361af78" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Unknown Batch Id&quot; &#10;}]"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: vars.eventQueryParams.intId,&#10; integrationAction: p('intName.' ++ vars.eventQueryParams.intId ),&#10; messageInfo: &quot;Unknown batch Id:&quot; ++ vars.webhookBatchId ++ &quot; from Azure webhook&quot;,&#10; messageDetails: (error.description default &quot;&quot;),&#10; transactionDetails:&#10;&quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&#10;&lt;br&gt;&#10;&quot;,&#10; fileName: &quot;/papi-bms-core-hq/src/main/mule/genericEibTrigger/genericEibTrigger.xml&quot;,&#10; messageUniqueId: &quot;e3a75b43-578e-4bb8-8664-ab2b89a0623b&quot;&#10;}]" doc:name="prepare email body" doc:id="ec2c0c1d-4cde-4ca9-b09c-a0e15017b600" variableName="emailContentDetails"/>
+        <flow-ref doc:name="send email notification" doc:id="3bed1979-ce39-411d-af93-ff87ac2a6791" name="email-trigger-flow"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end eib generic trigger logger" doc:id="57bb085f-6bf4-4144-ac89-060328570350" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;, &#10;'message': &quot;End EIB generic trigger flow&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="integration-event-request-flow" doc:id="c8b26a8e-ad12-4810-8d36-451154173ecb">
+    <try doc:name="Try" doc:id="d941603a-519f-44e1-aa4e-5cf1d782c275">
+      <flow-ref doc:name="integration event request flow" doc:id="b0fa8ae1-6782-49fc-b1f1-4a4dca7d23d5" name="request-sapi-workday-eib-integrations"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="13e6bd83-bdef-4d78-ba6e-51c6cb37e812">
+          <ee:transform doc:name="prepare email body" doc:id="dbdc27e6-0cf0-4a7c-b793-debe9d34bb16">
+            <ee:message/>
+            <ee:variables>
+              <ee:set-variable resource="dwl/mapping/genericEibTrigger/integration-event-request-failed.dwl" variableName="emailContentDetails"/>
+            </ee:variables>
+          </ee:transform>
+          <flow-ref doc:name="send email notification" doc:id="aca0a628-09d8-49ca-82f2-82f08d094287" name="email-trigger-flow"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+  </sub-flow>
+</mule>

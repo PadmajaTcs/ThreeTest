@@ -1,0 +1,24 @@
+SELECT 
+ [eventId],
+ [status],
+ [eventStatus],
+ [eventLastModifiedDateCET],
+ [budgetItemId],
+ [budgetItemLastModifiedDateCET],
+ [requisitionNumber],
+ [requisitionLineNumber],
+ [travelRequestNumber],
+ [costType],
+ [budgetItemName],
+ [categoryId],
+ [subcategoryId],
+ [date],
+ [currency],
+ [deleted],
+ [cost],
+ [inviteeId],
+ [contactId]
+FROM 
+ [INT1058].[MS_EventBudgetItem]
+WHERE 
+ [budgetItemLastModifiedDateCET] > :lastRunDate;

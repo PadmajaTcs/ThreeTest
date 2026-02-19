@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="assessmentResultsSub_Flow" doc:id="84450510-39a9-4766-be39-8fe11f591c53" >
+		<logger level="INFO" doc:name="Start Flow Request Assessment Results from Workday" doc:id="b5a13023-e0d5-46c4-a2a4-94ea701a0b73" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Request Assessment Results from Workday&quot; &#10;}]" />
+		<ee:transform doc:name="Append username and password for Workday Call" doc:id="dd91d11a-e5ab-49d6-9084-8c28f528e83e" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+---
+payload update {
+    case user at .Envelope.Header.Security.UsernameToken.Username -> "${workday.assessmentResults.username}"
+    case pass at .Envelope.Header.Security.UsernameToken.Password -> "${secure::workday.assessmentResults.password}"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+<!-- [STUDIO:"Log payload before call to Workday"]		<logger level="INFO" doc:name="Log payload before call to Workday" doc:id="127173a5-8fbb-41a5-b44d-fbee444635d5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Before call to Workday to get assessment results&quot;&#10;}]" /> [STUDIO] -->
+		<choice doc:name="Choice" doc:id="c4d76c92-4eec-4023-ad1a-88fc341634f2" >
+			<when expression="#[false and Mule::p('mule.env') == &quot;local&quot;]">
+				<ee:transform doc:name="Transform Message" doc:id="528405d6-41ac-473c-90ca-5f56fddcd74c" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+{
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="Request Workday Assessment Results" doc:id="bd878380-31b6-44bc-b8ad-fbbebda1db1f" config-ref="HTTP_Request_Workday_AssessmentResults" path="${workday.assessmentResults.path}">
+			<reconnect count="3" />
+		</http:request>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Workday Call" doc:id="99b52ce7-e949-4f2b-9bd1-7358d21f8000" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call.&quot;&#10;}]" />
+	</sub-flow>
+</mule>

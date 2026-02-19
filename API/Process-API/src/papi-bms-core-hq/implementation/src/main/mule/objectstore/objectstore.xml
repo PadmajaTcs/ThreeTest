@@ -1,0 +1,699 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd  ">
+  <flow name="objectstore_additeminqueue" doc:id="7fbba810-60ec-42d9-a1ca-6a63c045973c">
+    <logger level="INFO" doc:name="Logger" doc:id="08f1e329-4285-4bfa-ae26-ac15720fe5c4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Start flow additeminqueue, Adding object in store&quot; &#10;}]"/>
+    <choice doc:name="Choice" doc:id="401b9350-10b0-4bb4-b415-ec671be59a15" >
+			<when expression='#[vars.globalconfigvariable.useNewOS == "On" and (vars.eventQueryParams.implementation default "new") != "old"]'>
+				<flow-ref doc:name="objectstore-addItem" doc:id="48002cc4-bce7-40f5-a952-aa39b94faa95" name="objectstore-addItem"/>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="Check payload" doc:id="4bf07257-aeb0-45dc-8f45-b64e8e8128e8">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="checkpayload"><![CDATA[%dw 2.0
+output application/json
+---
+if (payload.typeobject == null or payload.uniquekey == null or payload.objectproperties == null)
+{"status": "error"}
+else
+{"status": "ok"}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+				<choice doc:name="Choice" doc:id="ab84c9c9-5e6f-4663-802c-2d556023cd80">
+      <when expression="#[vars.checkpayload.status == &quot;ok&quot;]">
+        <ee:transform doc:name="Prepare object in json format" doc:id="c5b03f3b-50e5-4c09-84fb-83c96c54823c">
+          <ee:message>
+			</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="objecttoadd"><![CDATA[%dw 2.0
+/*
+ * 20230920 - Jerome CARTON: 3 mandatory attributes in the payload: typeobject, uniquekey and objectproperties
+ * 20240115 - Jerome CARTON: added correlation id and client id.
+ * 20250721 - Alex Stan - get uid from var if action is get token
+ */
+output application/json
+var varnow = now()
+var varuuid = vars.getToken.uid default uuid()
+var mypayload = (payload default {})
+---
+{
+	"uid": varuuid,
+	"dateadded": varnow,
+	"typeobject": (mypayload.typeobject default "unknown"),
+	"uniquekey":  (mypayload.uniquekey default "unknown"),
+	"objectproperties":
+	{
+		(mypayload.objectproperties default {})
+	},
+	"debugInfoAtCreationTime":
+		{
+		"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+		"X-CORRELATION-ID" : correlationId,
+		"client_id" : p("secure::papi.bmsCore.config.clientId"),
+		"creationTime": now()
+		}
+}
+]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <choice doc:name="Choice" doc:id="19befc07-fbc7-4fb7-b9fd-d62fa74f9080">
+          <when expression="#[vars.objecttoadd.typeobject == p('objecstoretypes.token')]">
+            <try doc:name="Try" doc:id="00b72bcf-d4d9-485d-ae41-ccf2d1481173">
+              <ee:transform doc:name="Calculate expiration date of a token" doc:id="c3e25706-1542-4030-8707-8af45a05f829">
+                <ee:message>
+							</ee:message>
+                <ee:variables>
+                  <ee:set-variable variableName="objecttoadd"><![CDATA[%dw 2.0
+/*
+ * The lifetime in seconds of the access token.
+ * 15488321 --> 6 months
+ * 20250918 - Jerome Carton - Take a buffer of 2 minutes (120s) on the expiration date
+  */
+output application/json
+import * from dw::core::Periods
+var varnow = now()
+var buffer = 120
+var duration=(payload.objectproperties.expires_in default 0)
+var bufferc = if (buffer<duration) buffer else 0
+var calculatedexpirationdate = varnow as DateTime {format: "yyyy-MM-dd'T'HH:mm:ssxxx"} 
+    + seconds((duration as Number)) - seconds(bufferc)
+---
+(vars.objecttoadd default {} ) ++ {
+    "calculatedexpirationdate": calculatedexpirationdate,
+     "tokenexpired":
+     if (varnow > calculatedexpirationdate)
+		"expired"
+	 else
+		"not expired"
+     
+    
+}
+]]></ee:set-variable>
+                </ee:variables>
+              </ee:transform>
+              <error-handler>
+                <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="17ca48a6-44e1-4b98-bf44-229e05e7fa46">
+                  <ee:transform doc:name="add without any expiration date" doc:id="fbe39f00-6d19-49ee-911a-43366a251bb6">
+                    <ee:message />
+                    <ee:variables>
+                      <ee:set-variable variableName="objecttoadd"><![CDATA[%dw 2.0
+output application/json
+---
+(vars.objecttoadd default {} ) ++ {
+    "calculatedexpirationdate": now(),
+     "tokenexpired": "expired"
+    
+}
+]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                  <logger level="ERROR" doc:name="Logger" doc:id="f57ffad9-e114-4301-8b3d-a67f8ff863b2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ISSUE 1 WITH AN OBJECT FROM THE OBJECT STORE, check Payload&quot; &#10;}]" />
+                </on-error-continue>
+              </error-handler>
+            </try>
+            <!-- [STUDIO:"Logger"]						<logger level="INFO" doc:name="Logger" doc:id="6a691257-b890-4d80-8df6-14e29c2f21b5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] It is a token object, expiration date auto calculated&quot; &#10;}]" /> [STUDIO] -->
+          </when>
+          <otherwise>
+            <ee:transform doc:name="No tranformation" doc:id="adfb5024-226b-41f9-bd50-d08a6a5c74a6">
+              <ee:message />
+              <ee:variables>
+                <ee:set-variable variableName="objecttoadd"><![CDATA[%dw 2.0
+output application/json
+---
+vars.objecttoadd default {}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+          </otherwise>
+        </choice>
+        <set-variable value="#[vars.objecttoadd.typeobject default &quot;abc&quot;]" doc:name="set objecttype" doc:id="8d1e4e04-94b4-4f8e-b0c6-4bd8d4a521e1" variableName="objecttype" />
+        <set-variable value="#[vars.objecttoadd.uniquekey default &quot;abc&quot;]" doc:name="set uniquekey" doc:id="401e90c5-b713-43d7-8873-06dd6b314c4e" variableName="objectuniquekey" />
+        <choice doc:name="If get token skip" doc:id="453ff42b-677c-4146-a8d4-5241238afca1">
+          <when expression="#[isEmpty(vars.getToken.toAdd)]">
+            <logger level="INFO" doc:name="Logger" doc:id="2837b684-b9bb-4821-a583-aaaa5694aca6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Call Get All Items flow with uniquekey=&quot; ++ (vars.objectuniquekey default &quot;&quot;) ++ &quot;, object type=&quot; ++ (vars.objecttype default &quot;&quot;) &#10;}]" />
+            <flow-ref doc:name="Get all items in queue" doc:id="8d946779-d23a-4c2d-9a4d-75e33a7a5825" name="objectstore_listqueue" />
+            <logger level="INFO" doc:name="Logger" doc:id="4cee1272-149c-44fc-b25e-4cb381ad5c4d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Filter objects&quot; &#10;}]" />
+            <ee:transform doc:name="Search" doc:id="efab1ccd-d800-481b-af0a-8e715554bce7">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload."$(vars.objecttype default "xyz")" filter ((item, index) -> item.typeobject == vars.objecttype and item.uniquekey == vars.objectuniquekey) reduce $
+]]></ee:set-payload>
+              </ee:message>
+              <ee:variables />
+            </ee:transform>
+            <ee:transform doc:name="delete record?" doc:id="be8a0afa-fe68-4c15-b093-fcb4fcef4844">
+              <ee:message />
+              <ee:variables>
+                <ee:set-variable variableName="deleterecord"><![CDATA[%dw 2.0
+output application/java
+---
+"no"]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <choice doc:name="Choice" doc:id="c71ecdc6-8ad8-40e7-84d9-b200aae98f01">
+              <when expression="#[payload.typeobject == p('objecstoretypes.token')]">
+                <!-- [STUDIO:"Logger"]					<logger level="INFO" doc:name="Logger" doc:id="b532a25b-4514-4133-9adf-bfa505e2e038" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] It is a token object: &quot; ++ p(&quot;objecstoretypes.token&quot;) ++ &quot;. Check if the token has expired&quot; &#10;}]" /> [STUDIO] -->
+                <try doc:name="Try" doc:id="cac97efe-5593-44db-873a-ea5a7e763576">
+                  <ee:transform doc:name="check if expired" doc:id="f5589b0b-87c0-4ad7-8955-5910036b09ff">
+                    <ee:message>
+						</ee:message>
+                    <ee:variables>
+                      <ee:set-variable variableName="deleterecord"><![CDATA[%dw 2.0
+output application/java
+import * from dw::core::Periods
+var varnow = now()
+var expirationdate=payload.calculatedexpirationdate
+---
+if (varnow>expirationdate)
+"yes"
+else 
+"no"]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                  <error-handler>
+                    <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="badf10dd-02c9-4fd6-87b3-c5e12be7cffd">
+                      <ee:transform doc:name="in case of error, flag it to be deleted" doc:id="9ed9bfc8-cc0a-4b98-860e-cfd2337595d8">
+                        <ee:message />
+                        <ee:variables>
+                          <ee:set-variable variableName="deleterecord"><![CDATA[%dw 2.0
+output application/java
+---
+"yes"
+]]></ee:set-variable>
+                        </ee:variables>
+                      </ee:transform>
+                      <logger level="ERROR" doc:name="Logger" doc:id="bac75f15-f9fb-4948-852a-f5b2a32fa168" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ISSUE 2 WITH AN OBJECT FROM THE OBJECT STORE, check Payload&quot; &#10;}]" />
+                    </on-error-continue>
+                  </error-handler>
+                </try>
+              </when>
+              <otherwise>
+                <ee:transform doc:name="no deletion" doc:id="15a65ab0-5763-45e2-a7dc-dd2eba3a7347">
+                  <ee:message />
+                  <ee:variables>
+                    <ee:set-variable variableName="deleterecord"><![CDATA[%dw 2.0
+output application/java
+---
+"no"]]></ee:set-variable>
+                  </ee:variables>
+                </ee:transform>
+              </otherwise>
+            </choice>
+            <choice doc:name="Choice" doc:id="88a745ad-c317-401f-91a1-b0ea7ae87a61">
+              <when expression="#[vars.deleterecord == &quot;yes&quot;]">
+                <!-- [STUDIO:"Logger"]					<logger level="INFO" doc:name="Logger" doc:id="2d07b9d4-a1b7-410c-bb01-6e3326cae4b1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Deletion of the object&quot; &#10;}]" /> [STUDIO] -->
+                <os:remove doc:name="Remove" doc:id="3cfa5479-779c-4361-a9a3-f603dd55d8d0" key="#[payload.uid]" objectStore="Object_store" />
+                <ee:transform doc:name="set null payload to add in OS" doc:id="8754500a-5ce0-4e13-8f98-87139308fc11">
+                  <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+null]]></ee:set-payload>
+                  </ee:message>
+                </ee:transform>
+              </when>
+            </choice>
+          </when>
+        </choice>
+        <choice doc:name="if not found or getToken.add = true" doc:id="92ccf004-5b52-47f5-b26e-869481556f31">
+          <when expression="#[payload == null or payload == [] or (!isEmpty(vars.getToken.toAdd) and vars.getToken.toAdd)]">
+            <logger level="INFO" doc:name="Logger" doc:id="afb1672b-a0e9-4a0c-8670-cb25e6be29ef" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] adding object into store&quot; &#10;}]" />
+            <os:store doc:name="Add job into Store" doc:id="96590f67-7471-49eb-acc3-86f26eef341f" key="#[vars.objecttoadd.uid]" objectStore="Object_store">
+              <os:value><![CDATA[#[output application/json indent=false
+---
+vars.objecttoadd]]]></os:value>
+            </os:store>
+            <ee:transform doc:name="Transform Message" doc:id="1713331b-b510-47e9-8310-4cda58879a87">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+(vars.objecttoadd default {}) ++ { "status": "Object added into the store" }]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="Logger 874" doc:id="83d045f3-4a29-44e9-bcfd-f3241822a62d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] updating object in the store: first delete and then add it again&quot; &#10;}]" />
+            <set-variable value="#[payload.uid default vars.getToken.uid]" doc:name="set uidtodelete" doc:id="c159024f-8767-49cc-8607-d965bb4e43f6" variableName="uidtodelete" />
+            <ee:transform doc:name="update variable vars.objecttoadd" doc:id="5e484bbf-ef87-4ce7-abdd-b10ae3eef8ee">
+              <ee:message>
+							</ee:message>
+              <ee:variables>
+                <ee:set-variable variableName="objecttoadd"><![CDATA[%dw 2.0
+output application/json indent=false
+/*
+ * 20240429 - Jerome Carton - In case of an update, we want to keep some values from the existing object
+ * 20250721 - Alex Stan - get uid, date, debugInfo from var if operation is get token
+ */
+var varnow = now()
+---
+{
+  "uid": payload.uid default vars.getToken.uid,
+  "dateadded": payload.dateadded default vars.getToken.dateadded,
+  "typeobject": vars.objecttoadd.typeobject,
+  "uniquekey": vars.objecttoadd.uniquekey,
+  "objectproperties": vars.objecttoadd.objectproperties,
+  "calculatedexpirationdate": vars.objecttoadd.calculatedexpirationdate,   
+  "debugInfoAtCreationTime": payload.debugInfoAtCreationTime default vars.getToken.debugInfoAtCreationTime, 
+  "debugInfoAtUpdateTime":
+		{
+		"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+		"X-CORRELATION-ID" : correlationId,
+		"client_id" : p("secure::papi.bmsCore.config.clientId"),
+		"UpdateTime": now()
+		}
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <try doc:name="Try" doc:id="8388a6f7-2ad9-4df4-b1e2-dea376c8f995">
+              <os:retrieve doc:name="Retrieve Object details" doc:id="83a50f5a-f80a-4f20-a98f-c4f379ae7241" key="#[vars.uidtodelete]" objectStore="Object_store" target="existingobject" />
+              <os:remove doc:name="Remove" doc:id="88cfb495-f29b-4aef-8ae3-ad159d2fa88f" key="#[vars.uidtodelete]" objectStore="Object_store" />
+              <error-handler>
+                <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="1075c17d-79a2-4031-b98e-92e935a59628">
+                  <logger level="INFO" doc:name="Logger" doc:id="27726713-f9e9-4fbf-bc4a-019ccca4bde3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Error while retrieving/removing the object from the OS but is has been deleted by another process (d12ccc75-dd19-4b52-ab5d-f598bb351896)&quot; &#10;}]" />
+                </on-error-continue>
+              </error-handler>
+            </try>
+            <try doc:name="Try" doc:id="c82153d3-0134-4f88-a81c-5a628f8efc8e">
+              <os:store doc:name="Add job into Store" doc:id="627c32ca-ab73-43cd-afff-b63910e9479d" key="#[vars.objecttoadd.uid]" objectStore="Object_store">
+                <os:value><![CDATA[#[vars.objecttoadd]]]></os:value>
+              </os:store>
+              <error-handler>
+                <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="724855f1-2436-48e4-a114-30b072036b26">
+                  <logger level="INFO" doc:name="Logger" doc:id="8cabcfe7-6e0c-4e67-a238-67dbf47cce7a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Error while adding the object into the OS, it has been already added by another process (d12ccc75-dd19-4b52-ab5d-f598bb351896)&quot; &#10;}]" />
+                </on-error-continue>
+              </error-handler>
+            </try>
+            <ee:transform doc:name="Transform Message" doc:id="02b77580-f18e-47fe-9eae-1de9bd2240ab">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+(vars.objecttoadd default {}) ++ { "status": "Object replaced in the store" } ++ { "previousobject": vars.existingobject}]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+						<remove-variable doc:name="RemoveObjectToAddVariable" doc:id="1230d076-cdfa-4ed8-81fd-d8c256edced8" variableName="objecttoadd"/>
+						<remove-variable doc:name="RemoveExistingObjectVariable" doc:id="d31697f2-424a-4beb-83f2-b4adf6bf885c" variableName="existingobject"/>
+          
+</otherwise>
+        </choice>
+        <logger level="INFO" doc:name="Logger" doc:id="5786288b-22c1-4935-9cc5-7c5340fb52f6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Process completed. Payload contains the response&quot; &#10;}]" />
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Logger" doc:id="45fd64ec-3efe-4460-9a2b-6e8f5edf08f4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Payload is not valid&quot; &#10;}]" />
+        <set-payload value="#[output application/json&#10;---&#10;{&#10; &quot;message&quot;: &quot;adding object failed&quot;,&#10; &quot;errordescription&quot;: &quot;Missing attributes in payload&quot;,&#10; &quot;payload&quot;: payload&#10;}]" doc:name="Set Payload" doc:id="9d91e7d4-ec14-4da7-9d9e-81b66063a6e4" />
+      </otherwise>
+    </choice>
+			</otherwise>
+		</choice>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="576c92db-86ef-4c94-ba04-0708d8cb7ce9">
+        <set-payload value="#[output application/json&#10;---&#10;{&#10; &quot;message&quot;: &quot;adding object failed&quot;,&#10; &quot;errordescription&quot;: error.description,&#10; &quot;payload&quot;: payload&#10;}]" doc:name="Set Payload" doc:id="0af83ea3-7dc0-4b51-809e-f05332f5809b"/>
+        <logger level="ERROR" doc:name="Logger" doc:id="430fb7b4-fc6d-44b0-bcc8-748d85eeea2e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Error in flow additeminqueue, check payload for details&quot; &#10;}]"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <flow name="objectstore_searchiteminqueue_bypayload" doc:id="939074ed-0767-4ac6-89ca-cf0ed0473876">
+    <logger level="INFO" doc:name="Logger" doc:id="090399ac-f2bb-43d9-ba0b-0fff8482abc3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Start flow searchiteminqueue search flow&quot; &#10;}]"/>
+    <choice doc:name="Choice" doc:id="dc23ddc8-065f-4fd4-9612-9539ac39121d" >
+			<when expression='#[vars.globalconfigvariable.useNewOS == "On" and (vars.eventQueryParams.implementation default "new") != "old"]'>
+				<ee:transform doc:name="Set query params" doc:id="654330fc-752c-43b5-bfb4-6d4ca47e1dbc" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	objecttype: payload.objecttype,
+	action: payload.action
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="objectstore_getItem" doc:id="c41f12e9-5b53-4860-8c43-bb97cbdddbc4" name="objectstore-getItem"/>
+			</when>
+			<otherwise >
+				<set-variable value="#[payload.objecttype]" doc:name="set objecttype" doc:id="9c5fa942-db31-4065-a0b0-76a9788ee7f8" variableName="objecttype" />
+				<set-variable value="#[payload.action]" doc:name="set uniquekey" doc:id="2a27eb13-170b-4902-9671-893233ac5108" variableName="uniquekey" />
+				<set-variable value="#[payload.propertyname]" doc:name="set property name" doc:id="a9020803-fbab-4488-a8fe-c1d3524cba31" variableName="propertyname" />
+				<set-variable value="#[payload.propertyvalue]" doc:name="set property value" doc:id="47010b39-943f-4dc8-af0e-1dd392a07024" variableName="propertyvalue" />
+				<flow-ref doc:name="call objectstore_searchiteminqueue_execute" doc:id="14becea8-1d4d-44ae-ae9d-bcb67ffe85da" name="objectstore_searchiteminqueue_execute" />
+			</otherwise>
+		</choice>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="07eaa319-c62b-4cf2-8559-012932bf36f2">
+        <set-payload value="#[output application/json&#10;---&#10;{&#10; &quot;message&quot;: &quot;search object failed&quot;,&#10; &quot;errordescription&quot;: error.description,&#10; &quot;objecttype&quot;: vars.objecttype default &quot;&quot;,&#10; &quot;propertyname&quot;: vars.propertyname default &quot;&quot;,&#10; &quot;propertyvalue&quot;: vars.propertyvalue default &quot;&quot;&#10;}]" doc:name="Set Payload" doc:id="754d7778-29b3-4ecf-88be-94224dce5b6d"/>
+        <logger level="ERROR" doc:name="Logger" doc:id="3c65fffe-10cd-40f3-9479-fd7b2abe42e5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Error in flow searchiteminqueue, check payload for details&quot; &#10;}]"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <flow name="objectstore_searchiteminqueue_execute" doc:id="21ed7c16-fdd7-4367-9d9b-859695dcd612">
+    <choice doc:name="Choice" doc:id="c7167315-2b4f-48f4-87c0-441797b270a6" >
+			<when expression='#[vars.globalconfigvariable.useNewOS == "On" and (vars.eventQueryParams.implementation default "new") != "old"]'>
+				<ee:transform doc:name="Set query params" doc:id="77499223-6894-4812-b643-323cd0396e31" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	objecttype: vars.objecttype,
+	action: vars.uniquekey
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="objectstore_getItem" doc:id="1c01d6b9-7f07-43cc-ad5c-5bcdbe5b2f5b" name="objectstore-getItem" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Logger1" doc:id="0b92a0e6-2793-40ee-b91d-1d40bd46d25c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Call Get All Items flow with uniquekey=&quot; ++ (vars.objectuniquekey default &quot;&quot;) ++ &quot;, object type=&quot; ++ (vars.objecttype default &quot;&quot;) ++ &quot;, propertyname=&quot; ++ (vars.propertyname default &quot;&quot;) ++ &quot;, propertyvalue=&quot; ++ (vars.propertyvalue default &quot;&quot;) &#10;}]" />
+				<flow-ref doc:name="Get all items in queue" doc:id="f6f8033f-0e20-4119-9765-3d6435c9eec8" name="objectstore_listqueue" />
+				<logger level="INFO" doc:name="Logger2" doc:id="878820a3-3220-4f7f-a19b-31f787e2d1fb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Filter objects&quot; &#10;}]" />
+				<ee:transform doc:name="Search" doc:id="6710a9a6-a19e-4230-bbbb-0849e22294f7">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20230920 - Jerome Carton
+ * Type		Key		Attribute Name		Attrubute Value
+ *  Y		 Y			Y					Y
+ *  Y        Y
+ *  Y
+ *  Y					Y					Y
+ * 20240114 - jerome carton - replaced all tests on null with tests on ""
+ */
+---
+if ((vars.objecttype default "") != "" and (vars.uniquekey default "") !="" and (vars.propertyname default "") != "" and (vars.propertyvalue default "") != "")
+	payload."$(vars.objecttype default "xyz")" filter ((item, index) -> item.uniquekey==vars.uniquekey and item.typeobject==vars.objecttype and item.objectproperties."$(vars.propertyname default "xyz")" == vars.propertyvalue)
+else if ((vars.objecttype default "") != "" and (vars.uniquekey default "") !="" and (vars.propertyname default "") == "" and (vars.propertyvalue default "") == "")
+	payload."$(vars.objecttype default "xyz")" filter ((item, index) -> item.uniquekey==vars.uniquekey and item.typeobject==vars.objecttype)
+else if ((vars.objecttype default "") != "" and (vars.uniquekey default "") =="" and (vars.propertyname default "") == "" and (vars.propertyvalue default "") == "")
+	payload."$(vars.objecttype default "xyz")" filter ((item, index) -> item.typeobject==vars.objecttype)
+else if ((vars.objecttype default "") == "" and (vars.uniquekey default "") =="" and (vars.propertyname default "") == "" and (vars.propertyvalue default "") == "")
+	payload
+else if ((vars.objecttype default "") != "" and (vars.uniquekey default "") =="" and (vars.propertyname default "") != "" and (vars.propertyvalue default "") != "")
+	payload."$(vars.objecttype default "xyz")" filter ((item, index) -> item.typeobject==vars.objecttype and item.objectproperties."$(vars.propertyname default "xyz")" == vars.propertyvalue)
+else
+	{}
+]]></ee:set-payload>
+      </ee:message>
+      <ee:variables />
+    </ee:transform>
+				<ee:transform doc:name="check if expired" doc:id="9f5defe9-e976-4554-bdd4-7a4e12d3c0ae">
+      <ee:message>
+        <ee:set-payload><![CDATA[output application/json
+/*
+ * 20250721 - Alex Stan - if token is expired | doesn't exist then get a new token
+ */
+fun isExpired(expDate) = if (expDate < now()) true else false
+---
+if (isEmpty(payload) or vars.objecttype != "token" or !isExpired(payload.calculatedexpirationdate[0])) 
+	payload
+else	
+	{} 
+     ]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="getToken"><![CDATA[output application/json
+/*
+ * 20250721 - Alex Stan - if token is expired save info to update the object in OS
+ */
+fun isExpired(expDate) = if (expDate < now()) true else false
+---
+if (isEmpty(payload) and vars.objecttype == "token") 
+	{
+		toAdd: true
+	}
+else if (vars.objecttype == "token" and isExpired(payload.calculatedexpirationdate[0])) 	
+	{
+		toAdd: false,
+		uid: payload.uid[0],
+		dateadded: payload.dateadded[0],
+		debugInfoAtCreationTime: payload.debugInfoAtCreationTime[0] 
+	}
+else null]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+				<choice doc:name="Choice" doc:id="1c0f65cc-8013-4bf8-bc52-1f04086cbdac">
+      <when expression="#[vars.objecttype == &quot;token&quot; and (payload == null or isEmpty(payload)) and vars.uniquekey != null]">
+        <logger level="INFO" doc:name="If token and does not exists, create it!" doc:id="2189fca9-6edb-4004-addb-21e5e5ba2591" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;If token and does not exists, create it!&quot; &#10;}]" />
+        <set-variable value="#[vars.uniquekey]" doc:name="Set tokenmgtTargetSystem" doc:id="cdcc66fd-3802-4c2b-90f1-34e0925aa771" variableName="tokenmgtTargetSystem" />
+        <flow-ref doc:name="call tokenmgtFlow_addtoken" doc:id="3abe1a64-8d01-4eba-8756-c9a45aa9d84c" name="tokenmgtFlow_addtoken" />
+        <ee:transform doc:name="Transform Message" doc:id="0141efa5-f6ee-4809-bab3-2bbd8b5dcc61">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240115 - jerome carton - we need to return an array of json objects
+ */
+---
+[
+	payload
+]]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+      </when>
+					<otherwise>
+        <ee:transform doc:name="Manage null results" doc:id="48de91d6-2010-4175-814f-14ce327d3852">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+if (payload == null)
+	{}
+else
+	payload
+
+]]></ee:set-payload>
+          </ee:message>
+          <ee:variables />
+        </ee:transform>
+      </otherwise>
+    </choice>
+				<logger level="INFO" doc:name="Logger3" doc:id="52f5be75-3212-4bcf-8a44-adc7d3769fa8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Process completed. Payload contains the response&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+  </flow>
+  <flow name="objectstore_searchiteminqueue_byparameters" doc:id="533c8e29-3fb0-4921-8512-ad2d3ea0d274">
+    <logger level="INFO" doc:name="Logger" doc:id="a4e0fdf2-9459-4bcb-8f8c-e13d84b831f5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Start flow searchiteminqueue search flow&quot; &#10;}]"/>
+    <choice doc:name="Choice" doc:id="f13437e2-01af-4893-9cee-f5d5cabefcdf" >
+			<when expression='#[vars.globalconfigvariable.useNewOS == "On" and (vars.eventQueryParams.implementation default "new") != "old"]'>
+				<flow-ref doc:name="objectstore_getItem" doc:id="2174f2fb-ee31-4eed-95a6-2e60676de8ed" name="objectstore-getItem" />
+			</when>
+			<otherwise >
+				<set-variable value="#[vars.eventQueryParams.objecttype]" doc:name="set objecttype" doc:id="002f3931-bcc5-4181-a057-3c3f77a8acd5" variableName="objecttype" />
+				<set-variable value="#[vars.eventQueryParams.action]" doc:name="set uniquekey" doc:id="03ae01e6-f22e-4640-a795-e5410088ea32" variableName="uniquekey" />
+				<set-variable value="#[vars.eventQueryParams.propertyname]" doc:name="set property name" doc:id="52a02e98-7c91-41dc-9fe9-2e1f51b94aae" variableName="propertyname" />
+				<set-variable value="#[vars.eventQueryParams.propertyvalue]" doc:name="set property value" doc:id="e4a646b3-7a32-4fb2-a0eb-dbf9cffa651c" variableName="propertyvalue" />
+				<flow-ref doc:name="call objectstore_searchiteminqueue_execute" doc:id="cb62e095-ed48-4351-91e6-62a49ea68e92" name="objectstore_searchiteminqueue_execute" />
+			</otherwise>
+		</choice>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="6db275f8-facd-402a-a603-33b445aa5c8a">
+        <set-payload value="#[output application/json&#10;---&#10;{&#10; &quot;message&quot;: &quot;search object failed&quot;,&#10; &quot;errordescription&quot;: error.description,&#10; &quot;objecttype&quot;: vars.objecttype default &quot;&quot;,&#10; &quot;propertyname&quot;: vars.propertyname default &quot;&quot;,&#10; &quot;propertyvalue&quot;: vars.propertyvalue default &quot;&quot;&#10;}]" doc:name="Set Payload" doc:id="c2fe6981-a9cf-499e-9649-35ab80db2694"/>
+        <logger level="ERROR" doc:name="Logger" doc:id="c77f6fe0-b789-4469-b4c6-8f7c41d5205b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Error in flow searchiteminqueue, check payload for details&quot; &#10;}]"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <flow name="objectstore_deleteitemfromqueue" doc:id="3249163a-abc5-4560-aab6-e10998c58dc9">
+    <choice doc:name="Choice" doc:id="c7f7dff1-4f38-40b4-a73e-d3fe86eb4254" >
+			<when expression='#[vars.globalconfigvariable.useNewOS == "On" and (vars.eventQueryParams.implementation default "new") != "old"]'>
+				<flow-ref doc:name="objectstore-deleteItem" doc:id="2fd1e5e2-9fe7-40fe-8a64-c47c2352c54e" name="objectstore-deleteItem" />
+			</when>
+			<otherwise >
+				<set-variable value="#[vars.eventQueryParams.propertyvalue]" doc:name="set property value" doc:id="104186e2-ba16-47d0-b01c-b3ce119b86b3" variableName="propertyvalue" />
+				<choice doc:name="Choice" doc:id="cb6ebdda-e5fb-4b00-8c00-124402a6f369">
+      <when expression="#[vars.propertyvalue == &quot;allofthemwithconfirmation&quot;]">
+        <logger level="INFO" doc:name="Logger" doc:id="b916dc85-57de-4c62-a608-a750d88777ca" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Start flow objectstore_deleteallitemsfromqueue, vars.propertyvalue=&quot; ++ vars.propertyvalue default &quot;&quot; ++ &quot;. objecstoretypes.azurefactoryfiles=&quot; ++ Mule::p(&quot;objecstoretypes.azurefactoryfiles&quot;) default &quot;&quot; &#10;}]" />
+        <os:retrieve-all-keys doc:name="Retrieve all objects from Store" doc:id="18543edb-2ee1-493d-bab3-4bd5371c1f27" objectStore="Object_store" target="allJobs" />
+        <foreach doc:name="For Each" doc:id="9a7590bd-e5c9-489f-864d-d43c9d680716" collection="#[vars.allJobs]">
+          <os:retrieve doc:name="Retrieve Object details" doc:id="94a5ad9e-f8d0-4b68-9237-94140201da69" key="#[payload]" objectStore="Object_store" />
+          <os:remove doc:name="Remove" doc:id="435b57cb-8a38-4419-ae57-3469f557c7df" key="#[payload.uid]" objectStore="Object_store" />
+        </foreach>
+        <set-payload value="#[output application/json&#10;---&#10;{&#10; uid: vars.propertyvalue,&#10; message: &quot;deletion success&quot;&#10;}]" doc:name="Set Payload" doc:id="be2c7ccd-0672-46cd-9691-28e7a0c1d1a4"/>
+        <remove-variable doc:name="RemoveAllJobsVariable" doc:id="74169bbf-2aaa-4a20-b77d-50cb406019fb" variableName="allJobs" />
+				<logger level="INFO" doc:name="Logger" doc:id="9e1ab64e-efa4-48e6-895b-e461f3e3dae7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Deletion completed. Results in payload&quot; &#10;}]"/>
+      
+</when>
+      <when expression="#[vars.propertyvalue == Mule::p('objecstoretypes.azurefactoryfiles')]">
+        <flow-ref doc:name="Remove entries" doc:id="142c87e1-4bf5-4c22-bce7-717a748f1a90" name="retrieve-and-remove-entries" />
+      </when>
+      <when expression="#[vars.propertyvalue == Mule::p('objecstoretypes.assessmentKey')]">
+        <flow-ref doc:name="Remove entries" doc:id="ba3f3cdb-9353-40d1-b4e8-10b24f292780" name="retrieve-and-remove-entries" />
+      </when>
+      <when expression="#[vars.propertyvalue == Mule::p('objecstoretypes.backgroundCheck')]">
+        <flow-ref doc:name="Remove entries" doc:id="8e5ce2cc-e69a-4342-ac5f-63bddbcf2784" name="retrieve-and-remove-entries" />
+      </when>
+      <when expression="#[vars.propertyvalue == Mule::p('objecstoretypes.orchestration')]">
+        <flow-ref doc:name="Remove entries" doc:id="e49020fe-5360-4880-a3ae-baf70b9aad89" name="retrieve-and-remove-entries" />
+      </when>
+      <when expression="#[vars.propertyvalue == Mule::p('objecstoretypes.salesforceFailedRequests')]">
+        <flow-ref doc:name="Remove entries" doc:id="dbdc9d9f-6145-4229-953d-83a7c339b8c4" name="retrieve-and-remove-entries" />
+      </when>
+      <when expression="#[vars.propertyvalue == Mule::p('objecstoretypes.lastrun')]">
+        <flow-ref doc:name="Remove entries" doc:id="95c04c84-c73b-469f-80c4-9be6f9e58549" name="retrieve-and-remove-entries" />
+      </when>
+      <when expression="#[vars.propertyvalue == Mule::p('objecstoretypes.token')]">
+        <flow-ref doc:name="Remove entries" doc:id="7d2dcf92-c165-4248-b67d-4a8e559582b4" name="retrieve-and-remove-entries" />
+      </when>
+      <when expression="#[vars.propertyvalue == Mule::p('objecstoretypes.batchId')]">
+        <flow-ref doc:name="Remove entries" doc:id="d4a33d3c-807d-417f-af96-31576281e05d" name="retrieve-and-remove-entries" />
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Logger" doc:id="a694bcfd-eb9a-431c-bf87-662dc58e6fac" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Start flow objectstore_deleteitemfromqueue, Delete item from store. propertyvalue=&quot; ++ (vars.propertyvalue default &quot;&quot;) ++ &quot;. objecstoretypes.azurefactoryfiles=&quot; ++ Mule::p(&quot;objecstoretypes.azurefactoryfiles&quot;) default &quot;&quot; &#10;}]" />
+        <os:remove doc:name="Remove" doc:id="fd5bc984-e5f3-4b32-b400-282a1055e1c3" key="#[vars.propertyvalue]" objectStore="Object_store" />
+        <set-payload value="#[output application/json&#10;---&#10;{&#10; uid: vars.propertyvalue,&#10; message: &quot;deletion success&quot;&#10;}]" doc:name="Set Payload" doc:id="fa87e9b4-d58c-469a-a18f-b79c5b153d5d" />
+        <logger level="INFO" doc:name="Logger1" doc:id="912604b0-51c1-4e96-9106-4f4d628fc2df" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Deletion completed. Results in payload&quot; &#10;}]" />
+      </otherwise>
+    </choice>
+			</otherwise>
+		</choice>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="42c785ba-a410-4f0c-bafa-1afddb34ea56">
+        <set-payload value="#[output application/json&#10;---&#10;{&#10; &quot;message&quot;: &quot;deletion failed&quot;,&#10; &quot;errordescription&quot;: error.description,&#10; &quot;uid&quot;: vars.propertyvalue&#10;}]" doc:name="Set Payload" doc:id="883ece64-b029-4e4e-b186-e4052592e749"/>
+        <logger level="ERROR" doc:name="Logger" doc:id="50f0da7b-e8fc-4f29-9369-76e543992ec2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Error in flow objectstore_deleteitemfromqueue, check payload for details&quot; &#10;}]"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <sub-flow name="retrieve-and-remove-entries" doc:id="b3c4d8b1-027d-4258-930a-dd261a938319">
+    <logger level="INFO" doc:name="Logger" doc:id="36b9e7c1-9f55-44fb-9e17-d5164cd58747" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Start flow objectstore_deleteitemfromqueue, Delete items from store where typeobject=&quot; ++ (vars.propertyvalue default &quot;&quot;) &#10;}]"/>
+    <os:retrieve-all-keys doc:name="Retrieve all objects from Store" doc:id="a70a8f60-c322-4135-a7e5-388eac0f5cb1" objectStore="Object_store" target="allJobs"/>
+    <foreach doc:name="For Each" doc:id="8cb435b0-dccb-48d6-9d5e-9901ba8ee3e8" collection="#[vars.allJobs]">
+      <os:retrieve doc:name="Retrieve Object details" doc:id="3d1da1ef-a140-47b5-aedb-1e60981ba848" key="#[payload]" objectStore="Object_store"/>
+      <choice doc:name="Choice" doc:id="aab0276b-c769-4462-b1ac-5dae1f356cc7">
+        <when expression="#[(payload.typeobject default &quot;&quot;) == (vars.propertyvalue default uuid())]">
+          <os:remove doc:name="Remove" doc:id="ede15261-44f9-40c4-a00f-42d17fe08643" key="#[payload.uid]" objectStore="Object_store"/>
+        </when>
+      </choice>
+    </foreach>
+    <set-payload value="#[output application/json&#10;---&#10;{&#10; message: &quot;deletion success of all types &quot; ++ vars.propertyvalue default &quot;&quot;&#10;}]" doc:name="Set Payload" doc:id="d4bd149d-4de8-4341-b18b-86b68eb280cc"/>
+    <remove-variable doc:name="RemoveAllJobsVariable" doc:id="a3c27181-8092-4508-a3e2-e08bedddfd96" variableName="allJobs"/>
+		<logger level="INFO" doc:name="Logger" doc:id="14cbb53b-1978-4ba1-8695-cf5c4aa01087" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Deletion completed. Results in payload&quot; &#10;}]"/>
+  </sub-flow>
+  <flow name="objectstore_listqueue" doc:id="b5e6cedd-b59a-424a-ae75-8fc95bdadec9">
+    <!-- [STUDIO:"Logger"]		<logger level="INFO" doc:name="Logger" doc:id="8c8626cb-5e25-4023-aa27-11cca62e2f04" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;[Object Store] Start flow objectstore_listqueue get all objects from object store&quot; &#10;}]" /> [STUDIO] -->
+    <os:retrieve-all-keys doc:name="Retrieve all objects from Store" doc:id="810d944e-4f10-4286-92f8-d4114c02f7fe" objectStore="Object_store" target="allJobs"/>
+    <choice doc:name="Choice qwer" doc:id="627761d7-e426-4e76-9655-cb0a21398776">
+      <when expression="#[sizeOf(vars.allJobs default []) &gt; ((vars.globalconfigvariable.Notifications.tokenManagement.maxObjects default &quot;50&quot;) as Number)]">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Object Store] [Error]&quot;]" doc:name="emailSubject" doc:id="29449d6f-bb56-4226-a888-d72f59660af8" variableName="emailSubject"/>
+        <set-variable value="#[&quot;objectstore-noreply@bms.who.int&quot;]" doc:name="emailFromAddress" doc:id="fdb5f200-57b1-494a-8642-70ad54d3cae7" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.tokenManagement.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="b39bcbf0-d363-47f7-9df8-801709894a09" variableName="toAddress"/>
+        <set-variable value="#[vars.allJobs]" doc:name="emailAttachment" doc:id="14fc3885-4861-44ef-8527-46890203fd45" variableName="emailAttachment"/>
+        <set-variable value="#[&quot;payload.txt&quot;]" doc:name="attachmentName" doc:id="8236c91c-9336-4800-b4a6-d9c10028d209" variableName="attachmentName"/>
+        <ee:transform doc:name="Prepare email body" doc:id="3035e0bf-d4cf-4d37-903d-dac66dd41575">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "",
+	IntegrationAction: "",
+	Messageinfo: "The number of objects in the object store is above the limit",
+	MessageDetails: "",
+	TransactionDetails: "<br>
+maxObjects=" ++ (vars.globalconfigvariable.Notifications.tokenManagement.maxObjects default "") ++
+"<br> NbObjects=" ++ ((sizeOf(vars.allJobs default [])) as String) ++ "<br>",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/objectstore/objectstore.xml",
+	MessageUniqueId: "05b582db-774a-48ce-8502-b8ec183877a7"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="259aeb66-84e3-4d59-b2a5-70bb46f335d6">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="1811524c-ceb5-4ce1-bee3-a003f6c701c0" name="sendEmail"/>
+				<remove-variable doc:name="RemoveEmailAttachment" doc:id="0e79a8a4-10ca-4c53-ba6d-cde3663346d3" variableName="emailAttachment"/>
+				<remove-variable doc:name="RemoveEmailContentDetails" doc:id="b133339b-d9e0-46a2-8557-2dccee9f9d8e" variableName="emailContentdetails"/>
+				<remove-variable doc:name="RemoveEmailContent" doc:id="19c735b5-59ea-44ef-b343-51b5b14ee0a7" variableName="emailContent" />
+      
+</when>
+    </choice>
+    <ee:transform doc:name="Init json data" doc:id="262c0d96-37f6-4cd5-a72a-191cc0d23012">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="outputobjects"><![CDATA[%dw 2.0
+output application/json
+---
+{
+}
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <foreach doc:name="For Each" doc:id="a72bb85b-38bf-412d-81b4-50d28789169e" collection="#[vars.allJobs]">
+      <try doc:name="Try" doc:id="99268be4-c8d0-464e-b4de-70a2f844702b">
+        <until-successful maxRetries="1" doc:name="Until Successful" doc:id="c6dd45c9-7493-4018-8cb0-4def5fee2c7d" millisBetweenRetries="500">
+          <os:retrieve doc:name="Retrieve Object details" doc:id="90551ff0-97c5-4716-9fa0-dee7718026cd" key="#[payload]" objectStore="Object_store"/>
+        </until-successful>
+        <error-handler>
+          <on-error-continue enableNotifications="false" logException="false" doc:name="On Error Continue" doc:id="9bdbdb48-73cb-4135-aaf9-2b2e61a464d6">
+            <ee:transform doc:name="skip the missing key" doc:id="65d6cdf2-021f-49a9-87a3-582f12f42f90">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+null]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+          </on-error-continue>
+        </error-handler>
+      </try>
+      <!-- [STUDIO:"Logger"]			<logger level="INFO" doc:name="Logger" doc:id="d9d2c149-d74a-4972-bcb0-252664967144" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] [For each object from Object store], check payload to see the contain of the object&quot; &#10;}]" /> [STUDIO] -->
+      <ee:transform doc:name="Add object type in json data object" doc:id="07fab65c-ad4e-412a-981e-5772aa0af62e">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="outputobjects"><![CDATA[%dw 2.0
+output application/json
+---
+if (vars.outputobjects."$(payload.typeobject default "Unknown job")" == null)
+vars.outputobjects ++ {"$(payload.typeobject default "Unknown job")" : [] }
+else
+vars.outputobjects
+]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <ee:transform doc:name="Add data into json data object for the obect type category" doc:id="6eee516f-c800-4b4e-ad16-6b3c42ba386a">
+        <ee:message/>
+        <ee:variables>
+          <ee:set-variable variableName="outputobjects"><![CDATA[%dw 2.0
+output application/json
+
+var newentry = [ 
+payload
+]
+---
+vars.outputobjects update {
+	case ."$(payload.typeobject default "Unknown type")" -> 
+		(vars.outputobjects."$(payload.typeobject default "Unknown type")" default []) ++ newentry
+}
+
+]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+    </foreach>
+    <ee:transform doc:name="Set Payload" doc:id="9d995ad5-2b07-4336-b3ee-db71968bc9ad">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	(vars.outputobjects default [] )
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <remove-variable doc:name="RemoveAllJobsVariable" doc:id="62926011-a0b2-4c02-b6f6-478d23a9df09" variableName="allJobs"/>
+		<remove-variable doc:name="RemoveOutputObjectsVariable" doc:id="9ed9fe94-38b0-4679-915a-0eaa54f2c21c" variableName="outputobjects"/>
+		<!-- [STUDIO:"Logger"]		<logger level="INFO" doc:name="Logger" doc:id="f8afd118-efde-459c-a7fe-f087f134ae6f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Completed. Return results. Check payload for details&quot; &#10;}]" /> [STUDIO] -->
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="a2575909-ec2a-4f95-b2ce-2b96e8e6678f">
+        <set-payload value="#[output application/json&#10;---&#10;{&#10; &quot;message&quot;: &quot;list objects failed&quot;,&#10; &quot;errordescription&quot;: error.description,&#10; &quot;payload&quot;: payload&#10;}]" doc:name="Set Payload" doc:id="2986bfb3-2900-47ac-84d0-e84db466f00b"/>
+        <logger level="ERROR" doc:name="Logger" doc:id="37e22756-c36d-42ab-a4fe-67dba3d52216" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;[Object Store] Error in flow objectstore_listqueue, check payload for details&quot; &#10;}]"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+</mule>

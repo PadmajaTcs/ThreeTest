@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="event-procurement-costs-2-cvent-primary-scheduler-flow" doc:id="0a8c445b-7491-4b24-9301-fd65040c9891" maxConcurrency="1">
+    <scheduler doc:name="daily once" doc:id="9cd2ac1e-a8e4-44dd-a9d7-cc534d38429a">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2cvent.eventProcurementServiceCostRetrievalPrimary}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="f95cace3-0bf3-4056-9050-84588e1b1961">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="start sync?" doc:id="4a78f718-0948-4a33-ac46-6ac9816e8996">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.eventProcurementServiceCostRetrievalPrimary as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start azure to gsm" doc:id="90dc8ba0-0331-4de4-8890-e77cdd4b3da7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Event Procurement Cost to GSM started&quot;&#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int1058" doc:id="87e6d535-3c54-4515-8487-d77e997ff931">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1058",
+	"action": "Sync Event Procurement Service Cost Retrieval from Azure to GSM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/eventProcurementCosts2Cvent/eventProcurementCosts2CventPrimary.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="fd2a4eb7-5b49-476c-bf99-84966d8c83cb" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="e111d354-35a0-4b8d-86a9-6cedd8e3b8e3" name="azurestorageFlow"/>
+        <flow-ref doc:name="implementation flow" doc:id="3552045f-70df-4b6c-b43f-ad0704743f3c" name="event-procurement-costs-2-cvent-primary-flow"/>
+        <logger level="INFO" doc:name="end event procurement service cost retrieval" doc:id="6db1dbdc-fe69-432d-b60b-5b0c36a8634f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Event Procurement Service Cost Retrieval to GSM ended&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler event procurement service cost retrieval" doc:id="1d5e5de4-1b7d-4deb-b371-7962abd3b241" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Event Procurement Service Cost Retrieval to GSM because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="event-procurement-costs-2-cvent-primary-flow" doc:id="d723d06b-ad71-46ea-a463-0d6547ca2426" maxConcurrency="1">
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="e1c2d0cc-6123-40d9-8e0a-4be526aff208" variableName="batchId"/>
+    <logger level="INFO" doc:name="before calling papi bms core" doc:id="fb84ac2c-1729-4ab9-ac5e-5c54fe60c819" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling papi-bms-core&quot;&#10;}]"/>
+    <http:request method="GET" doc:name="calling papi bms core" doc:id="eb6d48af-890c-4655-acf6-e300bdeae2e2" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.eventProcurementServiceCostRetrieval.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"batchId" : vars.batchId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="after calling papi bms core" doc:id="f94f148c-fb1e-4417-834f-c0e2fb087f11" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After calling papi-bms-core&quot;&#10;}]"/>
+  </flow>
+</mule>

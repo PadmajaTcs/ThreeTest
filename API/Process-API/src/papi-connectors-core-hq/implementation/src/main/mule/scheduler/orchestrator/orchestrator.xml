@@ -1,0 +1,1112 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	 xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+	<!-- [STUDIO:"orchestratorFlow"]<flow name="orchestratorFlow" doc:id="68f445a6-ee29-49a7-bca6-e2dc78d8b84e" >
+<logger level="INFO" doc:name="called by papi-bms-scheduler" doc:id="5cd97b7c-33cd-47cd-873a-814e5d88ebf1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}&#93;" />
+				<scheduler doc:name="DELME" doc:id="f37d61f6-fa74-4670-b10b-d16bed271c22" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="25" timeUnit="DAYS"/>
+			</scheduling-strategy>
+		</scheduler>
+		<logger level="INFO" doc:name="Logger" doc:id="ca1230e0-0a22-4284-ac97-584e22d28093" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled orchestratorFlow (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;"/>
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="7a4cb52c-1fd4-4270-979b-8d1dc7e61919">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")
+&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT11, INT241" doc:id="97f131c0-88da-4c19-bbf4-e49337a68775">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT11, INT241",
+	"action": "From ONE sFTP (output files)",
+	"status": "Check file on ONE sFTP",
+	"logpayload": false,
+	"file": "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orchestrator/orchestrator.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="8a6478c4-d8a1-4be0-927a-bda7150262d1" name="azurestorageFlow" />
+		<sftp:list doc:name="Get files from sFTP. From ONE outbox files - read files from ONE. Folder: /rn9708/uat/outbox/" doc:id="ad1993b9-85b5-4c2a-99f9-ee820f5cdeb1" config-ref="One_SFTPforWD" directoryPath="${onenetwork.directorypathazure}">
+			<sftp:matcher filenamePattern="{${objecstoretypes.orchestration.verbs.EPTWHOInventoryBOHOB}__${sftp.listener.onoff}csv,${objecstoretypes.orchestration.verbs.EPTWHOInventoryOperationsOB}__${sftp.listener.onoff}csv}"/>
+		</sftp:list>
+		<logger level="INFO" doc:name="log payload" doc:id="f9e00a08-8775-42a2-bbcb-da9243afb7ba" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;log payload before preparing data (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+		<set-variable value="#[payload&#93;" doc:name="Set fileList" doc:id="a461b5e8-40d7-4985-a37b-0d1ed7f5d4f8" variableName="fileList"/>
+		<ee:transform doc:name="prepare data" doc:id="5297cfac-3c1d-4bcb-9afa-bf95c0bfbc57">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20241018 - jerome carton - updated. The file name includes an unique id.
+ * 						i.e EPT.WHO.InventoryOperations_OBv1.0__d8e6-97be-82f9-4540-945c-1839-e028-73ac__20241011035659014241.csv
+ * 						as a result, I changed [1&#93;,0,8 to [2&#93;,0,8
+ */
+import * from dw::core::Strings
+output application/json
+/*
+ * 20240618 - jerome carton: group files per date, then create an array and finally filter
+ * 
+ * This is the expected output:
+[
+  {
+    "id": "20240607",
+    "files": [
+      "/rn9708/uat/outbox/EPT.WHO.InventoryBOH_OB__2024060703342541578.csv",
+      "/rn9708/uat/outbox/EPT.WHO.InventoryOperations_OB__2024060703342541578.csv"
+    &#93;
+  },
+  {
+    "id": "20240618",
+    "files": [
+      "/rn9708/uat/outbox/EPT.WHO.InventoryBOH_OB__2024061808345548525.csv",
+      "/rn9708/uat/outbox/EPT.WHO.InventoryOperations_OB__2024061808345542111.csv"
+    &#93;
+  }
+&#93; */
+&#45;&#45;-
+((vars.fileList.payload groupBy ((item) -> substring((item splitBy "__")[2&#93;,0,8) ))
+pluck (value,key,index) ->
+{ 
+    "id" : key,
+    "files": value
+}) filter (sizeOf($.files)==2)&#93;&#93;></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+		<logger level="INFO" doc:name="log payload" doc:id="1cc9f003-2821-4a2a-89c8-81b817122fa5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;log payload before ordering and taking one (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+		<ee:transform doc:name="order and take one" doc:id="ff825916-7b09-486c-8b44-b1a031fb61a6" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="morerecentfilestoproceed" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240725 - jerome carton - order the data based on Id and take the greatest one
+ * 20240921 - jerome carton - default payload
+ * 20241017 - jerome carton - actually we need the oldest one first: changed ids[sizeOf(ids)-1&#93; to ids[0&#93;
+ */
+var ids = (payload default [&#93;) orderBy ((item) -> item.id)
+var nbrecords = sizeOf(ids)
+&#45;&#45;-
+if (nbrecords>0)
+ids[0&#93;
+else
+[&#93;&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<foreach doc:name="For Each" doc:id="572fc538-690f-43a9-9822-c95972da2d00" collection="#[vars.morerecentfilestoproceed&#93;">
+			<set-variable value="#[payload&#93;" doc:name="Set currentelement" doc:id="13f7061d-c2dd-42ec-b903-940c70ba1cf3" variableName="currentelement" />
+			<ee:transform doc:name="Get unique id and verb from file name" doc:id="08838669-f610-46d2-83af-dd34d05fd9c9">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="wdseqid"><![CDATA[%dw 2.0
+/*
+ * 20240618 - jerome carton - get id from payload
+ * payload sample
+{
+  "id": "20240607",
+  "files": [
+    "/rn9708/uat/outbox/EPT.WHO.InventoryBOH_OB__2024060703342541578.csv",
+    "/rn9708/uat/outbox/EPT.WHO.InventoryOperations_OB__2024060703342541578.csv"
+  &#93;
+}
+ */
+output application/json
+&#45;&#45;-
+payload.id&#93;&#93;></ee:set-variable>
+				<ee:set-variable variableName="actionverb"><![CDATA[%dw 2.0
+/*
+ * 20240618 - jerome carton - get id from payload
+ * payload sample
+{
+  "id": "20240607",
+  "files": [
+    "/rn9708/uat/outbox/EPT.WHO.InventoryBOH_OB__2024060703342541578.csv",
+    "/rn9708/uat/outbox/EPT.WHO.InventoryOperations_OB__2024060703342541578.csv"
+  &#93;
+}
+ */
+output application/json
+&#45;&#45;-
+Mule::p('objecstoretypes.orchestration.verbs.EPTWHOInventory')&#93;&#93;></ee:set-variable>
+					<ee:set-variable variableName="jsonfileName" ><![CDATA[%dw 2.0
+/*
+ * 20240618 - jerome carton - get id from payload
+ * payload sample
+{
+  "id": "20240607",
+  "files": [
+    "/rn9708/uat/outbox/EPT.WHO.InventoryBOH_OB__2024060703342541578.csv",
+    "/rn9708/uat/outbox/EPT.WHO.InventoryOperations_OB__2024060703342541578.csv"
+  &#93;
+}
+ */
+output application/json
+&#45;&#45;-
+Mule::p('objecstoretypes.orchestration.verbs.EPTWHOInventory') ++ ".json"&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<choice doc:name="Choice" doc:id="f02d0c7a-e4cb-4805-884c-39ee125c1543" >
+				<when expression="#[false&#93;">
+					<logger level="INFO" doc:name="search for the same job id running" doc:id="bc20576c-b778-46b9-a495-96506ec7c9aa" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;search for the same job id running&quot; &#10;}&#93;" />
+					<http:request method="GET" doc:name="Get data from object store" doc:id="c26ec464-d3fd-432b-b4c1-d2db689acc3f" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+			<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+&#45;&#45;-
+    {
+        "action": vars.wdseqid default uuid(),
+        "objecttype": Mule::p('objecstoretypes.orchestration.type')
+    }&#93;&#93;&#93;></http:query-params>
+		</http:request>
+				</when>
+				<otherwise >
+					<logger level="INFO" doc:name="search for the any jobs running for orchestration" doc:id="6c0358fe-c1aa-4eb0-9ac8-972f079f87dc" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;search for the any jobs running for orchestration (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<http:request method="GET" doc:name="Get data from object store" doc:id="b81d3997-8750-4a18-aeda-9d4e209340b6" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" >
+						<reconnect count="3" />
+						<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+						<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+    {
+        "objecttype": Mule::p('objecstoretypes.orchestration.type')
+    }&#93;&#93;&#93;></http:query-params>
+					</http:request>
+				</otherwise>
+			</choice>
+			<choice doc:name="Choice" doc:id="91fdc3a8-ad20-41a4-b0d8-6ee12f3694e6" >
+				<when expression='#[(payload.uniquekey default [&#93;) contains (vars.wdseqid default "unknown")&#93;'>
+										<logger level="INFO" doc:name="job with same id already running" doc:id="e0edffc2-dc88-4b56-9d03-980143c2d26b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;job with same id already running&quot; &#10;}&#93;" />
+					<logger level="INFO" doc:name="log" doc:id="5b22352b-9105-4053-ae74-1addb2f1949a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;search for the same job id running (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ Mule::p('objecstoretypes.orchestration.status.allintegrations') ++ &quot;&#93;  [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="c532aa58-7909-4a0d-b041-9819c0ae75bd" variableName="emailSubject" />
+					<set-variable value="#[(vars.processingobjectstoreitem.objectproperties.notifyOnError default (vars.globalconfigvariable.Notifications.orchestration.ToAddress default &quot;&quot;)) as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="cf98eeb8-cee8-4d0a-a57c-4fa1c609025f" variableName="toAddress" />
+					<ee:transform doc:name="Prepare email body" doc:id="9ffd55a1-29e4-42f4-863c-1153c1bcbe60" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ */
+//var payloadAsString = write(vars.filecontent, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+//var payloadAsString2 = write(payload[0&#93; default {}, "application/json")
+//var TransactionDetails2 = payloadAsString2 replace "\n" with "<br>" replace "\"" with "&quot;"
+var paylodfiles = payload[0&#93;.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(paylodfiles default {}, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID:  Mule::p('objecstoretypes.orchestration.status.allintegrations'),
+	IntegrationAction: "n/a",
+	Messageinfo: "The job id is already in progress in the system. The file " ++ vars.fileName default "" ++ " has been ignored",
+	MessageDetails: "<br>",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre><br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orchestrator/orchestrator.xml",
+	MessageUniqueId: "b587c82b-5746-445c-99a4-a7920c15a7b9"
+}&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="14677cba-b816-4f5e-b225-fde0fcc014e3" name="schedulerSendEmail_Flow" />
+				</when>
+				<when expression="sizeOf(payload.typeobject default [&#93;)&gt;0">
+										<logger level="INFO" doc:name="more than one job already runnning" doc:id="f38b5f70-689a-44d3-acfe-73676a021f45" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;more than one job already runnning&quot; &#10;}&#93;" />
+					<logger level="INFO" doc:name="log" doc:id="ae65a818-2431-43ad-90d6-54958a7b5ec9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;more than one job already runnning (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ Mule::p('objecstoretypes.orchestration.status.allintegrations') ++ &quot;&#93;  [Error&#93;&quot;&#93;" doc:name="emailSubject1" doc:id="972ede24-bdee-44c2-a727-bb11ebf0c1aa" variableName="emailSubject" />
+					<set-variable value="#[(vars.processingobjectstoreitem.objectproperties.notifyOnError default (vars.globalconfigvariable.Notifications.orchestration.ToAddress default &quot;&quot;)) as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="2a963e97-5f01-488e-a311-3c6917f90d8e" variableName="toAddress" />
+					<ee:transform doc:name="Prepare email body" doc:id="a34263a7-0542-48bf-a51d-d6f710d0abf2" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240606 - jerome carton - remove object store (using attachment file)
+ */
+//var payloadAsString = write(vars.filecontent, "application/json")
+//var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+//var payloadAsString2 = write(payload[0&#93; default {}, "application/json")
+//var TransactionDetails2 = payloadAsString2 replace "\n" with "<br>" replace "\"" with "&quot;"
+var paylodfiles = payload[0&#93;.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(paylodfiles default {}, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID:  Mule::p('objecstoretypes.orchestration.status.allintegrations'),
+	IntegrationAction: "n/a",
+	Messageinfo: "More then one job already in progress in the system. The file " ++ vars.fileName default "" ++ " has been ignored",
+	MessageDetails: "<br>",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre><br>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orchestrator/orchestrator.xml",
+	MessageUniqueId: "13bd4add-b307-416d-9dc9-18f71a26e113"
+}&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="call schedulerSendEmail_Flow" doc:id="d794d7e4-7b5b-4786-9a48-32cf4a7c58d9" name="schedulerSendEmail_Flow" />
+				</when>
+				<otherwise>
+					<ee:transform doc:name="calculate listofrecipients and timeouts" doc:id="b4cc0cb1-e235-48c5-8c8e-59e4b4249b5f" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="listofrecipients" ><![CDATA[%dw 2.0
+/*
+ * 20240607 - jerome carton - get list of recipients and timeouts from globalconfig.json
+ */
+output application/json
+var vmyglobalconfigvariable = vars.globalconfigvariable
+&#45;&#45;-
+{
+    "notifyOnSuccess": vmyglobalconfigvariable.Notifications.orchestration.ToAddress default "",
+    "notifyOnError": vmyglobalconfigvariable.Notifications.orchestration.ToAddress default "",
+    "notifyOnWarning": vmyglobalconfigvariable.Notifications.orchestration.ToAddress default "",
+    "isExpiredAfterMinutes": vmyglobalconfigvariable.Notifications.orchestration.isExpiredAfterMinutes default "60",
+	"sendNotificationEveryMinutes": vmyglobalconfigvariable.Notifications.orchestration.sendNotificationEveryMinutes default "30"
+}
+&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<logger level="INFO" doc:name="log" doc:id="a56316e6-08a3-4069-9239-4cbeb43c727f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Go! (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<flow-ref doc:name="call orchestratorSubFlow_InitObject" doc:id="4643a3d9-38b7-48c9-b2a3-a5231e2b09ae" name="orchestratorSubFlow_InitObject" />
+					<ee:transform doc:name="prepare object store" doc:id="973c30ba-698a-40c9-bddf-66a382646385" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="payloadobjectstore" ><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240429 - jerome carton - update the status of the file being processed
+ * wdseqid, newobjectproperties
+ * 20240530 - jerome carton - added listofrecipients
+ * 20240607 - jerome carton - I'm using the same function for orchestration
+ */
+&#45;&#45;-
+utilities::manageObjectStore::InitObjectStorebyObject(vars.wdseqid default "unknown", Mule::p('objecstoretypes.orchestration.type'), vars.objectproperties default {}, vars.listofrecipients)
+
+&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<http:request method="POST" doc:name="Send data into object store" doc:id="b78d9036-f0c6-4eaa-8c4c-604bfe4169dd" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" target="lastUpdatedTime" >
+						<reconnect count="3" />
+						<http:body ><![CDATA[#[vars.payloadobjectstore&#93;&#93;&#93;></http:body>
+						<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+					</http:request>
+					<flow-ref doc:name="call procesOrchestrationJobsFlowRun" doc:id="496aa1ba-c917-4f2c-9760-1a6c2f8eba4b" name="procesOrchestrationJobsFlowRun" />
+				</otherwise>
+			</choice>
+		</foreach>
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"procesOrchestrationJobsFlowRun"]<flow name="procesOrchestrationJobsFlowRun" doc:id="a3222875-3508-4265-8f8e-f9e3194372f4" >
+		<scheduler doc:name="delme - this is just for debuging" doc:id="fb4999d7-c952-417d-9bca-c17b8e1075e8" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="50" startDelay="50" timeUnit="DAYS" />
+			</scheduling-strategy>
+		</scheduler>
+		<logger level="INFO" doc:name="called by papi-bms-scheduler" doc:id="c87e83a4-cce5-4d1d-8259-a6ab7f150056" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}&#93;" />
+		<logger level="INFO" doc:name="Start Scheduled Processing Orchestration" doc:id="307131c5-b67e-4e77-9f49-eee14097f261" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled procesOrchestrationJobsFlowRun (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="61c5d137-449a-4bf6-9f87-d28823cd9594">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")
+&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT11, INT24" doc:id="ef6086bf-8064-4136-ac64-a2031ab6cac5">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT11, INT241",
+	"action": "From ONE sFTP (output files)",
+	"status": "Process Jobs in Orchestration queue",
+	"logpayload": false,
+	"file": "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orchestrator/orchestrator.xml",
+	"message": ""
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="0dfa92f6-c722-482c-ba44-37c9e5cceff7" name="azurestorageFlow" />
+		<http:request method="GET" doc:name="Get data from object store" doc:id="33a532fc-70d6-49fb-9165-2e5d642913b9" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+    {
+        "objecttype": Mule::p('objecstoretypes.orchestration.type')
+    }&#93;&#93;&#93;></http:query-params>
+		</http:request>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;payload&#93;" doc:name="save payload into objectstorecontent" doc:id="61dbcc00-9fb2-4ab4-a700-596aeebd84ec" variableName="objectstorecontent" />
+		<foreach doc:name="For Each" doc:id="4addec9e-4a63-4542-819b-ef08f2b39ad6" collection="#[vars.objectstorecontent&#93;">
+			<set-variable value='#[payload.uniquekey default "unknown"&#93;' doc:name="set wdseqid" doc:id="4fa31306-6f8c-464d-8d4b-6c36ea177ba9" variableName="wdseqid" />
+			<set-variable value='#[payload.uid default "unknown"&#93;' doc:name="set uid" doc:id="4fb30592-f1ca-4027-b46c-5ef519de31e1" variableName="uidobjectstore" />
+			<set-variable value='#[payload.objectproperties.intid default "unknown"&#93;' doc:name="Set currentIntId" doc:id="8ce304a9-f8fe-4486-a8bf-657a2e3f473b" variableName="currentIntId" />
+			<set-variable value="#[payload&#93;" doc:name="save payload into processingobjectstoreitem" doc:id="014f432e-5075-42d3-8abf-2c3f4577e254" variableName="processingobjectstoreitem"/>
+			<ee:transform doc:name="prepare payload for object store" doc:id="ea8bc178-98ad-4041-9ac5-ad525ebec589" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable variableName="payloadobjectstore" ><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240429 - jerome carton - update the status of the file being processed
+ * wdseqid, newobjectproperties
+ * 20240530 - jerome carton - added list of recipients: passing null value from here
+ */
+&#45;&#45;-
+utilities::manageObjectStore::InitObjectStorebyObject(vars.wdseqid, Mule::p('objecstoretypes.orchestration.type'), payload.objectproperties default {}, {})
+
+&#93;&#93;></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<ee:transform doc:name="calculate current status" doc:id="e9b37eaf-c840-438e-b03b-9b6a67a7ae87" >
+				<ee:message />
+				<ee:variables >
+<ee:set-variable variableName="currentstatus" ><![CDATA[%dw 2.0
+output application/json
+import isNumeric from dw::core::Strings
+/*
+ * 20240610 - jerome carton
+ * 20240618 - jerome carton - added runningstepsStep and runninggroup
+ * 20240710 - jerome carton - fixed issue when payload.objectproperties.isExpiredAfterMinutes is not defined properly
+ * 20240726 - jerome carton - added oneStepInError
+ */
+fun isValidNumber(str, defaultvalue) =
+if (isNumeric(str))
+    if ((str as Number) < 60)
+        if ((str as Number) >= 0)
+            str as Number
+        else
+            defaultvalue
+    else
+        defaultvalue
+else
+    defaultvalue
+//var isExpiredAfter = "10"
+//var sendNotificationEvery = "5"
+var isExpiredAfter = isValidNumber(payload.objectproperties.isExpiredAfterMinutes,vars.globalconfigvariable.Notifications.orchestration.isExpiredAfterMinutes)
+var sendNotificationEvery = isValidNumber(payload.objectproperties.sendNotificationEveryMinutes,vars.globalconfigvariable.Notifications.orchestration.sendNotificationEveryMinutes)
+var isExpiredAfterPeriod = ("PT" ++ isExpiredAfter ++ "M") as Period
+var sendNotificationEveryPeriod = ("PT" ++ sendNotificationEvery ++ "M") as Period
+//var defaultstatus = "not started/started/completed/error"
+//var errorstatus = "Error"
+//var completedstatus = "Completed"
+//var runningstatus = "Running"
+var defaultstatus = Mule::p('objecstoretypes.orchestration.statussteps.initiateprocess')
+var errorstatus = Mule::p('objecstoretypes.orchestration.statussteps.errorstatus')
+var completedstatus = Mule::p('objecstoretypes.orchestration.statussteps.completedstatus')
+var runningstatus = Mule::p('objecstoretypes.orchestration.statussteps.runningstatus')
+//
+var calculaterunningstepsStep = ((payload.objectproperties.files filter ($.status == runningstatus or $.status == errorstatus) orderBy $.step)[0&#93;.step) default null
+var calculatenextstepsStep = (payload.objectproperties.files filter $.status == defaultstatus orderBy $.step)[0&#93;.step default ""
+var runningstepsStep = if (calculaterunningstepsStep==null) calculatenextstepsStep else calculaterunningstepsStep
+var stepsinerror = sizeOf((payload.objectproperties.files filter $.status == errorstatus) default [&#93;)
+var totalsteps = sizeOf((payload.objectproperties.files) default [&#93;)
+var completedrunningerrorsteps = sizeOf((payload.objectproperties.files filter ($.status == completedstatus or $.status == errorstatus) ) default [&#93;)
+&#45;&#45;-
+{
+"allStepsDone": if (totalsteps==completedrunningerrorsteps) "yes" else "no",
+"oneStepInError": if (stepsinerror==0) "no" else "yes",
+"isExpiredAfter": isExpiredAfter,
+"sendNotificationEvery": sendNotificationEvery,
+"isExpired": if (now() > ((payload.dateadded as DateTime) + isExpiredAfterPeriod)) "yes" else "no",
+"dateadded": payload.dateadded,
+"dateexpired": (payload.dateadded as DateTime) + isExpiredAfterPeriod,
+"notificationToBeSent": if (now() > ((payload.objectproperties.lastupdate as DateTime) + sendNotificationEveryPeriod)) "yes" else "no",
+"lastupdate": payload.objectproperties.lastupdate,
+"nextnotification": (payload.objectproperties.lastupdate as DateTime) + sendNotificationEveryPeriod,
+"gobalstatus": payload.objectproperties.gobalstatus,
+"nextsteps": payload.objectproperties.files filter $.status == defaultstatus orderBy $.step,
+"completedsteps": payload.objectproperties.files filter ($.status == completedstatus or $.status == errorstatus) orderBy $.step,
+"runningsteps": payload.objectproperties.files filter ($.status == runningstatus or $.status == errorstatus) orderBy $.step,
+"runningstepsStep": runningstepsStep,
+"runninggroup": payload.objectproperties.files filter ($.step == runningstepsStep) orderBy $.step
+}&#93;&#93;></ee:set-variable>				</ee:variables>
+			</ee:transform>
+			<choice doc:name="Choice" doc:id="401fd861-f2e5-4c6d-a029-9aa85506134a" >
+				<when expression='#[vars.currentstatus.oneStepInError == "yes"&#93;'>
+					<logger level="INFO" doc:name="one step in error" doc:id="62b71974-fe15-411c-a268-31fa5ede3aa4" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Orchestration one step in error (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ vars.currentIntId ++ &quot;&#93;  [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="e0b73e4c-5286-4486-8db8-96d08fb777cb" variableName="emailSubject" />
+					<set-variable value="#[(vars.processingobjectstoreitem.objectproperties.notifyOnError default (vars.globalconfigvariable.Notifications.orchestration.ToAddress default &quot;&quot;)) as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="6d9817ae-37db-4e29-bef9-0d516ecfe576" variableName="toAddress" />
+					<set-variable value="#[output application/json&#10;&#45;&#45;-&#10;vars.processingobjectstoreitem  default {} ++ vars.currentstatus default {}&#93;" doc:name="emailAttachment" doc:id="a0702ac1-37cb-46ea-b7d5-06bd75a99387" variableName="emailAttachment" />
+					<set-variable value='#["payload.txt"&#93;' doc:name="attachmentName" doc:id="d4912cf9-85e6-4eab-9956-50778d84a38f" variableName="attachmentName" />
+					<ee:transform doc:name="Prepare email body" doc:id="445de712-ef43-49c6-87db-cd799869c247" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240725 - jerome carton
+ */
+var paylodfiles = vars.processingobjectstoreitem.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(vars.processingobjectstoreitem, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "One step was in error, the job was cancelled",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday Prism ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orchestrator/orchestrator.xml",
+	MessageUniqueId: "d44618c4-2ab1-477a-9630-8b8e1cf8d128"
+}&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="call orchestratorSendEmail_Flow" doc:id="cda96f8e-bc6a-45f2-83f8-39a5c3c8be16" name="orchestratorSendEmail_Flow" />
+					<http:request method="GET" doc:name="Delete object from object store" doc:id="4eb392c8-6241-4548-bbe5-6efc913d2ff1" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" >
+						<reconnect count="3" />
+						<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+						<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+    {
+        "action": "delete",
+        "propertyvalue": vars.uidobjectstore
+    }&#93;&#93;&#93;></http:query-params>
+					</http:request>
+				</when>
+				<when expression='#[vars.currentstatus.isExpired == "yes"&#93;'>
+					<logger level="INFO" doc:name="is expired" doc:id="63dcfed3-e68c-495b-88f7-a76663853b53" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;is expired (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ vars.currentIntId ++ &quot;&#93;  [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="b33499de-8cfe-4705-b4b5-a19e86e2edc5" variableName="emailSubject" />
+					<set-variable value="#[(vars.processingobjectstoreitem.objectproperties.notifyOnError default (vars.globalconfigvariable.Notifications.orchestration.ToAddress default &quot;&quot;)) as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="099694db-86b6-4c7f-992c-4bb3eafd905a" variableName="toAddress" />
+					<set-variable value="#[output application/json&#10;&#45;&#45;-&#10;vars.processingobjectstoreitem  default {} ++ vars.currentstatus default {}&#93;" doc:name="emailAttachment" doc:id="7cef1c7b-894c-4951-a181-cf30c4c0e109" variableName="emailAttachment" />
+					<set-variable value='#["payload.txt"&#93;' doc:name="attachmentName" doc:id="f440b5cc-c9e8-41c8-a3aa-5a51921d507a" variableName="attachmentName" />
+					<ee:transform doc:name="Prepare email body" doc:id="90397236-4f75-411e-9d73-87dfa9b36db8">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240725 - jerome carton
+ */
+var paylodfiles = vars.processingobjectstoreitem.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(vars.processingobjectstoreitem, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "The job was pending to be processed and it is timed out",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday Prism ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orchestrator/orchestrator.xml",
+	MessageUniqueId: "4831ba8c-4038-4559-9cd5-4baa2f854905"
+}&#93;&#93;></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					<flow-ref doc:name="call orchestratorSendEmail_Flow" doc:id="92cd70ae-c298-4a48-87be-23e3894fc61a" name="orchestratorSendEmail_Flow" />
+					<http:request method="GET" doc:name="Delete object from object store" doc:id="84c0af5a-e7fb-46fa-b57a-337536b1ba63" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+							<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+							<http:query-params><![CDATA[#[output application/java
+&#45;&#45;-
+    {
+        "action": "delete",
+        "propertyvalue": vars.uidobjectstore
+    }&#93;&#93;&#93;></http:query-params>
+						</http:request>
+				</when>
+				<when expression='#[vars.currentstatus.allStepsDone == "yes"&#93;'>
+					<logger level="INFO" doc:name="all steps done" doc:id="0ded3d18-bcb2-4d33-b4fd-051ac9dd9d0f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Orchestration: all steps done (completed or error) (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;"/>
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ vars.currentIntId ++ &quot;&#93;  [Success&#93;&quot;&#93;" doc:name="emailSubject" doc:id="50f69bdc-b20c-4be9-8882-0bd7d8a5339d" variableName="emailSubject" />
+					<set-variable value="#[(vars.processingobjectstoreitem.objectproperties.notifyOnError default (vars.globalconfigvariable.Notifications.orchestration.ToAddress default &quot;&quot;)) as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="5dd6be1c-efd6-4d72-8e41-58e29e2b8239" variableName="toAddress" />
+					<set-variable value="#[output application/json&#10;&#45;&#45;-&#10;vars.processingobjectstoreitem  default {} ++ vars.currentstatus default {}&#93;" doc:name="emailAttachment" doc:id="ebd95b2e-a748-4f28-8167-6cd03822a247" variableName="emailAttachment" />
+					<set-variable value='#["payload.txt"&#93;' doc:name="attachmentName" doc:id="76686575-3882-4095-9d75-333d6ddb61ab" variableName="attachmentName" />
+					<ee:transform doc:name="Prepare email body" doc:id="9b688290-72db-4d49-ad83-f0d58e69f134" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240725 - jerome carton
+ */
+var paylodfiles = vars.processingobjectstoreitem.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(vars.processingobjectstoreitem, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "All jobs completed",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday Prism ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orchestrator/orchestrator.xml",
+	MessageUniqueId: "0b289fa2-887a-4816-980b-cceb3a106672"
+}&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="call orchestratorSendEmail_Flow" doc:id="4c8e6256-7bd5-42e2-983c-ca79f3d9f9e8" name="orchestratorSendEmail_Flow" />
+					<http:request method="GET" doc:name="Delete object from object store" doc:id="a9c1c87e-1cf8-4073-98fb-faf533f029fa" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" >
+						<reconnect count="3" />
+						<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+						<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+    {
+        "action": "delete",
+        "propertyvalue": vars.uidobjectstore
+    }&#93;&#93;&#93;></http:query-params>
+					</http:request>
+				</when>
+				<when expression='#[vars.currentstatus.notificationToBeSent == "yes"&#93;'>
+					<logger level="INFO" doc:name="notification to be sent" doc:id="fa093201-713f-45a2-ad8f-3ff582402024" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Orchestration: notification to be sent (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [&quot; ++ vars.currentIntId ++ &quot;&#93;  [Warning&#93;&quot;&#93;" doc:name="emailSubject" doc:id="1c2fd77c-3b3c-4ade-91d9-502d8fa73f01" variableName="emailSubject" />
+					<set-variable value="#[(vars.processingobjectstoreitem.objectproperties.notifyOnWarning default (vars.globalconfigvariable.Notifications.orchestration.ToAddress default &quot;&quot;)) as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="f8cb265e-37c5-4836-ac2d-930074036d65" variableName="toAddress" />
+					<set-variable value="#[output application/json&#10;&#45;&#45;-&#10;vars.processingobjectstoreitem  default {} ++ vars.currentstatus default {}&#93;" doc:name="emailAttachment" doc:id="70eb0f67-370d-4688-ac59-dc86e71c9c70" variableName="emailAttachment" />
+					<set-variable value='#["payload.txt"&#93;' doc:name="attachmentName" doc:id="c30e9308-1ebb-4122-92ab-d2911ee0deaf" variableName="attachmentName" />
+					<ee:transform doc:name="Prepare email body" doc:id="37d92ed7-1ece-4d3c-ac0e-396082119d1f" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240725 - jerome carton
+ */
+var paylodfiles = vars.processingobjectstoreitem.objectproperties.files map ((item, index) -> {"file": item.name,"statusONE": item.statusfromONE})
+var payloadAsString = write(vars.processingobjectstoreitem, "application/json")
+var TransactionDetails = payloadAsString replace "\n" with "<br>" replace "\"" with "&quot;"
+&#45;&#45;-
+{
+	notificationcategory: "Warning",
+	IntegrationID:  vars.currentIntId,
+	IntegrationAction: "n/a",
+	Messageinfo: "The job is still pending to be processed",
+	MessageDetails: "internal uid=" ++ vars.uidobjectstore ++ "<br>Workday Prism ID=" ++ vars.wdseqid,
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br><br><pre>" ++ TransactionDetails ++ "</pre>",
+	filename:  "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orchestrator/orchestrator.xml",
+	MessageUniqueId: "85b0382c-fd53-4df0-b385-cda0e9a47dd3"
+}&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="call orchestratorSendEmail_Flow" doc:id="81cbd15a-9e18-4ece-b5c4-2006da7076cb" name="orchestratorSendEmail_Flow" />
+					<ee:transform doc:name="update status of file from payload for obhject store" doc:id="29bd1965-926c-461f-a7ec-c1481b5a0689" >
+						<ee:message />
+						<ee:variables >
+							<ee:set-variable variableName="payloadobjectstore" ><![CDATA[%dw 2.0
+import utilities::manageObjectStore
+output application/json
+/*
+ * 20240426 - jerome carton - update the status of the file
+ * newstatus, newstatusONE, fileName, fileNameONE, myPayload, errorDesc
+ */
+&#45;&#45;-
+utilities::manageObjectStore::updateObjectStoreStatus("","", "","", "", vars.payloadobjectstore default {}, "", "")
+
+&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<http:request method="POST" doc:name="Send data into object store" doc:id="4f139029-a76e-4458-b642-3cb11a275e6e" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" target="lastUpdatedTime" >
+						<reconnect count="3" />
+						<http:body ><![CDATA[#[vars.payloadobjectstore&#93;&#93;&#93;></http:body>
+						<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+					</http:request>
+				</when>
+				<otherwise>
+					<foreach doc:name="For Each plp" doc:id="44b6717d-01ae-431f-a9a4-3946a1e00ebb" collection="#[vars.currentstatus.runninggroup default [&#93;&#93;">
+				<set-variable value="#[payload&#93;" doc:name="Set currentitemtobeprocessed" doc:id="62ccb5da-c3c5-4445-9094-a0a49feaa41a" variableName="currentitemtobeprocessed" />
+				<choice doc:name="Choice" doc:id="f9e62dcb-230b-48e3-830b-395ad3f4634c">
+					<when expression="#[(vars.currentitemtobeprocessed.status default &quot;&quot;) == Mule::p('objecstoretypes.orchestration.statussteps.runningstatus')&#93;">
+					<logger level="INFO" doc:name="step is running tyu" doc:id="3add6c07-6642-47a8-89f7-2e80bd443bcb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;at least 1 step is running (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<set-variable value='#[payload.step default ""&#93;' doc:name="Set stepid" doc:id="2003c737-b9a7-438a-89af-e71d0140153a" variableName="stepid" />
+								<set-variable value='#[payload.stepuniqueid default ""&#93;' doc:name="Set stepuniqueid" doc:id="fa359809-5c66-44e1-8a73-2d0a540f8bf8" variableName="stepuniqueid" />
+								<set-variable value='#[payload.action default ""&#93;' doc:name="Set stepaction" doc:id="4f5fc5f0-61fd-4951-a9ce-e6a524170736" variableName="stepaction" />
+								<set-variable value='#[payload.attributes.dataChangeWid default ""&#93;' doc:name="Set dataChangeWid" doc:id="51565bdf-f8ab-4eae-bd39-8576a069afcd" variableName="dataChangeWid" />
+								<set-variable value='#[payload.id default ""&#93;' doc:name="Set DCTId" doc:id="eddd35cb-d8c4-4a52-8a22-a83aef179b12" variableName="DCTId" />
+								<try doc:name="Try" doc:id="fabe77ab-8631-42c4-8406-ddf41b0acc6b">
+									<flow-ref doc:name="call orchestratorSubFlow_CheckStep" doc:id="92ea34b7-98e0-48c8-b671-68916b3c2b43" name="orchestratorSubFlow_CheckStep" />
+								<error-handler>
+									<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="a5901649-daef-49ef-b11d-cdc3b6f1f6c4">
+									<ee:transform doc:name="update job status" doc:id="3193987b-5d67-426a-b2fb-4f78c5567522">
+											<ee:message />
+											<ee:variables>
+												<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - set to error
+ * 20240618 - jerome carton - added the option to run multiple steps at the same time. So, new attribute: stepuniqueid
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+//var newstatus = "error"
+var newstatus = Mule::p('objecstoretypes.orchestration.statussteps.errorstatus')
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .status -> if(item.stepuniqueid == stepuniqueid) newstatus else item.status
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+										<ee:transform doc:name="set output to empty (simulate response from WD Prism)" doc:id="ef09221d-02fa-45b1-8836-e4e193578390">
+											<ee:message>
+												<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - set output to error (simulate response from WD Prism)
+ */
+ //Mule::p('objecstoretypes.orchestration.responsestatusfromWD.error')
+&#45;&#45;-
+{
+	"id": vars.currentitemtobeprocessed.id default "",
+	"state": {
+		"id": uuid(),
+		"descriptor": Mule::p('objecstoretypes.orchestration.responsestatusfromWD.error')
+	}
+}&#93;&#93;></ee:set-payload>
+											</ee:message>
+										</ee:transform>
+									</on-error-continue>
+								</error-handler>
+							</try>
+					<logger level="INFO" doc:name="Logger" doc:id="a51b4c41-8195-463f-8956-cb1d1a642abe" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Orchestration: Check payload for details from WD status (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;"/>
+								<choice doc:name="Choice" doc:id="445e6b0a-dfdb-4acc-bb0f-83a131930fcc">
+						<when expression="#[payload.state.descriptor == Mule::p('objecstoretypes.orchestration.responsestatusfromWD.success')&#93;">
+							<logger level="INFO" doc:name="success" doc:id="13f49542-6172-4063-9e64-55523b6c095f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Orchestration: success returned by WD Web service. Check payload for details (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+							<ee:transform doc:name="update job status" doc:id="a4913d48-778b-4bda-810d-57a11e309e32">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - set to success
+ * 20240618 - jerome carton - added the option to run multiple steps at the same time. So, new attribute: stepuniqueid
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+//var newstatus = "completed"
+var newstatus = Mule::p('objecstoretypes.orchestration.statussteps.completedstatus')
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .status -> if(item.stepuniqueid == stepuniqueid) newstatus else item.status
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+            case .statusfromExtSystem -> if(item.stepuniqueid == stepuniqueid) (payload.state.descriptor default "") else item.statusfromExtSystem
+            case .stats -> if(item.stepuniqueid == stepuniqueid) (payload.stats default {}) else item.stats
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<sftp:move doc:name="Move csv file" doc:id="5b55ad6c-0ea4-469e-8852-3f508c5eb7c6" config-ref="One_SFTPforWD" sourcePath="#[Mule::p('onenetwork.outboxpath') ++ (vars.payloadobjectstore.objectproperties.workdayfile default &quot;unknownfile&quot;)&#93;" targetPath="#[Mule::p('onenetwork.outboxpath')&#93;" createParentDirectories="false" overwrite="true" renameTo='#[(vars.payloadobjectstore.objectproperties.workdayfile default "unknownfile") ++ ".processed"&#93;' />
+						</when>
+						<when expression="#[payload.state.descriptor == Mule::p('objecstoretypes.orchestration.responsestatusfromWD.running')&#93;">
+							<logger level="INFO" doc:name="running" doc:id="0cbac943-db5a-472b-85ce-e908594d3a49" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Orchestration: runnig returned by WD Web service. Check payload for details (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+							<ee:transform doc:name="update job status" doc:id="a1c685db-dc9c-406b-84e7-054e54dbfd32">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - still running
+ * 20240618 - jerome carton - added the option to run multiple steps at the same time. So, new attribute: stepuniqueid
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+//var newstatus = "running"
+var newstatus = Mule::p('objecstoretypes.orchestration.statussteps.runningstatus')
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .status -> if(item.stepuniqueid == stepuniqueid) newstatus else item.status
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+            case .statusfromExtSystem -> if(item.stepuniqueid == stepuniqueid) (payload.state.descriptor default "") else item.statusfromExtSystem
+            case .stats -> if(item.stepuniqueid == stepuniqueid) (payload.stats default {}) else item.stats
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+						</when>
+						<when expression="#[payload.state.descriptor == Mule::p('objecstoretypes.orchestration.responsestatusfromWD.warning')&#93;">
+							<logger level="INFO" doc:name="warning" doc:id="ba0597c4-fcdf-45a0-9f48-ad930425c282" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Orchestration: warning returned by WD Web service. Check payload for details (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+							<ee:transform doc:name="update job status" doc:id="c31e1c11-e8ce-43f0-9fb7-d2388983aebb">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - et to success (with warning)
+ * 20240618 - jerome carton - added the option to run multiple steps at the same time. So, new attribute: stepuniqueid
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+//var newstatus = "running"
+var newstatus = Mule::p('objecstoretypes.orchestration.statussteps.completedstatus')
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .status -> if(item.stepuniqueid == stepuniqueid) newstatus else item.status
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+            case .statusfromExtSystem -> if(item.stepuniqueid == stepuniqueid) (payload.state.descriptor default "") else item.statusfromExtSystem
+            case .stats -> if(item.stepuniqueid == stepuniqueid) (payload.stats default {}) else item.stats
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+							<sftp:move doc:name="Move csv file" doc:id="ae50f78c-f2b8-4893-b229-6ad47cade440" config-ref="One_SFTPforWD" sourcePath="#[Mule::p('onenetwork.outboxpath') ++ (vars.payloadobjectstore.objectproperties.workdayfile default &quot;unknownfile&quot;)&#93;" targetPath="#[Mule::p('onenetwork.outboxpath')&#93;" createParentDirectories="false" overwrite="true" renameTo='#[(vars.payloadobjectstore.objectproperties.workdayfile default "unknownfile") ++ ".processed"&#93;' />
+						</when>
+						<when expression="#[payload.state.descriptor == Mule::p('objecstoretypes.orchestration.responsestatusfromWD.failed')&#93;">
+										<logger level="INFO" doc:name="failed" doc:id="554d84a1-8972-41b9-9653-1e261a1e1df3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Orchestration: error returned by WD Web service. Check payload for details (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;"/>
+										<ee:transform doc:name="update job status" doc:id="4efdf8e5-0463-4514-a0b3-a1fedfb4270e" >
+											<ee:message />
+											<ee:variables >
+												<ee:set-variable variableName="payloadobjectstore" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20241018 - jerome carton - error!
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+//var newstatus = "running"
+var newstatus = Mule::p('objecstoretypes.orchestration.statussteps.errorstatus')
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .status -> if(item.stepuniqueid == stepuniqueid) newstatus else item.status
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+            case .statusfromExtSystem -> if(item.stepuniqueid == stepuniqueid) (payload.state.descriptor default "") else item.statusfromExtSystem
+            case .stats -> if(item.stepuniqueid == stepuniqueid) (payload.stats default {}) else item.stats
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+									</when>
+									<otherwise>
+							<logger level="INFO" doc:name="unknown status, so keep it running" doc:id="1e7f78dc-36ee-4f96-bd08-44588dc6cb56" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Orchestration: unknown status returned by WD Web service. Check payload for details (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+							<ee:transform doc:name="update job status" doc:id="b2e58117-6e12-4ebe-a3ae-c18dc5c77f9a">
+								<ee:message />
+								<ee:variables>
+									<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - set to error, still running? For the time being, I set it to running
+ * 20240618 - jerome carton - added the option to run multiple steps at the same time. So, new attribute: stepuniqueid
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+//var newstatus = "error"
+var newstatus = Mule::p('objecstoretypes.orchestration.statussteps.runningstatus')
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .status -> if(item.stepuniqueid == stepuniqueid) newstatus else item.status
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+            case .statusfromExtSystem -> if(item.stepuniqueid == stepuniqueid) (payload.state.descriptor default "") else item.statusfromExtSystem
+            case .stats -> if(item.stepuniqueid == stepuniqueid) (payload.stats default {}) else item.stats
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+								</ee:variables>
+							</ee:transform>
+						</otherwise>
+					</choice>
+					<http:request method="POST" doc:name="Send data into object store" doc:id="ab62338f-e529-4538-a374-33976c943f65" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" target="lastUpdatedTime">
+						<reconnect count="3" />
+									<http:body><![CDATA[#[vars.payloadobjectstore&#93;&#93;&#93;></http:body>
+						<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+					</http:request>
+				</when>
+				<when expression="#[(vars.currentitemtobeprocessed.status default &quot;&quot;) == Mule::p('objecstoretypes.orchestration.statussteps.initiateprocess')&#93;">
+					<logger level="INFO" doc:name="step to be started" doc:id="0ea5b9e7-880f-4bc2-a7d8-93f9c424f3a5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;step(s) to be started (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<set-variable value='#[payload.step default ""&#93;' doc:name="Set stepid" doc:id="dd32535c-9fbb-45bb-8342-7b54d5f6a76e" variableName="stepid" />
+								<set-variable value='#[payload.stepuniqueid default ""&#93;' doc:name="Set stepuniqueid" doc:id="7c683e53-1989-40a6-a3b7-ce521bff5de7" variableName="stepuniqueid" />
+								<set-variable value='#[payload.action default ""&#93;' doc:name="Set stepaction" doc:id="c85ba4f3-7839-452b-b652-2b134f416a6e" variableName="stepaction" />
+								<set-variable value='#[payload.attributes.dataChangeWid default ""&#93;' doc:name="Set dataChangeWid" doc:id="dd91fe05-4929-4603-8304-16a44e32c236" variableName="dataChangeWid" />
+					<ee:transform doc:name="update job status" doc:id="5e2fdb55-c592-4874-ba9f-567f87ce3a15">
+								<ee:message>
+								</ee:message>
+						<ee:variables>
+							<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - update job status
+ * 20240618 - jerome carton - added the option to run multiple steps at the same time. So, new attribute: stepuniqueid
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+//var gobalstatus = "running"
+//var newstatus = "started"
+var gobalstatus = Mule::p('objecstoretypes.orchestration.status.running')
+var newstatus = Mule::p('objecstoretypes.orchestration.statussteps.runningstatus')
+//var jobCalculateTimeout = now() + vars.currentstatus.isExpiredAfterPeriod
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.gobalstatus -> gobalstatus
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .status -> if(item.stepuniqueid == stepuniqueid) newstatus else item.status
+            case .jobstartedat -> if(item.stepuniqueid == stepuniqueid) now() else item.jobstartedat
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+						</ee:variables>
+							</ee:transform>
+					<try doc:name="Try" doc:id="25ac29ed-5cd4-4496-9cd1-fa92ef813e5a">
+							<flow-ref doc:name="call orchestratorSubFlow_StartStep" doc:id="0b37b7d8-27de-4f1e-afc1-8c4803c082be" name="orchestratorSubFlow_StartStep" />
+								<error-handler>
+									<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="bcbb1552-04e0-4d96-9a3c-f684af43a92b">
+										<ee:transform doc:name="update job status" doc:id="50192cd1-0d7b-4272-9df1-fa78dd64493a">
+											<ee:message />
+											<ee:variables>
+												<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - set to error
+ * 20240618 - jerome carton - added the option to run multiple steps at the same time. So, new attribute: stepuniqueid
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+//var newstatus = "error"
+var newstatus = Mule::p('objecstoretypes.orchestration.statussteps.errorstatus')
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .status -> if(item.stepuniqueid == stepuniqueid) newstatus else item.status
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+											</ee:variables>
+										</ee:transform>
+										<ee:transform doc:name="set output to empty (simulate response from WD Prism)" doc:id="d1149fbf-6a65-470a-b1b6-c61f0d473aa6">
+											<ee:message>
+												<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - set output to empty (simulate response from WD Prism)
+ */
+&#45;&#45;-
+{
+	"id": ""
+}&#93;&#93;></ee:set-payload>
+											</ee:message>
+										</ee:transform>
+									</on-error-continue>
+								</error-handler>
+							</try>
+					<ee:transform doc:name="update job with id returned by Workday" doc:id="52675425-7cdb-49d6-98b7-feb78c942fee">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="payloadobjectstore"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240610 - jerome carton - update job with id returned by Workday
+ * 20240618 - jerome carton - added the option to run multiple steps at the same time. So, new attribute: stepuniqueid
+ */
+//var step = vars.stepid
+var stepuniqueid = vars.stepuniqueid
+&#45;&#45;-
+vars.payloadobjectstore update
+{
+    case .objectproperties.lastupdate ->  now()
+    case .objectproperties.files ->( 
+    $ map(item) -> {
+        (item update
+        {
+            case .id -> if(item.stepuniqueid == stepuniqueid) payload.id else item.id
+            case .lastupdate -> if(item.stepuniqueid == stepuniqueid) now() else item.lastupdate
+        }
+        )
+    })
+}&#93;&#93;></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<http:request method="POST" doc:name="Send data into object store" doc:id="85dbae7b-e8f3-4cf6-b797-46e3ec989b85" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" target="lastUpdatedTime">
+			<reconnect count="3" />
+									<http:body><![CDATA[#[vars.payloadobjectstore&#93;&#93;&#93;></http:body>
+			<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+		</http:request>
+				</when>
+					<otherwise>
+					<logger level="INFO" doc:name="no action on that step" doc:id="794cb48e-6342-4f70-b521-ff43c30dc335" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no pending and no running steps (5860187dd14c4381942a85fc8420370b)&quot; &#10;}&#93;" />
+					<http:request method="GET" doc:name="Delete object from object store" doc:id="bf01f459-c22e-4558-92b0-5c3b32a67272" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+						<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.connectors.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.connectors.config.clientId")
+    }&#93;&#93;&#93;></http:headers>
+						<http:query-params><![CDATA[#[output application/java
+&#45;&#45;-
+    {
+        "action": "delete",
+        "propertyvalue": vars.uidobjectstore
+    }&#93;&#93;&#93;></http:query-params>
+					</http:request>
+				</otherwise>
+			</choice>
+			</foreach>
+				</otherwise>
+			</choice>
+		</foreach>
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"orchestratorSendEmail_Flow"]<sub-flow name="orchestratorSendEmail_Flow" doc:id="d4d5d433-615a-4a30-97fb-9ddcbd10d4b4" >
+		<set-variable value="${email.orchestration.fromaddress}" doc:name="emailFromAddress" doc:id="54740c20-d24e-4749-9fb6-c53e0f94de2e" variableName="fromAddress" />
+		<ee:transform doc:name="Create email body" doc:id="bee53d59-dc86-4ee1-aef9-213fa451f845" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="b3789399-0056-413f-b854-87e1a502096a" name="sendEmail" />
+	</sub-flow> [STUDIO] -->
+</mule>

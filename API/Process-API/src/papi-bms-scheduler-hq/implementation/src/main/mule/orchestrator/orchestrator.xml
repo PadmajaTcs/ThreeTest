@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd  ">
+  <flow name="orchestratorFlowCheckFilesInFolder" doc:id="08a6a506-b502-483e-a34a-811c1e643828" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="2bc51533-8d59-466b-9b69-9271693e9d76">
+      <scheduling-strategy>
+        <fixed-frequency frequency="30" startDelay="30" timeUnit="MINUTES"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="a3c74607-acae-4a40-9a2e-a03c48afe5c1">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="ab414adc-88d5-4d6e-ab43-f8f51b149ef8">
+      <when expression="#[vars.globalconfigvariable.Schedulers.orchestration.ManageFilesAndQueue as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Orchestrator" doc:id="2e5018f2-b843-463e-b11b-bcd98f628443" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Orchestrator orchestratorFlowCheckFilesInFolder (5860187dd14c4381942a85fc8420370b)&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT11, INT241" doc:id="816e82c9-d4e6-4d0f-ae72-9ae9480d7374">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT11, INT241",
+	"action": "Orchestration Job",
+	"status": "Start scheduler for daily job to check files",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/orchestrator/orchestrator.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="376f29bd-3bc6-42c6-8dfb-8b033be4fae3" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="2243145c-65c6-4552-a7d9-2aa7d8ea75f0" name="azurestorageFlow"/>
+        <http:request method="GET" doc:name="call /orchestrator in papi-connector with ?action=daily" doc:id="6aecd471-1f4f-4998-a00c-9fe861398223" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.orchestrator.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          <http:query-params><![CDATA[#[output application/java
+---
+{
+	"action" : "daily"
+}]]]></http:query-params>
+        </http:request>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Did not start  Scheduled Orchestrator" doc:id="ff635146-b541-4157-990a-43a84a922f50" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Did not start  Scheduled Orchestrator&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="orchestratorFlowManageJobsInQueue" doc:id="d6c38ad3-9c14-494d-8549-3952d03c4b33" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="4f7d64c6-8f61-4b1f-af0c-7138542a5aed">
+      <scheduling-strategy>
+        <fixed-frequency frequency="30" startDelay="15" timeUnit="MINUTES"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="abaf69a7-2f3e-4f6f-ad97-490f99cb86da">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="a0b4c8fb-554b-481f-b20a-21921a58cd10">
+      <when expression="#[vars.globalconfigvariable.Schedulers.orchestration.ManageFilesAndQueue as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Orchestrator" doc:id="b4f4af24-08f1-484f-9661-fc78c9df0ba0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Orchestrator orchestratorFlowManageJobsInQueue (5860187dd14c4381942a85fc8420370b)&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT11, INT24" doc:id="6ecbd51d-5e5e-4af6-b70d-bad141545ba5">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT11, INT241",
+	"action": "Orchestration Job",
+	"status": "Start scheduler for managing steps in the orchestration queue (hourly)",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/orchestrator/orchestrator.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="c5b4fa9c-c5f0-4b24-ac92-f8b5e15f7953" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="41a5bd5d-1f4f-4d57-b5b0-1319e52fbbaf" name="azurestorageFlow"/>
+        <http:request method="GET" doc:name="call /orchestrator in papi-connector with ?action=hourly" doc:id="cbb9692b-cc12-498e-8901-fec098d0f0ad" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.orchestrator.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          <http:query-params><![CDATA[#[output application/java
+---
+{
+	"action" : "hourly"
+}]]]></http:query-params>
+        </http:request>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Did not start  Scheduled Orchestrator" doc:id="bfa4406a-d27e-4738-8b5c-a69ca7869e4f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Did not start  Scheduled Orchestrator&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

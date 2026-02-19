@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="orgsetupSub_Flow" doc:id="987b9f3b-be44-4cf2-b5b5-e81bbc577a8b" >
+		<ee:transform doc:name="GSM Data Mapping" doc:id="f0325c06-2627-4e1b-ae4f-c251d8ffd9f3">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="csvFileContent"><![CDATA[%dw 2.0
+output application/csv
+---
+payload map {
+	emailAddress: $.emailAddress,
+	lastName: $.lastName,
+	firstName: $.firstName,
+	position: $.position,
+	orgUnit: $.orgUnit
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<sftp:list doc:name="List all files from inbound folder" doc:id="29d8851f-f083-45dc-b3f7-515c6f03216e" config-ref="OrgSetupCvent500_SFTP_Config" directoryPath="${cvent.orgsetup.sftp.inboundPath}" >
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}*" />
+		</sftp:list>
+		<foreach doc:name="For Each" doc:id="314236c2-3ae5-47b1-829e-92e02039e7bf" >
+			<sftp:move doc:name="Archive all files" doc:id="e8afa9ea-dba2-4cf2-b598-4c6b3e480252" config-ref="OrgSetupCvent500_SFTP_Config" sourcePath="#[payload]" targetPath="${cvent.orgsetup.sftp.archivePath}"/>
+		</foreach>
+		<crypto:pgp-encrypt doc:name="Encrypt file for Cvent" doc:id="e7ccee34-9958-40d3-83ba-ce09ccb7123c" config-ref="Crypto_Pgp_Cvent500" keyId="${cvent.pgp.keyid}" >
+			<crypto:content ><![CDATA[#[vars.csvFileContent]]]></crypto:content>
+		</crypto:pgp-encrypt>
+		<set-variable value='#["CVT_INT500_" ++ (now() as Date {format: "YYYYMMdd"}) as String {format: "YYYYMMdd"}  ++ ".csv.pgp"]' doc:name="filename" doc:id="3719f9be-a1bf-488f-aaf3-1628b24bf519" variableName="filename" />
+		<sftp:write doc:name="Write Csv File" doc:id="323edada-9284-43e8-abd7-12498448de17" config-ref="OrgSetupCvent500_SFTP_Config" path='#[p("cvent.orgsetup.sftp.inboundPath") ++ "/" ++ vars.filename]' />
+		<flow-ref doc:name="Success Email" doc:id="7b2fd721-713f-48ec-ab3a-2c35cb63f263" name="org-setup-cvent-success-emailFlow" />
+	</sub-flow>
+	<flow name="org-setup-cvent-success-emailFlow" doc:id="81dcb39b-b5b5-4e26-a323-252d057ae5e4" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [CustomFieldOrgSetup] [Int# 500] [Success]&quot;]" doc:name="emailSubject" doc:id="f0a2e0cd-01aa-46e9-b9a0-5c4ec89984c7" variableName="emailSubject" />
+		<set-variable value="${email.orgsetupcvent.fromaddress}" doc:name="emailFromAddress" doc:id="2d70d321-a775-47b8-b5c3-faf449da92e6" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.OrgSetupToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="4ef65667-7533-47d1-bdc8-f989d822e6f9" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="b080ff09-033d-4cee-8bf1-afe6d24468e9" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: "500",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job was completed successfully",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br> 
+Total Records: " ++ (sizeOf(vars.csvFileContent) as String default "") ++ "<br>
+<br>
+",
+	filename: "/papi-connectors-core-hq/implementation/src/main/mule/scheduler/orgsetup/orgsetup.xml",
+	MessageUniqueId: "6e7744b2-27b8-4b35-bf36-0035ff0a3a58"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="0f750188-6678-4c9a-b793-043a96115ae9" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="02ee546c-3aa8-43c2-80aa-f7d0b80e636e" name="sendEmail" />
+	</flow>
+</mule>

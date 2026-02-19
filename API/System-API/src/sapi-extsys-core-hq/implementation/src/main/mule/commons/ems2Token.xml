@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="token-ems2-flow" doc:id="7b7149f9-21ec-4fb8-a590-f251a68ea81e" >
+		<logger level="INFO" doc:name="Start of Get Token" doc:id="4742dcfd-ed02-43a9-acda-ae33f84b3155" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of get token&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Papi-bms-core Call To Get Token" doc:id="31cffcd2-72db-416b-ad75-c232a0dda110" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.extsys.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.extsys.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.ems2.targetsystem'),
+	"objecttype": p('objecstoretypes.ems2.type')
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="Store Payload And Token Variable" doc:id="7bc505e0-8acb-41f1-8176-4e26235e899e" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="token" ><![CDATA[%dw 2.0
+output text/plain
+
+---
+("Bearer " ++ payload.objectproperties.access_token[0])]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End of Get Token" doc:id="f6ef0223-d8ec-47e9-978a-c410f1569e12" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of Get Token&quot; &#10;}]" />
+	</flow>
+</mule>

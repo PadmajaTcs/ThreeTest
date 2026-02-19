@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="event-procurement-costs-2-cvent-secondary-flow" doc:id="7e038b79-5f93-46aa-8449-753177d13377" >
+		<set-variable value="${integrationId.1058}" doc:name="int id" doc:id="3502cb0c-43e3-4f65-8aeb-86c6818f5047" variableName="intId" />
+		<set-variable value="#[output application/json&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.eventProcurementServiceCostRetrieval.getTime.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.eventProcurementServiceCostRetrieval.getTime.action')&#10;}]" doc:name="query params for object store invocation" doc:id="bbe45a1b-8e5a-4879-9ca3-5c80ea793b0d" variableName="eventQueryParams" />
+		<flow-ref doc:name="fetch object store properties" doc:id="5bc8d15e-41d4-4104-984c-1834b5f21310" name="objectstore_searchiteminqueue_byparameters" target="objectStoreProperties" targetValue="#[payload.objectproperties[0]]" />
+		<choice doc:name="batch id exists?" doc:id="5f04335a-f6f2-429e-88ec-202b6c050471" >
+			<when expression="#[!isEmpty(vars.objectStoreProperties.batchId)]">
+				<set-variable value="#[output application/json&#10;---&#10;{&#10;	batchId: vars.objectStoreProperties.batchId,&#10;	intId: vars.intId,&#10;	transactionName: Mule::p('sapi.gsm.properties.transactionName.1058')&#10;}]" doc:name="query params for gsm invocation" doc:id="af86f59a-8290-445e-83de-e11691e9c42f" variableName="queryParams" />
+				<try doc:name="Try" doc:id="c8f56e2e-61db-4f19-81a6-ec9b82ddf337" >
+					<flow-ref doc:name="fetch transaction status" doc:id="2d9c84e3-c344-43f9-a3c3-8b26156869c4" name="request-sapi-gsm-genericoutbound" />
+					<error-handler >
+						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="05a3ac2c-85b4-41ba-9007-a2be9f79469d" >
+							<set-variable value='#["FAIL"]' doc:name="status flag" doc:id="2e84b490-5a4e-459f-8256-87c916b27039" variableName="statusFlag" />
+						</on-error-propagate>
+					</error-handler>
+				</try>
+				<choice doc:name="transaction success?" doc:id="275d307a-b6a1-47c4-8477-503aec1c971f" >
+					<when expression='#[lower(payload.pStatus) == "completed"]'>
+						<set-variable value="#[output application/json&#10;---&#10;{&#10;	batchId: vars.objectStoreProperties.batchId,&#10;	intId: vars.intId&#10;}]" doc:name="query params for gsm invocation" doc:id="7309500a-bd12-406a-823e-2ee349745431" variableName="queryParams" />
+						<flow-ref doc:name="fetch inbound statuses" doc:id="839cab11-18ae-4b5d-8f41-044850c59f68" name="request-sapi-gsm-genericinboundstatus"/>
+						<ee:transform doc:name="skipping null fields" doc:id="2bc8e748-a778-4389-a77f-85f0749b9cae">
+							<ee:message>
+								<ee:set-payload resource="dwl/mapping/eventProcurementCostRetrieval/cvent_mapping.dwl" />
+							</ee:message>
+						</ee:transform>
+						<choice doc:name="Choice" doc:id="751cb383-250d-4a28-a203-9c8d46833bc8">
+							<when expression="#[sizeOf(payload) &gt; 0]">
+								<logger level="INFO" doc:name="before calling sapi extsys core" doc:id="4d583fe6-7ee9-4b95-b418-28d690e366e7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling sapi-extsys-core&quot;&#10;}]" />
+								<http:request method="POST" doc:name="post records to sapi extsys core" doc:id="06fa1a0e-c4ee-4a8b-8132-b1445fa66cac" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.eventProcurementServiceCostRetrieval.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+							<reconnect count="3" />
+							<http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsCore.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsCore.config.clientId")
+    }]]]></http:headers>
+							<http:query-params><![CDATA[#[output application/json
+---
+{
+	batchId: vars.objectStoreProperties.batchId,
+}]]]></http:query-params>
+						</http:request>
+								<logger level="INFO" doc:name="after calling sapi extsys core" doc:id="bc3609ab-c94d-487f-b836-f468fef96832" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After calling sapi-extsys-core&quot;&#10;}]" />
+							</when>
+							<otherwise >
+								<logger level="INFO" doc:name="no records to update in cvent" doc:id="4ca4b5d5-655f-42b2-9846-f689e14a56f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No record fetched from Inbound Status call. Skipping Cvent call&quot;&#10;}]" />
+							</otherwise>
+						</choice>
+						<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.eventProcurementServiceCostRetrieval.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.eventProcurementServiceCostRetrieval.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;: Mule::p('objecstoretypes.eventProcurementServiceCostRetrieval.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.objectStoreProperties.lastdatetimerun,&#10;        &quot;batchId&quot;: &quot;&quot;&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="3582827c-48b9-4890-8c4c-94edaa6cb7a4" />
+						<flow-ref doc:name="update last run timestamp" doc:id="ddf1756d-ea49-469a-92fd-2a1b6605ae49" name="objectstore_additeminqueue" />
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="abort the process" doc:id="b46aef3b-3f24-4d79-9ad8-820bd7a5d5d2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;GSM Concurrent Program is still running. Batch Id will not be updated&quot;&#10;}]" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="abort the process" doc:id="4d9bda61-0471-46a5-9731-e12aafc51be0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Event Procurement Cost Retrieval Status Update is aborted as batch Id is not present&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="19c1e8aa-1be8-4ae1-90cf-509b17253a61" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1058] [Event Procurement Service Costs Retrieval] [Error]&quot;]" doc:name="email subject" doc:id="1799a278-c513-4a2e-9dc8-9caa051b467a" variableName="emailSubject" />
+				<set-variable value="${email.eventProcurementServiceCostRetrieval.fromAddress}" doc:name="from address" doc:id="72956ce8-0949-476f-bdd4-d4f4cebea0f7" variableName="fromAddress" />
+				<set-variable value='#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.eventProcurementServiceCostRetrievalMuleToAddress splitBy ";") ++&#10;(vars.globalconfigvariable.Notifications.CVENT.eventProcurementServiceCostRetrievalCventToAddress splitBy ";")&#10;) distinctBy $]' doc:name="to address" doc:id="5bc3dc0d-0a55-4c42-a5bd-b66454670a41" variableName="toAddress" />
+				<set-variable value='#[{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "1058",&#10;	integrationAction: "Sync Event Procurement Service Cost update status GSM to Cvent",&#10;	messageInfo: ((error.description default "") ++ if(error.errorMessage.payload.detail != null) (" - "  ++ (error.errorMessage.payload.detail default "")) else ""),&#10;	messageDetails: "Failure occurred during the process.",&#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: " &#10;	++ (vars.batchId default ""),&#10;	fileName:  "/papi-bms-core-hq/implementation/src/main/mule/eventProcurementCosts2Cvent/eventProcurementCosts2CventSecondary.xml",&#10;	messageUniqueId: "d70fb8a4-a49e-4280-82da-30821ca7668d"&#10;}]' doc:name="email content details" doc:id="c4ae473f-2622-45ee-933a-4f6a40fb183b" variableName="emailContentDetails" />
+				<ee:transform doc:name="email body" doc:id="2dcae363-427d-43e6-ac34-ced70b7940ee" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="6a6d12a8-6991-4da5-bc81-683294072801" name="sendEmail" target="emailResponse" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+</mule>

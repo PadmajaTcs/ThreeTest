@@ -1,0 +1,408 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:azure-storage="http://www.mulesoft.org/schema/mule/azure-storage" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/azure-storage http://www.mulesoft.org/schema/mule/azure-storage/current/mule-azure-storage.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="upsertdeleteSub_Flow" doc:id="8184c0b2-432d-4cbc-99ae-e24a53ebee1e" >
+		<set-variable value="#[payload.sourceId]" doc:name="Set upsert_rowkey" doc:id="693aa172-9d46-40ba-a0e0-9a8c8809ed1d" variableName="upsert_rowkey" />
+		<set-variable value="#[payload.typeObject]" doc:name="Set upsert_tablename" doc:id="f0dcf0bf-5ccf-4f7f-87f8-abde397c6f9d" variableName="upsert_tablename" />
+		<choice doc:name="Choice" doc:id="03c4f579-276c-44cf-b9ae-8e55c5afc919">
+			<when expression='#[(vars.upsert_tablename == "MAPINT330") or (vars.upsert_tablename == "MAPINT293") or (vars.upsert_tablename == "MAPINT341") or (vars.upsert_tablename == "MAPINT328") or (vars.upsert_tablename == "MAPINT351") or (vars.upsert_tablename == "MAPINT352") or (vars.upsert_tablename == "MAPINT345")]'>
+<!-- [STUDIO:"MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345"]								 MAPINT345&#93;<logger level="INFO" doc:name="MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345" doc:id="145d73f7-711f-46cf-81d3-0a77a265c3cc" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345&quot; &#10;}]" /> [STUDIO] -->
+				<logger level="INFO" doc:name="Logger" doc:id="747fbda9-d92a-4ad8-9f92-10ab2863c769" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Upsert&quot; &#10;}]" />
+			</when>
+			<otherwise>
+				<raise-error doc:name="Raise error" doc:id="95f552b8-d000-4fa8-b8f6-ce03c8052205" type="ANY" description="Unknown Object Type" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Create inputentity" doc:id="85b7632e-c8ad-4d27-b8e6-adc8c45dab33">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azuretablesearchcriteria"><![CDATA[{ 
+    partitionkey: Mule::p('mule.env'), 
+    rowkey: vars.upsert_rowkey default "unknown ID", 
+    tableName: vars.upsert_tablename
+ } as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.Entity"}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<azure-storage:get-all-entities doc:name="Get record" doc:id="1b8044b8-c3b7-4d73-85d9-f2b72bd09930" config-ref="Azure_Storage_Config" entityDefinition="#[vars.azuretablesearchcriteria]" />
+		<ee:transform doc:name="payload to json" doc:id="4e822447-6ef1-4fd7-a00d-16128c99030e">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+	<flow name="gettargetidFlow" doc:id="8590c42d-dc13-4382-97aa-03e169c3e813" >
+		<set-variable value="get" doc:name="Set upsert_actionname" doc:id="f0e20f9d-c051-4528-b93b-d1933ff7f894" variableName="upsert_actionname" />
+		<flow-ref doc:name="Flow upsertSub_Flow" doc:id="9198a10c-c6fd-4f89-86a3-11c023c140e8" name="upsertdeleteSub_Flow" />
+		<choice doc:name="Choice" doc:id="c8a931ec-6de2-4b1f-a453-7f56b27d1a69" >
+			<when expression="#[payload.rowKey == null]">
+				<raise-error doc:name="Raise error" doc:id="46c1292d-aa98-4c46-8a46-dda3c6a9d315" type="ANY" description="Record does not exist" />
+			</when>
+			<otherwise >
+				<set-variable value="#[payload[0].properties.targetID.value]" doc:name="Set upsert_targetid" doc:id="bf234e4c-09b3-45d9-91cd-5a6d08aff4a6" variableName="upsert_targetid" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Transform Message" doc:id="3a4ca865-05c8-4b7b-9a0d-89a97daa4d8f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "success",
+	"action": vars.upsert_actionname default "unknown",
+	"sourceId": vars.upsert_rowkey default "unknown",
+	"targetId": vars.upsert_targetid default "unknown",
+	"error": ""
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="4325349b-ac80-418e-9e6f-e7e07c731c81" >
+				<ee:transform doc:name="Transform Message" doc:id="e5fba46b-6886-433d-bcec-31fdee68f102" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "error",
+	"action": vars.upsert_actionname default "unknown",
+	"sourceId": vars.upsert_rowkey default "unknown",
+	"targetId": vars.upsert_targetid default "unknown",
+	"error": (error.description default "")
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="deleteFlow" doc:id="1b849bb2-2b31-473e-a9a7-7be9ae375c33" >
+		<set-variable value="delete" doc:name="Set upsert_actionname" doc:id="9f3098b9-bd29-4764-9623-9503ae7f551c" variableName="upsert_actionname" />
+		<flow-ref doc:name="Flow upsertSub_Flow" doc:id="bb4a36de-2f4b-4b44-b86e-304e949918c3" name="upsertdeleteSub_Flow" />
+		<choice doc:name="Choice" doc:id="67890a4d-30d5-4ae1-8be8-7601e79473fb" >
+			<when expression='#[(vars.azuretablesearchcriteria.tableName == "MAPINT330") or (vars.azuretablesearchcriteria.tableName == "MAPINT293") or (vars.azuretablesearchcriteria.tableName == "MAPINT341") or (vars.azuretablesearchcriteria.tableName == "MAPINT328") or (vars.azuretablesearchcriteria.tableName == "MAPINT351") or (vars.azuretablesearchcriteria.tableName == "MAPINT352") or (vars.azuretablesearchcriteria.tableName == "MAPINT345")]'>
+				 <!-- [STUDIO:"MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345"]<logger level="INFO" doc:name="MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345" doc:id="f7ec2812-2d10-457d-b83c-77a49c4d4913" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345&quot; &#10;}]" /> [STUDIO] -->
+				<set-variable value="upsertFlow_delete_sapconcur" doc:name="Set deleteflowname" doc:id="479079fe-d6e4-448d-8867-ceb608730138" variableName="deleteflowname" />			
+</when>
+			<otherwise >
+				<raise-error doc:name="Raise error" doc:id="7b00b871-ede3-44e4-94eb-3f5903b386b4" type="ANY" description="Unknown table name" />
+			</otherwise>		
+</choice>
+		<choice doc:name="Choice" doc:id="c3fd8107-ccdf-43f0-87db-3013d0ffb183" >
+			<when expression="#[payload.rowKey == null]">
+				<raise-error doc:name="Raise error" doc:id="f4d31951-f2e0-49f9-9975-c55979580bcd" type="ANY" description="Record does not exist" />
+			</when>
+			<otherwise >
+				<!-- [STUDIO:"DELETE"]				<logger level="INFO" doc:name="DELETE" doc:id="f9139ad0-b04b-4a35-b179-1a0a699511bb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Exists&quot; &#10;}]" /> [STUDIO] -->
+				<set-variable value="#[payload[0].properties.targetID.value]" doc:name="listId" doc:id="42c466f5-639f-432a-9f9e-09dfe7db61e3" variableName="listId"/>
+				<set-variable value="#[payload[0].properties.deleted.value]" doc:name="Set isdeleted" doc:id="12e55157-2e6b-4866-ad02-fe29539844a0" variableName="isdeleted"/>
+				<!-- [STUDIO:"Choice"]<choice doc:name="Choice" doc:id="e66635eb-e8ab-4027-a908-b57602973ae3">
+					<when expression='#[vars.isdeleted == "yes"&#93;'>
+					</when>
+				</choice> [STUDIO] -->
+				<flow-ref doc:name="call vars.deleteflowname" doc:id="82a21372-9496-43d8-bfd3-449892293831" name="#[vars.deleteflowname]" />
+				<validation:is-not-null doc:name="payload.targetId Is not null" doc:id="d896a70b-43e9-49bb-bc94-d94a48592639" config-ref="Validation_Config" value="#[payload.targetId]" message='#[payload.error.message default "Bad request"]'/>
+				<set-variable value="#[payload.targetId]" doc:name="Set upsert_targetid" doc:id="5728ab22-4d82-45b2-abc0-6590ac8dc766" variableName="upsert_targetid" />
+				<ee:transform doc:name="Create azuretableproperties" doc:id="b7d33308-2765-4318-b775-7e1355a42243">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azuretableproperties"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output application/java
+---
+{
+  "targetID": { value: (payload.targetId default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "clientid": { value: (vars.eventHeaders.'original_client_id' default (vars.eventHeaders.'client_id' default "undefined"))} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "deleted": { value: ("yes")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"}
+} as Object {class: "java.util.HashMap"}
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<azure-storage:update-entity doc:name="Update record" doc:id="17604046-892e-4b8f-afcc-b1d985d67ad0" config-ref="Azure_Storage_Config">
+					<azure-storage:table-entity partitionkey="#[Mule::p('mule.env')]" rowkey="#[vars.upsert_rowkey]" tableName="#[vars.upsert_tablename]" properties="#[vars.azuretableproperties]" />
+				</azure-storage:update-entity>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Transform Message" doc:id="5ddfd237-a47e-41cf-b358-ec961b4395f7" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "success",
+	"action": vars.upsert_actionname default "unknown",
+	"sourceId": vars.upsert_rowkey default "unknown",
+	"targetId": vars.upsert_targetid default "unknown",
+	"error": ""
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="25e08135-c222-4adc-8b5d-8f696da2e45b" >
+				<ee:transform doc:name="Transform Message" doc:id="b32af17e-db07-4196-8435-14999db80116" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "error",
+	"action": vars.upsert_actionname default "unknown",
+	"sourceId": vars.upsert_rowkey default "unknown",
+	"targetId": vars.upsert_targetid default "unknown",
+	"error": (error.description default "")
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	
+</flow>
+	<flow name="upsertFlow" doc:id="05048b9d-2793-49ba-bd1d-7807be6bc05c" >
+		<set-variable value="upsert" doc:name="Set upsert_actionname" doc:id="48032b2f-64d1-46f7-b07a-8b20bbc5e5a7" variableName="upsert_actionname" />
+		<set-variable value="#[payload.data]" doc:name="Set upsertsavepayloaddata" doc:id="8c0d3e77-3fa8-4cc9-a1b4-a8071db8a0b7" variableName="upsertsavepayloaddata"/>
+		<flow-ref doc:name="Flow upsertSub_Flow" doc:id="57dcde5c-03f5-4170-8db5-e32fde4a60cc" name="upsertdeleteSub_Flow"/>
+		<choice doc:name="Choice" doc:id="3f4e5d2c-b5e5-4fe8-8996-b9710a1a8c0f" >
+			<when expression='#[(vars.azuretablesearchcriteria.tableName == "MAPINT330") or (vars.azuretablesearchcriteria.tableName == "MAPINT293") or (vars.azuretablesearchcriteria.tableName == "MAPINT341") or (vars.azuretablesearchcriteria.tableName == "MAPINT328") or (vars.azuretablesearchcriteria.tableName == "MAPINT351") or (vars.azuretablesearchcriteria.tableName == "MAPINT352") or (vars.azuretablesearchcriteria.tableName == "MAPINT345")]'>
+				 <!-- [STUDIO:"MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345"]<logger level="INFO" doc:name="MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345" doc:id="d874e8e5-20f4-4d8d-b9ae-f33d956ed6fd" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;MAPINT330,MAPINT293,MAPINT341,MAPINT328,MAPINT351,MAPINT352,MAPINT345&quot; &#10;}]" /> [STUDIO] -->
+				<set-variable value="upsertFlow_insert_sapconcur" doc:name="Set insertflowname" doc:id="c98314f2-09e8-4a9a-95df-5915b3c45154" variableName="insertflowname"/>
+				<set-variable value="upsertFlow_update_sapconcur" doc:name="Set updateflowname" doc:id="8875ebb3-b3d7-4334-9f88-6ecc3ae71e59" variableName="updateflowname" />
+				<set-variable value="upsertFlow_managedeletion_sapconcur" doc:name="Set managedeletionflowname" doc:id="d14b1f5d-cdf6-4715-be4b-aa0400f38efe" variableName="managedeletionflowname" />
+			</when>
+			<otherwise>
+				<raise-error doc:name="Raise error" doc:id="ac881ce7-2405-451a-ab94-fc62c43f79f7" type="ANY" description="Unknown table name"/>
+			</otherwise>
+		</choice>
+		<choice doc:name="Choice" doc:id="62b6e1f2-68d1-4e0f-9637-37a5dbd17aba" >
+			<when expression="#[payload.rowKey == null]">
+				<!-- [STUDIO:"INSERT"]<logger level="INFO" doc:name="INSERT" doc:id="354660a9-db69-459e-9cd9-3a329d3b71d3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Does not exist&quot; &#10;}]" /> [STUDIO] -->
+				<set-variable value="insert" doc:name="Set upsert_actionname" doc:id="163c6d3d-64a8-4c47-afad-2c14ed6ece4c" variableName="upsert_actionname"/>
+				<ee:transform doc:name="Set Payload" doc:id="c756eba3-8c72-487a-9069-1993e9050cf3">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.upsertsavepayloaddata default {}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<flow-ref doc:name="call vars.insertflowname" doc:id="0ae6dae3-5a9e-4ed4-ab53-135e196cff8a" name="#[vars.insertflowname]"/>
+				<validation:is-not-null doc:name="payload.targetId Is not null" doc:id="575708be-70c3-43e3-a131-57db482b23fc" config-ref="Validation_Config" value="#[payload.targetId]" message='#[payload.error.message default "Bad request"]'/>
+				<set-variable value="#[payload.targetId]" doc:name="Set upsert_targetid" doc:id="60bbf7fd-909a-4550-9fdc-6f3b811f56b8" variableName="upsert_targetid" />
+				<ee:transform doc:name="Create azuretableproperties" doc:id="c7ff7d6b-8ce0-42f4-b663-905818b960d3">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azuretableproperties"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output application/java
+---
+{
+  "targetID": { value: (payload.targetId default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "clientid": { value: (vars.eventHeaders.'original_client_id' default (vars.eventHeaders.'client_id' default "undefined"))} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "deleted": { value: ("no")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"}
+} as Object {class: "java.util.HashMap"}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<azure-storage:add-entity doc:name="Add entity" doc:id="f489300e-75d1-4b1d-9227-3d8c50e9ed06" config-ref="Azure_Storage_Config">
+					<azure-storage:table-entity partitionkey="#[Mule::p('mule.env')]" properties="#[vars.azuretableproperties]" rowkey="#[vars.upsert_rowkey]" tableName="#[vars.upsert_tablename]"/>
+				</azure-storage:add-entity>
+			</when>
+			<otherwise >
+<!-- [STUDIO:"UPDATE"]				<logger level="INFO" doc:name="UPDATE" doc:id="613ce557-76e9-42af-9ad8-7a4d370e577f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Exists&quot; &#10;}]" /> [STUDIO] -->
+				<set-variable value="#[payload[0].properties.targetID.value]" doc:name="listId" doc:id="f3d1d0d3-8375-42a6-a27f-57944f176fb5" variableName="listId"/>
+				<set-variable value="#[payload[0].properties.deleted.value]" doc:name="Set isdeleted" doc:id="78af607c-8f70-4ce6-8fb0-62800b393210" variableName="isdeleted" />
+				<!-- [STUDIO:"Choice"]<choice doc:name="Choice" doc:id="59bbdd33-6611-4bde-825a-e24d8bf0ed4f">
+					<when expression='#[vars.isdeleted == "yes"&#93;'>
+						<logger level="INFO" doc:name="Update a deleted record" doc:id="186f3893-479d-44cd-9280-30218115e1ca" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Update a deleted record&quot; &#10;}&#93;" />
+						<flow-ref doc:name="call vars.managedeletionflowname" doc:id="a20682a3-6ccc-4aa1-9aae-cd332957c377" name="#[vars.managedeletionflowname&#93;" />
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="Update a record" doc:id="37ad4bf9-d563-45a9-9712-fe7dded29557" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Update a record&quot; &#10;}&#93;" />
+					</otherwise>
+				</choice> [STUDIO] -->
+				<set-variable value="update" doc:name="Set upsert_actionname" doc:id="6d83b677-3fa0-4bfc-afe5-981effcd561d" variableName="upsert_actionname" />
+				<ee:transform doc:name="Set Payload" doc:id="4b78792a-6776-4411-a910-242cb7b09a72">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.upsertsavepayloaddata default {}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<choice doc:name="Choice" doc:id="c15df4ad-bf8f-40d4-af51-2a31ce33a0d1">
+					<when expression='#[vars.isdeleted == "yes"]'>
+						<!-- [STUDIO:"Update a deleted record"]<logger level="INFO" doc:name="Update a deleted record" doc:id="661c12a0-2461-4bab-9196-ba70f9b98235" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Update a deleted record&quot; &#10;}&#93;" /> [STUDIO] -->
+						<flow-ref doc:name="call vars.managedeletionflowname" doc:id="a57df570-7c8e-401b-a300-dbe3b0d4f810" name="#[vars.managedeletionflowname]" />
+					</when>
+					<otherwise >
+						<!-- [STUDIO:"Update a record"]<logger level="INFO" doc:name="Update a record" doc:id="ce5beb47-b912-406d-9be3-ae1325133c6d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Update a record&quot; &#10;}&#93;" /> [STUDIO] -->
+						<flow-ref doc:name="call vars.updateflowname" doc:id="0b0b97da-1631-4a31-8cb3-bedbf38d80b3" name="#[vars.updateflowname]" />
+					</otherwise>
+				</choice>
+				<validation:is-not-null doc:name="payload.targetId Is not null" doc:id="358faff8-eaaa-4bf2-8eb0-8c0930eff02b" config-ref="Validation_Config" value="#[payload.targetId]" message='#[payload.error.message default "Bad request"]'/>
+				<set-variable value="#[payload.targetId]" doc:name="Set upsert_targetid" doc:id="bd1f9351-a4c7-41c3-9470-0029d8506213" variableName="upsert_targetid" />
+				<ee:transform doc:name="Create azuretableproperties" doc:id="fb1ec0b9-d7b8-47a9-9926-5cc7d6879724">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azuretableproperties"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output application/java
+---
+{
+  "targetID": { value: (payload.targetId default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "clientid": { value: (vars.eventHeaders.'original_client_id' default (vars.eventHeaders.'client_id' default "undefined"))} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  "deleted": { value: ("no")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"}
+} as Object {class: "java.util.HashMap"}
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<azure-storage:update-entity doc:name="Update record" doc:id="c44811e6-3c0d-47b9-bff6-e6b7508e9fcd" config-ref="Azure_Storage_Config">
+			<azure-storage:table-entity partitionkey="#[Mule::p('mule.env')]" rowkey="#[vars.upsert_rowkey]" properties="#[vars.azuretableproperties]" tableName="#[vars.upsert_tablename]"/>
+		</azure-storage:update-entity>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Transform Message" doc:id="4662dd12-2eb2-4373-a581-6a2064735f94" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "success",
+	"action": vars.upsert_actionname default "unknown",
+	"sourceId": vars.upsert_rowkey default "unknown",
+	"targetId": vars.upsert_targetid default "unknown",
+	"error": ""
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d91966e1-1883-4993-bad0-2bf451c065c6" >
+				<ee:transform doc:name="Transform Message" doc:id="e01f53b8-7233-40b6-80d7-8434236b2588" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "error",
+	"action": vars.upsert_actionname default "unknown",
+	"sourceId": vars.upsert_rowkey default "unknown",
+	"targetId": vars.upsert_targetid default "unknown",
+	"error": (error.description default "")
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="upsertFlow_delete_sapconcur" doc:id="7fac7b44-f57c-441a-a899-06633d36365e" >
+<!-- [STUDIO:"delete"]		<logger level="INFO" doc:name="delete" doc:id="c3379ee7-9d38-4406-9a30-08cb8c89fa43" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;delete&quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Transform Message"]<ee:transform doc:name="Transform Message" doc:id="9205a5ed-766f-4ac5-9ba6-a32fc460dd65">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{ "targetId": "123"}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform> [STUDIO] -->
+		<http:request method="DELETE" doc:name="DELETE sapi-sap items" doc:id="df7b02a4-ccaf-416c-9020-9fde803ba296" config-ref="HTTP_Request_configuration_SAPI_SAP" path="${sapi.sap.resources.items.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"listId": vars.listId
+}]]]></http:query-params>
+		</http:request>
+	</flow>
+	<flow name="upsertFlow_insert_sapconcur" doc:id="f06c4207-e74e-4930-a3db-7da891ed348a" >
+<!-- [STUDIO:"insert"]		<logger level="INFO" doc:name="insert" doc:id="e65a19b5-103d-4262-91e4-4c88aecf85d0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;insert&quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Transform Message"]<ee:transform doc:name="Transform Message" doc:id="ed914870-610a-4e72-9351-3e9eb998b5f4">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{ "targetId": "123"}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform> [STUDIO] -->
+				<http:request method="POST" doc:name="POST sapi-sap items" doc:id="3b774bcf-ab2e-4589-9799-b26930659cbc" config-ref="HTTP_Request_configuration_SAPI_SAP" path="${sapi.sap.resources.items.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+		</http:request>
+	</flow>
+	<flow name="upsertFlow_update_sapconcur" doc:id="c7354f76-d0e4-4eab-86ef-bbe95242fd2d" >
+<!-- [STUDIO:"update"]		<logger level="INFO" doc:name="update" doc:id="726c6f1c-4d6a-4554-a969-3b999692e64b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;update&quot; &#10;}]" /> [STUDIO] -->
+<!-- [STUDIO:"Transform Message"]<ee:transform doc:name="Transform Message" doc:id="a957c269-411d-4999-9fa8-68b0cd646783" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{ "targetId": "123"}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform> [STUDIO] -->
+		<http:request method="PUT" doc:name="PUT sapi-sap items" doc:id="67451934-4705-4dab-a194-7f97688f0f92" config-ref="HTTP_Request_configuration_SAPI_SAP" path="${sapi.sap.resources.items.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"listId": vars.listId
+}]]]></http:query-params>
+		</http:request>
+	</flow>
+	<flow name="upsertFlow_managedeletion_sapconcur" doc:id="6d3a1e01-261c-4486-8512-3129a282f0a1" >
+		<!-- [STUDIO:"Raise error"]<raise-error doc:name="Raise error" doc:id="5f3f9bc9-051a-4425-bc37-32323b73e13a" type="ANY" description="SAP Concur does not support the update of a deleted record"/> [STUDIO] -->
+		<!-- [STUDIO:"Transform Message"]<ee:transform doc:name="Transform Message" doc:id="9e5c5782-20ed-46e5-8c04-83dc0fa6ad47">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{ "targetId": "123"}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform> [STUDIO] -->
+		<http:request method="POST" doc:name="POST sapi-sap items" doc:id="76ae766c-d4b5-4506-a732-11a57678d5d9" config-ref="HTTP_Request_configuration_SAPI_SAP" path="${sapi.sap.resources.items.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsCore.config.clientId"),
+"client_secret" : p("secure::papi.bmsCore.config.clientSecret")
+}]]]></http:headers>
+		</http:request>
+	</flow>
+</mule>
+

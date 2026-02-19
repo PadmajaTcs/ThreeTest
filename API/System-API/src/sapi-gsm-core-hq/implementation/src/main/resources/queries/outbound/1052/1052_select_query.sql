@@ -1,0 +1,25 @@
+SELECT VENDOR_ID
+       ,FIRST_NAME
+       ,MIDDLE_NAME
+       ,LAST_NAME
+       ,EMAIL_ADDRESS
+       ,TITLE
+       ,ADDRESS_LINE1
+       ,ADDRESS_LINE2
+       ,ADDRESS_LINE3
+       ,CITY
+       ,ZIP
+       ,COUNTRY_CODE
+       ,PHONE
+       ,COST_CENTER
+       ,DEPARTMENT
+       ,ENTITY
+       ,NATURE_OF_CONTACT
+       ,MAJOR_OFFICE
+       ,SUPPLIER_STATUS
+       ,SUPPLIER_CLASSIFICATION
+       ,CAPACITY
+       ,ORG_UNIT
+       ,STATUS_FLAG
+  FROM XXTRL_NOSTAFF_DETAILS_OB_STG
+ WHERE BATCH_ID = :batchId

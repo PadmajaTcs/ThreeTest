@@ -1,0 +1,540 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:ns0="http://ICSC/textschema/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.37">
+        <cc:async-mediation id="TransformInputFile" routes-to="Splitter" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:text-excel id="TextExcel" output-mimetype="text/plain" input="variable" input-variable="wd.retrieve.variable" excelstyle="workbook" style="excel2text"/>
+                <cc:store id="Store2" output="variable" output-variable="v.stored" title="InputFile.csv"/>
+                <cc:textschema id="ICSCToXml" style="text2xml" url="SalaryTextSchema.xsd"/>
+                <cc:store id="StoreXml" output="variable" output-variable="v.stored" title="InputFile.xml"/>
+                <cc:xslt-plus id="XsltPlus" url="GS_NO_Segregator.xsl"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LocalError_TransformInputFile"/>
+        </cc:async-mediation>
+        <cc:route id="Route">
+            <cc:doc-iterator labels="Retrieved" sort-by="FILENAME_ASCENDING"/>
+            <cc:sub-route name="Process" routes-to="TransformInputFile"/>
+        </cc:route>
+        <cc:route id="RetrieveValidate">
+            <cc:all-strategy/>
+            <cc:sub-route name="Retrieve" routes-to="Route"/>
+        </cc:route>
+        <cc:local-out id="GetEventDocuments" routes-response-to="RetrieveValidate" endpoint="vm://wcc/GetEventDocuments">
+            <cc:set name="ie.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/>
+        </cc:local-out>
+        <cc:async-mediation id="LocalError_LoadFile">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="@{context.errorMessage}" message-details="Component: @{context.errorComponentId}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="CatchErrors_LoadFile" routes-to="GetEventDocuments" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="info" message="Loading input file"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LocalError_LoadFile"/>
+        </cc:async-mediation>
+        <cc:sync-mediation id="Init" routes-to="SyncMediation" handle-downstream-errors="true" routes-response-to="CallReportIntStatus">
+            <cc:request-steps>
+                <cc:cloud-log id="CloudLogStart" level="info" message="Integration run started"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = 0</cc:expression>
+                    <cc:expression>props['log.warningCount'] = 0</cc:expression>
+                    <cc:expression>props['att.api.version'] = intsys.getAttributeReferenceData('API Version','Version')</cc:expression>
+                    <cc:expression>props['att.document.retention'] = 'P' + intsys.getAttribute('Document Retention in Days') + 'D'</cc:expression>
+                    <cc:expression>props['att.output.document.tag'] = intsys.getAttributeReferenceData('Output File Document Tag','Document_Tag_Name')</cc:expression>
+                    <cc:expression>props['log.filename'] = 'INT044_AuditLog.html'</cc:expression>
+                    <cc:expression>props['file.status.log.filename'] = 'INT044_File_Upload_Status_AuditLog.xlsx'</cc:expression>
+                    <cc:expression>props['ia.Debug']= intsys.getAttribute('Debug') </cc:expression>
+                    <cc:expression>props['ia.CallWebService']= intsys.getAttribute('Call WebService') </cc:expression>
+                    <cc:expression>props['formatted.current.dateTime'] = parts[0].xpath(&quot;format-dateTime(current-dateTime(),'[D01][M01][Y0001]_[H01][m01][s01]')&quot;)</cc:expression>
+                    <cc:expression>props['metadata.filename'] = 'INT044_Metadata_' + props['formatted.current.dateTime']+ '.xml'</cc:expression>
+                </cc:eval>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:store id="StoreInputFileStatusLog" input="variable" input-variable="File_Status_Log" createDocumentReference="true" expiresIn="@{props['att.document.retention']}" summary="Attached @{props['file.status.log.filename']}" title="@{props['file.status.log.filename']}"/>
+                <cc:store id="StoreIntLog" input="variable" input-variable="cloud-log-content" createDocumentReference="true" expiresIn="@{props['att.document.retention']}" summary="Attached @{props['log.filename']}" title="@{props['log.filename']}"/>
+                <cc:cloud-log id="CloudLogFinish" level="info" message="Integration run complete"/>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="LocalError_Init"/>
+        </cc:sync-mediation>
+        <cc:workday-in id="StartHere" routes-to="Init">
+            <cc:integration-system name="INT044 PAY ICSC Upload Salary Scales to Workday Inbound Studio">
+        <cloud:attribute-map-service name="INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio_Attribute_Map_Service">
+          <cloud:attribute name="API Version">
+            <cloud:type>
+              <cloud:class-report-field description="Web Service API Version" type="WID" singular="false">0a45e155f9f440d5b4d404808d0bbcbe</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Document Retention in Days">
+            <cloud:type>
+              <cloud:simple-type>number</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Output File Document Tag">
+            <cloud:type>
+              <cloud:class-report-field description="Document Tag" type="WID" singular="false">5242ed284a574130affb6653f3e0d93b</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Debug">
+            <cloud:type>
+              <cloud:simple-type>boolean</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Call WebService">
+            <cloud:type>
+              <cloud:simple-type>boolean</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio_Report_Service">
+          <cloud:report-alias name="DutyStationRAAS"/>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:local-out id="AggregateDutyStation" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/AggregateMessage">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:async-mediation id="StoreRaaS1" routes-to="AggregateDutyStation">
+            <cc:steps>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store" output="variable" output-variable="v.stored" title="DutyStation.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="RaaS1" routes-response-to="StoreRaaS1" extra-path="@{intsys.reportService.getExtrapath('DutyStationRAAS')}"/>
+        <cc:local-in id="GetDutyStationReport" routes-to="RaaS1"/>
+        <cc:aggregator id="Aggregator" collate-when="props['collate']" force-batch-on-last-message="false" force-batch-when="props['batch']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;File></cc:header-text>
+        <cc:footer-text>&lt;/File></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="AggregateMessage" routes-to="Aggregator">
+            <cc:parameter name="collate" type="boolean"/>
+            <cc:parameter name="batch" type="boolean"/>
+        </cc:local-in>
+        <cc:local-out id="AggregateInputFile" routes-response-to="DutyStationMerge" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/AggregateMessage">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="true"/>
+        </cc:local-out>
+        <cc:async-mediation id="DutyStationMerge" routes-to="Splitter1">
+            <cc:steps>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store" output="variable" output-variable="v.stored" title="Map_DutyStation_InputFile_Agg_Output.xml"/>
+                <cc:xslt-plus id="DutyStationMerge" url="GetDutyStationAndMap.xsl"/>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store0" output="variable" output-variable="v.stored" title="Map_DutyStation_InputFile_XSLT_Output.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="LocalError_DutyStationMerge"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="StoreResp" routes-to="AggAdvancedLookUpTable">
+            <cc:steps>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store" output="variable" output-mimetype="text/csv" output-variable="v.stored" title="GetAdvancedLookupTableWSResponse.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PagedGet" routes-response-to="StoreResp" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.application" value="'Payroll'"/>
+            <cc:set name="is.paged.get.version" value="props['ia.Version']"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Data'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;Response_Advanced_Lookup_Table_Data>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/Response_Advanced_Lookup_Table_Data>'"/>
+        </cc:local-out>
+        <cc:sync-mediation id="WriteGetAdvancedLookupTableRequest" routes-to="PagedGet" handle-downstream-errors="true">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['table.pass.validation'] = false</cc:expression>
+                </cc:eval>
+                <cc:log id="StartAdvancedLookupTable">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Starting Advanced Lookup Table ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:xslt-plus id="CreateGetAdvancedLookupTable" url="CreateGetAdvancedLookupTable.xsl"/>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store0" output="variable" output-mimetype="text/csv" output-variable="v.stored" title="GetAdvancedLookupTableRequest.xml"/>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:log id="EndAdvancedLookupTable">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Finishing Dependents ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval0">
+                    <cc:expression>props['table.pass.validation'] = true</cc:expression>
+                </cc:eval>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="LocalError_WriteGetAdvancedLookupTableRequest"/>
+        </cc:sync-mediation>
+        <cc:local-in id="GetAdvancedLookUpTable" routes-to="WriteGetAdvancedLookupTableRequest" icon="Squares.png"/>
+        <cc:local-out id="GetAdvancedLookUpTableOut" store-message="none" routes-response-to="GetCompensationGradeOut" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/GetAdvancedLookUpTable" clone-request="true"/>
+        <cc:async-mediation id="StoreResp0" routes-to="AggCompensationGrade">
+            <cc:steps>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store" output="variable" output-mimetype="text/csv" output-variable="v.stored" title="GetCompGradeWSResponse.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PagedGet0" routes-response-to="StoreResp0" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.application" value="'Compensation'"/>
+            <cc:set name="is.paged.get.version" value="props['ia.Version']"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Data'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;Response_Compensation_Grade_Data>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/Response_Compensation_Grade_Data>'"/>
+        </cc:local-out>
+        <cc:sync-mediation id="WriteGetCompensationGradeRequest" routes-to="PagedGet0" handle-downstream-errors="true">
+            <cc:request-steps>
+                <cc:log id="StartCompensationGrade">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Starting Compensation Grade ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:xslt-plus id="CreateGetCompensationGrade" url="CreateGetGradeData.xsl"/>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store0" output="variable" output-mimetype="text/csv" output-variable="v.stored" title="GetCompGradeRequest.xml"/>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:log id="EndCompensationGrade">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Finishing Compensation Grade ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="LocalError_WriteGetCompensationGradeRequest"/>
+        </cc:sync-mediation>
+        <cc:local-in id="GetCompensationGrade" routes-to="WriteGetCompensationGradeRequest" icon="Squares.png"/>
+        <cc:local-out id="AggregateInputFile0" routes-response-to="WriteWSRequest" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/AggregateMessage">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="AggAdvancedLookUpTable" store-message="none" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/AggregateMessage">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+            <cc:set name="element" value="'Aggregated'"/>
+        </cc:local-out>
+        <cc:local-out id="AggCompensationGrade" store-message="none" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/AggregateMessage">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+            <cc:set name="element" value="'Aggregated'"/>
+        </cc:local-out>
+        <cc:splitter id="PutLookupTableRequestSplitter">
+            <cc:sub-route name="SubRoute" routes-to="WrapSoapRequest"/>
+            <cc:xml-stream-splitter xpath="File/Lookup_Table_WWS_Request/wd:Put_Advanced_Lookup_Table_Request"/>
+        </cc:splitter>
+        <cc:workday-out-soap id="PutAdvancedLookupTable_Soap" execute-when="props['file.pass.validation']==true &amp;&amp; props['ia.CallWebService']==true" application="Payroll" version="@{props['att.api.version']}"/>
+        <cc:splitter id="Splitter0">
+            <cc:sub-route name="SubRoute" routes-to="InputFileValidation"/>
+            <cc:xml-stream-splitter xpath="Files/File"/>
+        </cc:splitter>
+        <cc:local-out id="GetCompensationGradeOut" store-message="none" routes-response-to="AggregateInputFile0" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/GetCompensationGrade" clone-request="true"/>
+        <cc:workday-out-soap id="PutCompGrade_Soap" execute-when="props['file.pass.validation']==true &amp;&amp; props['ia.CallWebService']==true" application="Compensation" version="@{props['att.api.version']}"/>
+        <cc:splitter id="PutCompGradeRequestSplitter">
+            <cc:sub-route name="SubRoute" routes-to="ValidateRequestAndWriteMetadataFile"/>
+            <cc:xml-stream-splitter xpath="File/Grade_WWS_Request"/>
+        </cc:splitter>
+        <cc:route id="Route0">
+            <cc:all-strategy/>
+            <cc:sub-route name="SubRoute" routes-to="PutCompGradeRequestSplitter"/>
+            <cc:sub-route name="Alternate" routes-to="PutLookupTableRequestSplitter"/>
+        </cc:route>
+        <cc:sync-mediation id="ValidateRequestAndWriteMetadataFile" routes-to="PutCompGrade_Soap" handle-downstream-errors="true" routes-response-to="AggMetadata">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>//props['comp.grade.profile.exist'] = (boolean) parts[0].xpath(&quot;exists(Grade_WWS_Request/wd:Put_Compensation_Grade_Request/wd:Compensation_Grade_Reference)&quot;)</cc:expression>
+                    <cc:expression>props['comp.grade.id'] = parts[0].xpath(&quot;Grade_WWS_Request/wd:Put_Compensation_Grade_Request/wd:Compensation_Grade_Data/wd:Compensation_Grade_ID&quot;)</cc:expression>
+                    <cc:expression>props['step.data.valid'] = parts[0].xpath(&quot;count(Grade_WWS_Request/Validation[Step_Count_Matches = 0])&quot;) == 0 ? true : false</cc:expression>
+                    <cc:expression>props['currency.valid'] = parts[0].xpath(&quot;count(Grade_WWS_Request/Validation[Currency_Matches = 0])&quot;) == 0 ? true : false</cc:expression>
+                    <cc:expression>props['who.step.NA.amount.exist'] = parts[0].xpath(&quot;count(Grade_WWS_Request/Validation[WHO_With_NA_Amount_Exist = 0])&quot;) == 0 ? true : false</cc:expression>
+                    <cc:expression>props['comp.grade.id.Input'] = parts[0].xpath(&quot;Grade_WWS_Request/Validation/Grade_Profile_ID&quot;)</cc:expression>
+                </cc:eval>
+                <cc:cloud-log execute-when="props['who.step.NA.amount.exist']" id="CloudLog0" level="info" message="Grade: @{props['comp.grade.id']} - step with NA amount exist" output-file-type="XLSX" variable-name="File_Status_Log">
+                    <cc:log-column key="Country" label="Country">@{props['CountryName']}</cc:log-column>
+                    <cc:log-column key="DutyStation" label="Duty Station">@{props['DutyStation']}</cc:log-column>
+                    <cc:log-column key="EffectiveDate" label="Effective Date">@{props['EffectiveDate']}</cc:log-column>
+                    <cc:log-column key="GradeType" label="Grade Type">@{props['GradeType']}</cc:log-column>
+                    <cc:log-column key="ControlTotal" label="Control Total">@{props['ControlTotal']}</cc:log-column>
+                    <cc:log-column key="Message" label="Message">Info</cc:log-column>
+                    <cc:log-column key="ErrorMessages" label="Error messages"></cc:log-column>
+                </cc:cloud-log>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="Compensation Grade Profile is missing.">props['comp.grade.id'] != ''</cc:expression>
+                    <cc:expression failure-message="Compensation Step count does not match.">props['step.data.valid']</cc:expression>
+                    <cc:expression failure-message="Input File currency does not match with Grade Profile currency.">props['currency.valid']</cc:expression>
+                </cc:validate-exp>
+                <cc:copy id="PutCompGradeRequest" input-xpath="Grade_WWS_Request/wd:Put_Compensation_Grade_Request"/>
+                <cc:copy id="CopyMetadata" output="variable" output-variable="v.metadata"/>
+                <cc:xslt-plus id="XsltPlus" url="PutCompensationGradeRequests.xsl"/>
+                <cc:wrap-soap id="WrapSoap"/>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:eval execute-when="props['file.pass.validation']==true &amp;&amp; props['ErrorCounter'] == 0" id="Eval0">
+                    <cc:expression>props['p.generateMetaDataFile']= true</cc:expression>
+                </cc:eval>
+                <cc:copy id="WriteMetadata" output="message" input="variable" input-variable="v.metadata"/>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="LocalError_ValidateRequestAndWriteMetadataFile"/>
+        </cc:sync-mediation>
+        <cc:local-out id="AggMetadata" store-message="none" execute-when="props['file.pass.validation']==true &amp;&amp; props['ErrorCounter'] == 0" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/AggregateMetadata">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+            <cc:set name="element" value="'Aggregated'"/>
+        </cc:local-out>
+        <cc:aggregator id="Aggregator0" collate-when="props['collate']" force-batch-on-last-message="false" force-batch-when="props['batch']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater output="message" xpath="//MetaData/row">
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="AggregateMetadata" routes-to="Aggregator0">
+            <cc:parameter name="collate" type="boolean"/>
+            <cc:parameter name="batch" type="boolean"/>
+        </cc:local-in>
+        <cc:sync-mediation id="WriteWSRequest" routes-to="Splitter0">
+            <cc:request-steps>
+                <cc:store id="StoreAgg" output="variable" output-variable="v.stored" title="Table_Grade_InputFile_Agg_Output.xml"/>
+                <cc:xslt-plus id="XsltPlus" url="WSRequest.xsl"/>
+                <cc:store execute-when="props['ia.Debug']==true" id="StoreAgg0" output="variable" output-variable="v.stored" title="Table_Grade_InputFile_XSLT_Output.xml"/></cc:request-steps>
+            <cc:response-steps/>
+            <cc:send-error id="SendError" routes-to="LocalError_WriteWSRequest"/>
+        </cc:sync-mediation>
+        <cc:sync-mediation id="InputFileValidation" routes-to="Route0">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Country'] = parts[0].xpath('File/Input_File_Details/Country')</cc:expression>
+                    <cc:expression>props['DutyStation'] = parts[0].xpath('File/Input_File_Details/DutyStation')</cc:expression>
+                    <cc:expression>props['EffectiveDate'] = parts[0].xpath('File/Input_File_Details/EffectiveDate')</cc:expression>
+                    <cc:expression>props['GradeType'] = parts[0].xpath('File/Input_File_Details/GradeType')</cc:expression>
+                    <cc:expression>props['ControlTotal'] = parts[0].xpath('File/Input_File_Details/ControlTotal')</cc:expression>
+                    <cc:expression>props['CountryName'] = parts[0].xpath('File/Input_File_Details/Country_Name')</cc:expression>
+                    <cc:expression>props['ErrorCounter'] = 0</cc:expression>
+                    <cc:expression>props['file.pass.validation'] = false</cc:expression>
+                </cc:eval>
+                <cc:eval id="Eval0">
+                    <cc:expression>props['file.comp.grade.id.valid'] = parts[0].xpath(&quot;count(File/Grade_WWS_Request/wd:Put_Compensation_Grade_Request/wd:Compensation_Grade_Data/wd:Compensation_Grade_ID)&quot;) == parts[0].xpath(&quot;count(File/Grade_WWS_Request)&quot;)</cc:expression>
+                    <cc:expression>props['file.step.data.valid'] = parts[0].xpath(&quot;count(File/Grade_WWS_Request/Validation[Step_Count_Matches = 0])&quot;) == 0 ? true : false</cc:expression>
+                    <cc:expression>props['file.currency.valid'] = parts[0].xpath(&quot;count(File/Grade_WWS_Request/Validation[Currency_Matches = 0])&quot;) == 0 ? true : false</cc:expression>
+                    <cc:expression>props['file.table.step.data.valid'] = parts[0].xpath(&quot;count(File/Lookup_Table_WWS_Request/wd:Put_Advanced_Lookup_Table_Request/wd:Advanced_Lookup_Table_Data/wd:Snapshot_Data/Validation[Lookup_Table_Step_Matches = 1])&quot;) == 0 ? true : false</cc:expression>
+                    <cc:expression>props['file.pass.validation'] = (props['file.comp.grade.id.valid'] &amp;&amp; props['file.step.data.valid'] &amp;&amp; props['file.currency.valid'] &amp;&amp; props['file.table.step.data.valid']  &amp;&amp; props['table.pass.validation'])</cc:expression>
+                    <cc:expression>props['lookup.table.id.Input'] = parts[0].xpath(&quot;File/Lookup_Table_WWS_Request/Validation/Lookup_Table_ID&quot;)</cc:expression>
+                </cc:eval>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:cloud-log execute-when="props['ErrorCounter'] == 0" id="CloudLog" level="info" message="Update successful" output-file-type="XLSX" variable-name="File_Status_Log">
+                    <cc:log-column key="Country" label="Country">@{props['CountryName']}</cc:log-column>
+                    <cc:log-column key="DutyStation" label="Duty Station">@{props['DutyStation']}</cc:log-column>
+                    <cc:log-column key="EffectiveDate" label="Effective Date">@{props['EffectiveDate']}</cc:log-column>
+                    <cc:log-column key="GradeType" label="Grade Type">@{props['GradeType']}</cc:log-column>
+                    <cc:log-column key="ControlTotal" label="Control Total">@{props['ControlTotal']}</cc:log-column>
+                    <cc:log-column key="Message" label="Message">Success</cc:log-column>
+                    <cc:log-column key="ErrorMessages" label="Error messages"></cc:log-column>
+                </cc:cloud-log>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="LocalError_InputFileValidation"/>
+        </cc:sync-mediation>
+        <cc:async-mediation id="LocalError_ValidateRequestAndWriteMetadataFile">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="Fail" output-file-type="XLSX" variable-name="File_Status_Log">
+                    <cc:log-column key="Country" label="Country">@{props['CountryName']}</cc:log-column>
+                    <cc:log-column key="DutyStation" label="Duty Station">@{props['DutyStation']}</cc:log-column>
+                    <cc:log-column key="EffectiveDate" label="Effective Date">@{props['EffectiveDate']}</cc:log-column>
+                    <cc:log-column key="GradeType" label="Grade Type">@{props['GradeType']}</cc:log-column>
+                    <cc:log-column key="ControlTotal" label="Control Total">@{props['ControlTotal']}</cc:log-column>
+                    <cc:log-column key="Message" label="Message">Fail</cc:log-column>
+                    <cc:log-column key="ErrorMessages" label="Error messages">Grade: @{props['comp.grade.id.Input']} - @{context.errorMessage}</cc:log-column>
+                </cc:cloud-log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['ErrorCounter'] = props['ErrorCounter'] + 1</cc:expression>
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation00">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="Fail" output-file-type="XLSX" variable-name="File_Status_Log">
+                    <cc:log-column key="Country" label="Country">@{props['CountryName']}</cc:log-column>
+                    <cc:log-column key="DutyStation" label="Duty Station">@{props['DutyStation']}</cc:log-column>
+                    <cc:log-column key="EffectiveDate" label="Effective Date">@{props['EffectiveDate']}</cc:log-column>
+                    <cc:log-column key="GradeType" label="Grade Type">@{props['GradeType']}</cc:log-column>
+                    <cc:log-column key="ControlTotal" label="Control Total">@{props['ControlTotal']}</cc:log-column>
+                    <cc:log-column key="Message" label="Message">Fail</cc:log-column>
+                    <cc:log-column key="ErrorMessages" label="Error messages">Lookup Table: @{props['lookup.table.id.Input']} - @{context.errorMessage}</cc:log-column>
+                </cc:cloud-log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['ErrorCounter'] = props['ErrorCounter'] + 1</cc:expression>
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="LocalError_InputFileValidation">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="Fail" output-file-type="XLSX" variable-name="File_Status_Log">
+                    <cc:log-column key="Country" label="Country">@{props['CountryName']}</cc:log-column>
+                    <cc:log-column key="DutyStation" label="Duty Station">@{props['DutyStation']}</cc:log-column>
+                    <cc:log-column key="EffectiveDate" label="Effective Date">@{props['EffectiveDate']}</cc:log-column>
+                    <cc:log-column key="GradeType" label="Grade Type">@{props['GradeType']}</cc:log-column>
+                    <cc:log-column key="ControlTotal" label="Control Total">@{props['ControlTotal']}</cc:log-column>
+                    <cc:log-column key="Message" label="Message">Fail</cc:log-column>
+                    <cc:log-column key="ErrorMessages" label="Error messages">@{context.errorMessage}</cc:log-column>
+                </cc:cloud-log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="ProcessingCompleteMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Integration processing completed.'"/>
+        </cc:local-out>
+        <cc:local-out id="WarningCountMessage" execute-when="props['log.warningCount'] > 0" routes-response-to="ProcessingCompleteMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'WARNING'"/>
+            <cc:set name="is.message.summary" value="props['log.warningCount'] + ' warning(s) encountered during processing. Please review ' + props['file.status.log.filename'] + ' for details.'"/>
+        </cc:local-out>
+        <cc:local-out id="ErrorCountMessage" execute-when="props['log.errorCount'] > 0" routes-response-to="WarningCountMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="props['log.errorCount'] + ' error(s) encountered during processing. Please review ' + props['file.status.log.filename'] + ' for details.'"/>
+        </cc:local-out>
+        <cc:local-in id="ReportStatus" routes-to="ErrorCountMessage"/>
+        <cc:local-out id="CallReportIntStatus" store-message="none" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/ReportStatus"/>
+        <cc:async-mediation id="LocalError_WriteWSRequest">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="@{context.errorMessage}" message-details="Component: @{context.errorComponentId}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="LocalError_Init">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="@{context.errorMessage}" message-details="Component: @{context.errorComponentId}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="LocalError_TransformInputFile">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="@{context.errorMessage}" message-details="Component: @{context.errorComponentId}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="LocalError_DutyStationMerge">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="@{context.errorMessage}" message-details="Component: @{context.errorComponentId}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:sync-mediation id="WrapSoapRequest" routes-to="PutAdvancedLookupTable_Soap" handle-downstream-errors="true" routes-response-to="AggMetadata0">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['lookup.table.id'] = parts[0].xpath(&quot;wd:Put_Advanced_Lookup_Table_Request/wd:Advanced_Lookup_Table_Reference/wd:ID&quot;)</cc:expression>
+                </cc:eval>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="Lookup Table is missing.">props['lookup.table.id'] != ''</cc:expression>
+                    <cc:expression failure-message="Compensation Step count does not match.">props['file.table.step.data.valid']</cc:expression>
+                </cc:validate-exp>
+                <cc:copy id="CopyMetadata" output="variable" output-variable="v.metadata"/>
+                <cc:xslt-plus id="XsltPlus" url="PutAdvancedLookupTableRequest.xsl"/>
+                <cc:wrap-soap id="WrapSoap"/>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:eval execute-when="props['file.pass.validation']==true &amp;&amp; props['ErrorCounter'] == 0" id="Eval0">
+                    <cc:expression>props['p.generateMetaDataFile']= true</cc:expression>
+                </cc:eval>
+                <cc:copy id="WriteMetadata" output="message" input="variable" input-variable="v.metadata"/>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="AsyncMediation00"/>
+        </cc:sync-mediation>
+        <cc:local-out id="AggMetadata0" store-message="none" execute-when="props['file.pass.validation']==true &amp;&amp; props['ErrorCounter'] == 0" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/AggregateMetadata">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+            <cc:set name="element" value="'Aggregated'"/>
+        </cc:local-out>
+        <cc:async-mediation id="LocalError_WriteGetCompensationGradeRequest">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="@{context.errorMessage}" message-details="Component: @{context.errorComponentId}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="LocalError_WriteGetAdvancedLookupTableRequest">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="error" message="@{context.errorMessage}" message-details="Component: @{context.errorComponentId}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['log.errorCount'] = props['log.errorCount'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter">
+            <cc:sub-route name="SubRoute" routes-to="CallDutyStationReport0"/>
+            <cc:xml-stream-splitter namespaces="ns0 http://ICSC/textschema/" xpath="root/ns0:File"/>
+        </cc:splitter>
+        <cc:local-out id="CallDutyStationReport0" store-message="none" routes-response-to="AggregateInputFile" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/GetDutyStationReport" clone-request="true"/>
+        <cc:sync-mediation id="SyncMediation" routes-to="CatchErrors_LoadFile" routes-response-to="AggregateMetadataBatchOut">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.generateMetaDataFile']= false</cc:expression>
+                </cc:eval>
+            </cc:request-steps>
+            <cc:response-steps/>
+        </cc:sync-mediation>
+        <cc:local-out id="AggregateMetadataBatchOut" execute-when="props['p.generateMetaDataFile']" routes-response-to="StoreAgg00" endpoint="vm://INT044_PAY_ICSC_Upload_Salary_Scales_to_Workday_Inbound_Studio/AggregateMetadata">
+            <cc:set name="collate" value="false"/>
+            <cc:set name="batch" value="true"/>
+        </cc:local-out>
+        <cc:async-mediation id="StoreAgg00" routes-to="PutIntegrationMessage" execute-steps-when="props['p.generateMetaDataFile']">
+            <cc:steps>
+                <cc:store id="StoreAgg" output="variable" output-variable="v.stored" createDocumentReference="false" expiresIn="@{props['att.document.retention']}" summary="Attached @{props['metadata.filename']}" title="@{props['metadata.filename']}"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage" execute-when="props['p.generateMetaDataFile']" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Attached ' + props['metadata.filename']"/>
+            <cc:set name="is.document.variable.name" value="'v.stored'"/>
+            <cc:set name="is.document.deliverable" value="'true'"/>
+            <cc:set name="is.document.labels" value="props['att.output.document.tag']"/>
+        </cc:local-out>
+        <cc:splitter id="Splitter1">
+            <cc:sub-route name="SubRoute" routes-to="GetAdvancedLookUpTableOut"/>
+            <cc:xml-stream-splitter namespaces="ns0 http://ICSC/textschema/" xpath="Files/File"/>
+        </cc:splitter>
+	</cc:assembly>
+
+</beans>

@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="adf-generic-verify-and-create-run-process" doc:id="30fb8a08-8990-40d8-9b7f-58f3bf9286d7" >
+		<flow-ref doc:name="Retrieve Last Run" doc:id="8a26fa02-27b1-4d75-bfd5-a67449c132af" name="retrieve-adf-last-run" />
+		<ee:transform doc:name="Set ADF queryParams" doc:id="24aea018-f4d9-4e8a-a138-0bae4a54f854" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="queryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	(azADFRunId: payload.objectproperties.lastpipelinerunID[0]) if(!isEmpty(payload.objectproperties.lastpipelinerunID)),
+	azSubscriptionId: p("adf.pipeline.azSubscriptionId"),
+	azResourceGroupName: p("adf.pipeline.azResourceGroupName"),
+	azDataFactoryName: p("adf.pipeline.azDataFactoryName"),
+	apiVersion: p("adf.pipeline.apiVersion"),
+	azPipelineName: vars.pipelineName
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="41e3b169-d489-4da6-a7c3-6d2e90cbdcca" >
+			<when expression="#[!isEmpty(payload)]" >
+				<flow-ref doc:name="Get Pipeline Run" doc:id="8c7e15fc-1c1b-4efd-afa2-06152e6349a0" name="request-sapi-extsys-get-pipelinerun"/>
+				<choice doc:name="Choice" doc:id="b7b51b1d-64d4-41ed-bae5-a4274e324162" >
+					<when expression='#[payload.status == "InProgress"]'>
+						<flow-ref doc:name="Cancel Run" doc:id="6a31cffe-8770-42ac-8d5e-3bcdca5cf8af" name="request-sapi-extsys-cancel-pipelinerun"/>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="No need to cancel" doc:id="33d497e7-92d4-4df9-82de-78827d9eaf17" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Last pipeline run from object store is completed. No need to cancel it.&quot;&#10;}]"/>
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="No entry in os" doc:id="8ff8870a-4470-4609-a394-41dfb026d992" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No entry was found in object store.&quot;&#10;}]"/>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Create Run Input Payoad" doc:id="5d58d59b-9f0c-41c8-851d-b53314c28a5b" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	batchId: vars.batchId,
+	lastRunTimestamp: vars.valueRun as DateTime as String {format: "dd-MMM-yyyy HH:mm:ss"},
+	integrationId: vars.intId
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Create Pipeline Run" doc:id="51ff61e3-de45-4378-97c8-090c31b2cf67" name="request-sapi-extsys-create-pipelinerun"/>
+		<set-variable value="#[payload.runId]" doc:name="pipelineRunId" doc:id="eb9d7faa-1b84-4814-8495-b14201b39216" variableName="pipelineRunId"/>
+		<set-variable value="Running" doc:name="status" doc:id="7d6d73eb-6661-490f-8422-559867aa3e22" variableName="status"/>
+		<flow-ref doc:name="Insert run id" doc:id="5320e823-f5dc-4769-8e1a-c95ed477d3d1" name="insert-adf-run-id"/>
+	</sub-flow>
+	<sub-flow name="adf-generic-retrieve-and-process-data" doc:id="bdaad9c9-fb52-4c32-aeea-0bbf079be763" >
+		<flow-ref doc:name="Retrieve Last Run" doc:id="12bef8d6-b3d4-487b-af01-271f8b68127b" name="retrieve-adf-last-run" />
+		<set-variable value='#[payload.objectproperties.lastbatchID[0] default "eb42f34f-63cc-4075-966e-730f10de233c"]' doc:name="batchId" doc:id="118a4978-1027-44a4-8953-0f6ae01d6bf8" variableName="batchId"/>
+		<set-variable value="#[payload.uid[0]]" doc:name="uid" doc:id="753dc154-8a32-4938-ab0a-682e153b40ff" variableName="uid"/>
+		<set-variable value="#[payload.objectproperties.lastpipelinerunID[0]]" doc:name="pipelineRunId" doc:id="20f20f50-df7a-4f4a-ad74-ea53845e65d8" variableName="pipelineRunId"/>
+		<ee:transform doc:name="Set ADF queryParams" doc:id="02701fd0-08cb-4d62-9f47-080fe168acbf">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	(azADFRunId: payload.objectproperties.lastpipelinerunID[0]) if(!isEmpty(payload.objectproperties.lastpipelinerunID)),
+	azSubscriptionId: p("adf.pipeline.azSubscriptionId"),
+	azResourceGroupName: p("adf.pipeline.azResourceGroupName"),
+	azDataFactoryName: p("adf.pipeline.azDataFactoryName"),
+	apiVersion: p("adf.pipeline.apiVersion"),
+	azPipelineName: vars.pipelineName
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="f53fac1e-cacb-4d33-aa5a-9d0c101c8c0d" >
+			<when expression='#[!isEmpty(payload) and payload.objectproperties.status[0] != "Running"]'>
+				<logger level="INFO" doc:name="Process completed" doc:id="8554d85e-4548-4a07-bf3b-42ac65fabf0a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Previous run is completed. Skipping the execution.&quot;&#10;}]" />
+			</when>
+			<when expression='#[!isEmpty(payload) and payload.objectproperties.status[0] == "Running"]'>
+				<flow-ref doc:name="Get Pipeline Run" doc:id="7dcd3d55-eab1-45e8-bf02-ced1e305a0c0" name="request-sapi-extsys-get-pipelinerun" />
+				<choice doc:name="Choice" doc:id="db009fed-b4bf-4432-98b5-45f59d5db28f" >
+					<when expression='#[payload.status == "InProgress" or payload.status == "Queued"]' >
+						<logger level="INFO" doc:name="In Progress" doc:id="7156654c-ebf9-445b-9f0b-2d01772953eb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;ADF pipeline is in progress. Skipping the execution.&quot;&#10;}]"/>
+					</when>
+					<when expression='#[payload.status == "Succeeded"]'>
+						<flow-ref doc:name="Processing Flow" doc:id="a9c65b4a-08d3-4e2d-902b-a38989304e32" name="#[vars.processingFlow]" />
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="Failure" doc:id="fda9a452-fee0-4ab2-9a5e-770a5d5a93de" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Current pipeline run completed with failure.&quot;&#10;}]" />
+						<set-variable value="#[payload.message]" doc:name="adfErrorMessage" doc:id="3f465a61-52c3-407c-9c3b-142172156d10" variableName="adfErrorMessage"/>
+						<flow-ref doc:name="Error Email Flow" doc:id="d9261e74-7a48-4bb2-ad59-f0cb05b1c0d2" name="#[vars.errorEmailFlow]" />
+						<set-variable value="Failure" doc:name="status" doc:id="d3487c54-85c5-49de-b512-740b8434c3c3" variableName="status" />
+						<flow-ref doc:name="Insert run id" doc:id="39f2781b-734c-47d1-9888-d5f3e1f57a33" name="insert-adf-run-id" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="No entry in os" doc:id="b604ee55-8643-4094-9ec5-73d438f4111f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No entry was found in object store.&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<flow name="retrieve-adf-last-run" doc:id="89187e90-a45a-452e-9046-a4101c0bb741" >
+		<logger level="INFO" doc:name="Start of retrieve last execution" doc:id="fcf500d9-243d-4d85-8494-5c4c5ed17498" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of retrieve last execution time from object store&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Request to retrieve last run" doc:id="482dc6d3-1e9c-43a7-9e68-3c204adf63ad" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": vars.action,
+	"objecttype": vars.objecttype
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End of retrieving last execution time" doc:id="14f4d95c-cd7f-461d-a626-420c5c7e562b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieving last execution time&quot; &#10;}]" />
+		<ee:transform doc:name="Object Store Response" doc:id="3a691904-8e48-490d-8441-c92b48e22fdf" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="valueRun" ><![CDATA[%dw 2.0
+/*
+* 20250725 - Aurelia Cadar 
+* 20251105 - Aurelia Cadar - Changed date time format
+*/
+output application/json
+fun timeRunObj(updateRef, timeRef) = {(if (!isBlank(updateRef)) {
+    data: (updateRef >> 'CET')}
+else {
+    data: if (!isBlank(timeRef)) (timeRef >> 'CET')
+        else (now() >> 'CET')
+})}
+---
+timeRunObj(vars.eventQueryParams.lastupdate, payload.objectproperties.lastdatetimerun[0]).data]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+	</flow>
+	<flow name="insert-adf-run-id" doc:id="4be1d36f-a4b6-49a7-a2fc-91897faf9a04" >
+		<logger level="INFO" doc:name="Start of inserting" doc:id="9cb717f2-09d8-45e9-abfe-ee914098caeb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of inserting last runtime to object store&quot; &#10;}]" />
+		<ee:transform doc:name="Storing data payload" doc:id="99a0f841-d45b-4c17-80f9-7034cf1d3720" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="updateLastRuntime" ><![CDATA[%dw 2.0
+/*
+ * 20260205 - Aurelia Cadar - Changed os timezone to UTC
+ */
+output application/json
+---
+{
+    "typeobject": vars.objecttype,
+    "uniquekey": vars.uniquekey,
+    "objectproperties":
+    {
+        "inetgrationid": vars.inetgrationid,
+        "lastdatetimerun": vars.valueRun >> 'UTC',
+        "lastbatchID": vars.batchId,
+        "lastpipelinerunID": vars.pipelineRunId,
+        "status": vars.status
+    }
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="Request to object store to update" doc:id="4de10e0f-4854-4dde-81d3-c0c380138f88" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.updateLastRuntime]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End of insering" doc:id="527e5b1e-76d4-4bcf-b94c-36bc947194d7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of insering last runtime to object store&quot; &#10;}]" />
+	</flow>
+	<flow name="update-adf-last-run" doc:id="7990d776-18d9-4986-a6ac-39337e20b31f" >
+		<logger level="INFO" doc:name="Start of inserting" doc:id="6423a526-5101-446c-84cd-12db2d169a50" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of inserting last runtime to object store&quot; &#10;}]" />
+		<ee:transform doc:name="Storing data payload" doc:id="c86b2422-3b1c-4af3-a320-cdfe390deefe" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="updateLastRuntime" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "typeobject": vars.objecttype,
+    "uniquekey": vars.uniquekey,
+    "objectproperties":
+    {
+        "inetgrationid": vars.inetgrationid,
+        "lastdatetimerun": now(),
+        "lastbatchID": vars.batchId,
+        "lastpipelinerunID": vars.pipelineRunId,
+        "status": "Success"
+    }
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="Request to object store to update" doc:id="ad9cb3ae-7a1e-41bc-b7a8-919890afa294" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.updateLastRuntime]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End of insering" doc:id="4997eb40-30da-4294-aed8-a8f7acb93cfe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of insering last runtime to object store&quot; &#10;}]" />
+	</flow>
+</mule>

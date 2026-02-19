@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  ">
+  <flow name="processAzureFactoryJobsFlow" doc:id="502ffec0-595c-4e03-8230-9a94c824acbd" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="3c527bda-d2c1-4fcd-9f4c-f34adcd084c3">
+      <scheduling-strategy>
+        <fixed-frequency frequency="15" startDelay="60" timeUnit="MINUTES"/>
+      </scheduling-strategy>
+    </scheduler>
+    <!-- [STUDIO:"INT372, INT3, INT5, INT104"]		<logger level="INFO" doc:name="INT372, INT3, INT5, INT104" doc:id="a9a94b06-3d17-453f-9462-596b2ed6405e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="87d8a422-2de3-4347-afb2-321730d53e79">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="83562234-28e9-4009-9c3b-9b1a276c4a7e">
+      <when expression="#[vars.globalconfigvariable.Schedulers.azureFactory.ManageFiles as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Azure Factory Files" doc:id="6e80bbff-0e02-44b7-a626-19d79cc43fc7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Azure Factory Files&quot; &#10;}]"/>
+        <!-- [STUDIO:"Do not add record in Azure Table , the flow will add it only if there are files to process (this is to limit the number of records in the azure table)"]				<logger level="INFO" doc:name="Do not add record in Azure Table , the flow will add it only if there are files to process (this is to limit the number of records in the azure table)" doc:id="5dc106b9-1f5a-44ca-932a-c6302558a209" /> [STUDIO] -->
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT372, INT3, INT5, INT104"]				<ee:transform doc:name="Build info to be loged in Azure Table INT372, INT3, INT5, INT104" doc:id="d193c1ad-b3e9-45a7-8efe-79ceb99950d6">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT372, INT3, INT5, INT104",
+	"action": "Azure factory scheduler",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/azurefactory/azurefactory.xml",
+	"message": ""
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Set defaultapplicationid with papi-bms-scheduler"]<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="7aaefd7e-4b2e-4db0-9a7b-00bb4107e1cf" variableName="defaultapplicationid" /> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]				<flow-ref doc:name="Add record in Azure Table" doc:id="5a777106-f215-4e93-8029-88cdeb284225" name="azurestorageFlow" /> [STUDIO] -->
+        <http:request method="GET" doc:name="call processAzureFactoryJobs in papi-connector" doc:id="330bb344-e0e7-41bb-9baf-88a814946f19" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.processAzureFactoryJobs.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+        </http:request>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Scheduled Azure Factory Filess" doc:id="62a0bda9-c345-46be-9007-505dd0b0776b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Did not start Scheduled Azure Factory Files&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

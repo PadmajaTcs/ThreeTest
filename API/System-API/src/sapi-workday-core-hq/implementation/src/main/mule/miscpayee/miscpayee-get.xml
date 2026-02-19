@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="miscpayee-get" doc:id="be2ad7c3-6e0a-4a93-a6da-a77f16b5efa2" >
+		<logger level="INFO" doc:name="Before Workday Call" doc:id="19c4e48b-f360-4870-92bd-2584ac79d381" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Calling Workday to get miscellaneous payee data. GET ${workday.host}${workday.basePath}${workday.miscpayee.path}, user: ${workday.miscpayee.username}&quot; &#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="339bb77f-0e61-4b11-854f-33cca339f273" variableName="calculateduration_startTime" />
+		<http:request method="GET" doc:name="Call Workday" doc:id="64810ac3-9645-43c1-a587-b55107e136a8" config-ref="Misc_Payee_Workday_HTTP_Request_configuration" path="${workday.miscpayee.path}" >
+			<reconnect count="3" />
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	("Last_Functionally_Updated": vars.eventQueryParams.lastFunctionallyUpdated) if (vars.eventQueryParams.lastFunctionallyUpdated != null),
+	("Miscellaneous_Payee!Miscellaneous_Payee_ID" : vars.eventQueryParams.miscellaneousPayeeID) if (vars.eventQueryParams.miscellaneousPayeeID != null),
+	("Miscellaneous_Payee_Category!Miscellaneous_Payee_Category_ID": vars.eventQueryParams.miscellaneousPayeeCategoryID) if (vars.eventQueryParams.miscellaneousPayeeCategoryID != null),
+	("country!ISO_3166-1_Alpha-3_Code": vars.eventQueryParams.countryCode) if (vars.eventQueryParams.countryCode != null)
+}]]]></http:query-params>
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="ba9a8215-5ccc-416e-b36c-2c5879afe93d" variableName="calculateduration_endTime" />
+		<ee:transform doc:name="Mapping" doc:id="bf68d46c-27f3-4727-9580-2813d36f4953" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+ns wd urn:com.workday.report/INT287_Generic_Miscellaneous_Payee_Workday_Outbound
+---
+payload.wd#Report_Data.*wd#Report_Entry map (value, index) -> {
+    id : value.Miscellaneous_Payee.*ID[?($.@"type" == "WID")][0],
+    miscellaneousPayeeId: value.Miscellaneous_Payee.*ID[?($.@"type" == "Miscellaneous_Payee_ID")][0],
+    employeeId: value.Requester.*ID[?($.@"type" == "Employee_ID")][0],
+    payeeName: value.Payee_Name,
+    alternateName: value.*Payee_Alternate_Names_group.Alternate_Name.@Descriptor,
+    alternateNameUsage: value.*Payee_Alternate_Names_group.Alternate_Name_Usage.@Descriptor,
+    isInactivePayee: value.Is_Inactive_Payee,
+    isSingleUsePayee: value.Is_Single_Use_Payee,
+    miscellaneousPayeeCategoryId: value.Miscellaneous_Payee_Category.*ID[?($.@"type" == "Miscellaneous_Payee_Category_ID")][0],
+    unpaidMiscellaneousPaymentRequestCount: value.Unpaid_Miscellaneous_Payment_Request_Count,
+    payeeAddress: value.Payee_Address.@Descriptor,
+    "iso3166-1Alpha2Code": value.Payee_Address_group.country.*ID[?($.@"type" == "ISO_3166-1_Alpha-2_Code")][0],
+    "iso3166-1Alpha3Code": value.Payee_Address_group.country.*ID[?($.@"type" == "ISO_3166-1_Alpha-3_Code")][0],
+    addressLine1: value.Payee_Address_group.Address_Line_1,
+    addressLine2: value.Payee_Address_group.Address_Line_2,
+    addressLine3: value.Payee_Address_group.Address_Line_3,
+    addressLine4: value.Payee_Address_group.Address_Line_4,
+    addressLine5: value.Payee_Address_group.Address_Line_5,
+    addressLine6: value.Payee_Address_group.Address_Line_6,
+    addressLine7: value.Payee_Address_group.Address_Line_7,
+    addressLine8: value.Payee_Address_group.Address_Line_8,
+    addressLine9: value.Payee_Address_group.Address_Line_9,
+    countryRegionId: value.Payee_Address_group.Country_Region.*ID[?($.@"type" == "Country_Region_ID")][0],
+    postalCode: value.Payee_Address_group.Postal_Code,
+    payeePrimaryPhoneNumber: value.Payee_Primary_Phone_Number,
+    internationalPhoneCode: value.International_Phone_Code,
+    phoneNumber: value.Phone_Number,
+    areaCode: value.Area_Code,
+    phoneNumberWithoutAreaCode: value.Phone_Number_Without_Area_Code,
+    phoneDeviceTypeID: value.Phone_Device_Type_ID,
+    primaryEmailAddress: value.Primary_Email_Address,
+    remitToAddressForPayee: value."Remit-To_Address_for_Payee",
+    payeeSettlementBankAccountId: value.Settlement_Bank_Account.*ID[?($.@"type" == "Payee_Settlement_Bank_Account_ID")][0],
+    bankName: value.Settlement_Bank_Account_group.Bank_Name,
+    branchId: value.Settlement_Bank_Account_group.Branch_ID,
+    bankAccountTypeCode: value.Settlement_Bank_Account_group.Account_Type.*ID[?($.@"type" == "Bank_Account_Type_Code")][0],
+    bankAccountNumber: value.Settlement_Bank_Account_group.Bank_Account_Number,
+    swiftBankIdentificationCode: value.Settlement_Bank_Account_group.SWIFT_Bank_Identification_Code,
+    iban: value.Settlement_Bank_Account_group.IBAN,
+    documentStatusId: value.Settlement_Bank_Account_group.Prenote_Status.*ID[?($.@"type" == "Document_Status_ID")][0],
+    inactive: value.Settlement_Bank_Account_group.Inactive,
+    createdMoment: value.Created_Moment,
+    lastFunctionallyUpdated: value.Last_Functionally_Updated
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="additional info to the payload output" doc:id="5b66d4ae-78dc-4eb2-b6ea-f7ce91e2fc71" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var data = Mule::p('workday.miscpayee.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+---
+{
+	"records": sizeOf(payload.id),
+	"tenant": (result default[])[0],
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": payload
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="After Workday call" doc:id="c6403764-03c3-41ff-ad80-b5429de5edae" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Number of miscellaneous payee in Workday &quot; ++ sizeOf(payload) ++ &quot;. Url: https://${workday.host}. Parameters: basePath - ${workday.basePath}, path - ${workday.miscpayee.path},  username- ${workday.miscpayee.username}&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="e4d7d0a4-9320-4763-9e11-532e1a1e78b1" >
+				<ee:transform doc:name="ErrorMessage" doc:id="b3ceb1bd-480c-407f-bc5c-140a603cf783" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+import * from utilities::errorMessages
+output application/json
+---
+errorResponse(error.errorMessage.payload)]]></ee:set-payload>
+					</ee:message>
+					<ee:variables />
+				</ee:transform>
+				<set-variable value='#[Mule::p("integrationname.miscpayee")]' doc:name="Set integrationid Variable" doc:id="ab2abb7e-4206-4fa9-9d45-13db00c8cfc5" variableName="integrationid" />
+				<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="067a2798-bb67-4e5e-b695-a0b58e4dbc6a" variableName="emailAttachment" />
+				<set-variable value='#["Payload"]' doc:name="attachmentName" doc:id="af2f617c-c69d-4bd9-b6cb-c01d10c622de" variableName="attachmentName" />
+				<flow-ref doc:name="end-of-flow-with-errors" doc:id="ac5be98a-0932-417e-b039-bbd9afa22a84" name="end-miscpayee-flow-with-errors" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="end-miscpayee-flow-with-errors" doc:id="07260585-24da-4cb4-a39e-77d50515ae9f" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="7e4325fc-483c-4099-8f87-82479ec6b700" variableName="emailSubject" />
+		<set-variable value="${email.miscpayee.fromaddress}" doc:name="emailFromAddress" doc:id="4c0187cf-c6b4-40d2-add3-1deebb87e627" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.miscpayeeNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="30baee62-13ca-49e6-9252-8ba1f87cd90f" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="48eea3c3-1b01-4dd2-93af-16e64b7125bb" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Error",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+
+<br>
+",
+	filename: "/sapi-workday-core-hq/implementation/src/main/mule/miscpayee/miscpayee-get.xml",
+	MessageUniqueId: "c1a30d73-5f42-4ab6-90f3-784c9741059c"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="9bfaeb4a-4336-4a68-baff-2d840ac2235f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/CreateEmail.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="36d27833-f412-4234-98b5-a1b5289e37dd" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="976e23d7-aaff-4846-95ec-8859b9b12243" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	</flow>
+</mule>

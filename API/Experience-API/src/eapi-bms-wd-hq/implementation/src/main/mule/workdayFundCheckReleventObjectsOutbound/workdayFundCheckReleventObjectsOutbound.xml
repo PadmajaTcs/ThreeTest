@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:tracking="http://www.mulesoft.org/schema/mule/ee/tracking"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/ee/tracking http://www.mulesoft.org/schema/mule/ee/tracking/current/mule-tracking-ee.xsd">
+<flow name="workday-fund-check-relevent-objects-outbound" doc:id="5327ed87-3ad0-4c24-ad67-f52680e02601" >
+		<logger level="INFO" doc:name="start workday fund check relevent objects outbound" doc:id="19264d73-7a9a-41c0-9524-72687eb1e3bf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;workday fund check relevent objects outbound started&quot; &#10;}]" />
+		<ee:transform doc:name="convert text/xml to application/xml" doc:id="39d193bd-a772-4b01-bb40-26224490f6a1" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/updatebpstepgeneric/convert_text_xml_to_application_xml.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[output application/json&#10;---&#10;payload.Report_Data.Report_Entry.Event_WID default null]" doc:name="event wid" doc:id="e78c2406-0cb3-4153-b1c9-2bed820fde29" variableName="eventWid"/>
+		<set-variable value="${integrationId.525-2}" doc:name="int id" doc:id="72b50806-7605-4bc2-9a95-62f96907e801" variableName="intId"/>
+		<set-variable value='#[output application/json&#10;---&#10;("WD_" ++ payload.Report_Data.Report_Entry.Integration_Event_ID) default null]' doc:name="batchid" doc:id="dfcb749f-94f9-4ab5-b2cd-ff484bf7705e" variableName="batchId"/>
+		<ee:transform doc:name="convert xml to json" doc:id="3eedd26e-7329-468a-af76-bb1911157b6c" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/updatebpstepgeneric/convert_xml_to_json.dwl" />
+			</ee:message>
+		</ee:transform>
+		<try doc:name="Try" doc:id="a69450c3-974a-4aa5-ab24-156fadfdc209" >
+			<http:request method="POST" doc:name="post sapi-gsm-core-hq  /fundcheck" doc:id="9d4d0b08-4037-45d4-a06b-b27041d0f731" config-ref="HTTP_Request_configuration_SAPI_GSM" path="${sapi.gsm.resources.fundCheckAndRetrieveAllocation.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" responseTimeout="${sapi.gsm.config.responsetimeout}">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id": vars.eventHeaders.client_id,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+		</http:request>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="07ae799d-c547-44e7-a229-de574fd16de5" type="ANY">
+					<logger level="INFO" doc:name="fund check failure" doc:id="f0add650-7918-458c-bc24-fddb1de885dd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': (error.description) default &quot;Unknown error&quot;&#10;}]"/>
+					<set-payload value='#[output application/json&#10;---&#10;{&#10;		fundCheckStatus:"FAIL",&#10;		errorReason: (error.errorMessage.payload.detail default (error.description default null))		&#10;	}]' doc:name="set fundcheck error response payload" doc:id="b33cb146-7ed4-4f01-9b03-fdec7a8bb8cb" />
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<ee:transform doc:name="append eventwid" doc:id="440f2a8f-25ad-4f34-a134-53b7b4f5a9e9">
+				<ee:message>
+				<ee:set-payload resource="dwl/mapping/updatebpstepgeneric/append_event_wid_batchid.dwl" />
+				</ee:message>
+			</ee:transform>
+		<set-variable value='#[output application/json&#10;---&#10;{&#10;		intId: vars.intId,&#10;		transactionName: "fundcheck"&#10;	}]' doc:name="query params for wd call" doc:id="968b26a2-a279-453e-930e-e4f7fa1199a4" variableName="queryParams"/>
+		<http:request method="POST" doc:name="request sapi workday update wd bp step generic" doc:id="ced2731e-dac8-4d9f-89d6-c615bcc3a306" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.updateWdBpStepGeneric.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" responseTimeout="${sapi.workday.config.responsetimeout}">
+		<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id": vars.eventHeaders.client_id,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[vars.queryParams]]]></http:query-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="cc7b8ffd-19a4-428d-9b88-3ddececf0771" >
+			<when expression='#[payload[0].bpUpdateStatus == "0"]'>
+				<flow-ref doc:name="prepare-email-details-wd-related-objects-outbound" doc:id="1e7a36af-2c79-43dd-aed8-efafebefa03e" name="prepare-email-details-wd-related-objects-outbound"/>
+			</when>
+		</choice>
+		<logger level="INFO" doc:name="end workday fund check relevent objects outbound" doc:id="24872b2c-e1a4-407a-8ebe-2be8c4658cbe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;workday fund check relevent objects outbound ended&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true"
+				logException="true" doc:name="On Error Propagate"
+				doc:id="6d0ffb09-0993-4927-8cc8-3470127ab545">
+				<flow-ref doc:name="prepare-email-details-wd-related-objects-outbound" doc:id="4a7ef89f-f600-4354-87cd-d09521ed576e" name="prepare-email-details-wd-related-objects-outbound"/>
+				
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="prepare-email-details-wd-related-objects-outbound" doc:id="71de420a-f861-4466-a763-937b4e635539" >
+		<set-variable doc:name="email subject" doc:id="1c14f9e8-fd50-4011-9a30-d7a66e6f540a" variableName="emailSubject" value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [525-2] [Workday Fund Check Relevent Objects Outbound] [Error]&quot;]" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.WD.WorkdayFundCheckReleventObjectsOutboundToAddress default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="d26aa3e1-f14f-4a7e-b70a-7cd7f472af02" variableName="toAddress" />
+				<set-variable value='${email.workdayFundCheckReleventObjectsOutbound.fromaddress}' doc:name="email from address" doc:id="47fa838d-5468-4c51-9542-9dce6f5ea468" variableName="fromAddress" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "525-2",&#10;	integrationAction: "Workday Fund Check Relevent Objects Outbound",&#10;	messageInfo: (if(payload[0].comment != null)(payload[0].comment) else (error.description))default "",&#10;	messageDetails: "Failure occurred during process",&#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Event_WID: " ++ (vars.eventWid default "") ++ "&lt;br&gt;&lt;br&gt;Batch ID: " ++ (vars.batchId default ""),&#10;	fileName:  "/eapi-bms-wd-hq/implementation/src/main/mule/workdayFundCheckReleventObjectsOutbound/workdayFundCheckReleventObjectsOutbound.xml"&#10;}]' doc:name="email content details" doc:id="6892bfb2-05ea-461c-ac8e-5fe259e793b7" variableName="emailContentDetails" />
+		<ee:transform doc:name="email body" doc:id="d704095d-0f6b-4db2-9091-df1eb3f2e16c">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					
+</ee:variables>
+				</ee:transform>
+		<flow-ref doc:name="send email" doc:id="8d544aa9-f2be-496a-864c-db1341ada501" name="sendEmail" target="emailResponse" />
+	</sub-flow>	
+	
+</mule>

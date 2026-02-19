@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="syncGradedEmergenciesToOne" doc:id="448e8196-dd3e-4530-b0b2-fee49ce4b17a" >
+		<logger level="INFO" doc:name="start sync of ems2 to one" doc:id="3277a1ac-1a97-4aa1-b0bf-0d031517d2b0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sync of ems2 to one&quot; &#10;}]" />
+		<flow-ref doc:name="call to ems" doc:id="86bcea99-a5c4-4456-b9a9-2bbafaf72a44" name="retrieve-gradedemergencies-flow" />
+		<flow-ref doc:name="post last execution time" doc:id="0b9a01ff-94ef-4da4-adbd-76debda2e9e0" name="insertLastExecutionTime-Flow" />
+		<choice doc:name="is Empty?" doc:id="e4c9ff9e-1cac-4047-b78d-82f636d78ba4" >
+			<when expression="#[!isEmpty(vars.dataForOne)]" >
+				<ee:transform doc:name="Transform to json payload" doc:id="7a0f2cd8-a4c8-4a86-8ae8-0f0846d2faf7">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.dataForOne]]></ee:set-payload>
+			</ee:message>
+			<ee:variables />
+		</ee:transform>
+				<http:request method="POST" doc:name="Request to call syncGradedEmergencies papi" doc:id="eb4fe4a4-87f1-4290-8201-c93561053ac2" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.syncGradedEmergencies.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+				<flow-ref doc:name="sendEmail" doc:id="ee8558a3-764d-410b-a7b5-1a3cca94bf36" name="sync-gradedEmergenciesToOne-emailFlow" />
+				<logger level="INFO" doc:name="end sync of ems to one" doc:id="f1af8bf7-22b8-44a8-a3bd-abbc30dd56ab" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End sync of ems to one&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="message" doc:id="c741f1b7-d65c-4c59-86b2-7ab961a061d8" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "There is no graded emergencies available in ems2 for the specified date" ++ "-" ++ vars.lastruntime
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="19b1e2c5-1768-4f83-928a-818581fc3d4b" name="sync-gradedEmergenciesToOne-emailFlow" />
+				<logger level="INFO" doc:name="data returned by EMS2 is empty" doc:id="040a45be-38f2-4fd8-aacd-a8f62ec05529" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of the job since data returned by EMS2 for the specified date is empty&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<flow name="sync-gradedEmergenciesToOne-emailFlow" doc:id="5b814f74-c8d7-45b7-8ee2-4c48be358884" >
+		<set-variable value='#[payload]' doc:name="emailAttachment" doc:id="df4d0b73-3388-41a0-95f0-52a3d866d386" variableName="emailAttachment" />
+		<set-variable value='#["INT-335-report.txt"]' doc:name="attachmentName" doc:id="300f0aea-70ec-44e5-a50f-775a7b9e4479" variableName="attachmentName" />
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Ems2One] [Int# 335] [Success]&quot;]" doc:name="emailSubject" doc:id="1833d37e-9672-4650-9fee-1fb8c2318ce3" variableName="emailSubject" />
+		<set-variable value="${email.gradedemergenciestoone.fromaddress}" doc:name="emailFromAddress" doc:id="6fef3eac-555b-4412-96ed-ed2f3c192e81" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.GradedEmergenciesToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="cce3d929-4c06-48b9-ad99-e2e29e395b74" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="9c8451b2-acc2-4b02-89ed-0829ff8e72a6" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/ems2one/gradedemergencies/informative-email.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="7d926aca-2581-42e5-a93d-5342fc8bc388" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="b843ce9a-3c75-4825-a0c8-215d1285e02d" name="sendEmail" />
+	</flow>
+    <sub-flow name="retrieve-gradedemergencies-flow" doc:id="cc9b7a91-e88d-492d-831d-a31787dc599a" >
+        <choice doc:name="Choice" doc:id="4ce1a079-b3f3-48af-9376-f42aa38ef392" >
+            <when expression='#[attributes.queryParams.syncAll == "true"]' >
+                <ee:transform doc:name="get All" doc:id="e71024a1-9498-488d-883f-c22fd5511857" >
+                    <ee:message >
+                        <ee:set-payload resource="dwl/mapping/gradedEmergencies/getAll.dwl" />
+                    </ee:message>
+                    <ee:variables >
+                        <ee:set-variable variableName="execution_time" ><![CDATA[%dw 2.0
+output application/json
+---
+now() as String]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </when>
+            <otherwise >
+                <flow-ref doc:name="Get last execution time" doc:id="7e35bf31-7dd1-4bf5-b6cc-18a51085b660" name="lastTimeOne-flow" />
+                <ee:transform doc:name="Get difference" doc:id="37ecb3f8-423d-47c2-a650-5bc64818a7db" >
+                    <ee:message >
+                        <ee:set-payload resource="dwl/mapping/gradedEmergencies/getDiff.dwl" />
+                    </ee:message>
+                    <ee:variables />
+                </ee:transform>
+            </otherwise>
+        </choice>
+        <set-variable value="#[now() as String]" doc:name="execution_time" doc:id="1de24259-8888-4ec4-8e27-fb9d973e5aab" variableName="execution_time" />
+        <http:request method="POST" doc:name="Request  to sapi retrieve graded emergencies" doc:id="210caae9-4b1c-43e0-96bb-5e95cf533ced" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.ems2.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+            <reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : vars.eventHeaders.'original_client_id' default "",
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.bmsScheduler.config.clientId")
+    
+}]]]></http:headers>
+        </http:request>
+        <ee:transform doc:name="ems2 response" doc:id="9eb0e3f8-7e1f-4718-a0d6-8b79c719188f" >
+            <ee:message />
+            <ee:variables >
+                <ee:set-variable variableName="ems2Response" ><![CDATA[%dw 2.0
+output application/json
+---
+(read(payload)).data.occurrencehistorys map{
+    "WID": $.id,
+    "occurencename": $.occurrencename
+}]]></ee:set-variable>
+                <ee:set-variable variableName="dataForOne" ><![CDATA[%dw 2.0
+output application/json
+---
+(read(payload)).data.occurrencehistorys]]></ee:set-variable>
+				<ee:set-variable resource="dwl/mapping/gradedEmergencies/lastrunOne.dwl" variableName="updateLastRuntime" />
+            </ee:variables>
+        </ee:transform>
+    </sub-flow>
+    <sub-flow name="lastTimeOne-flow" doc:id="720d6faa-2c93-4120-b2a8-dd284115f1ab" >
+        <http:request method="GET" doc:name="Request to object store to retrieve last run time" doc:id="11d5f3ba-7d59-45b0-816a-a611c0c42cb2" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+            <reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+            <http:query-params ><![CDATA[#[output application/java
+---
+{
+    "action": Mule::p('objecstoretypes.gradedEmergenciesToOne.getTime.action'),
+    "objecttype":  Mule::p('objecstoretypes.gradedEmergenciesToOne.getTime.type')
+}]]]></http:query-params>
+        </http:request>
+        <ee:transform doc:name="objectStore response" doc:id="90e62dff-48cf-4725-973a-f8bf1fb65684" >
+            <ee:message >
+                <ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+            </ee:message>
+            <ee:variables >
+                <ee:set-variable resource="dwl/commons/lastUpdateRun.dwl" variableName="lastruntime" />
+            </ee:variables>
+        </ee:transform>
+    </sub-flow>
+</mule>

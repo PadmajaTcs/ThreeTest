@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="workday-business-process-step-update-scheduler" doc:id="e3afea24-3eca-4398-adea-fdac42f4c504" maxConcurrency="1">
+    <scheduler doc:name="workday bp step update scheduler" doc:id="21596cdf-d60c-4655-895e-cb8bf4694e56">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2workday.workdayBpStepUpdate}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="2f1a98aa-9f76-45e6-9a14-ae39563629e6">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="058d895f-2aa2-4774-9efc-9cac486c930e">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.workdayBpStepUpdate as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler workday business process step update" doc:id="ec558547-7964-4523-8f77-2b255600e488" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of flow workday business process step update&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be loged in azure table INT1032/1034" doc:id="f518bd11-fa75-4ea5-8c49-844fb25bb2df">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1032/1034",
+	"action": "Sync business process step update from GSM to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/workdayBpStepUpdate/workdayBpStepUpdate.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="7ba9d2c0-706c-409b-ae69-88d70d296d71" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="34cd7052-cf34-4c3b-bb42-1d1f33b067e4" name="azurestorageFlow"/>
+        <flow-ref doc:name="workday business process step update flow reference" doc:id="17b2d168-b6a2-4a91-871f-bd988828c046" name="workday-business-process-step-update-subflow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler workday business process step update" doc:id="494064f7-c826-47e0-8100-7e25da98e87b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Workday business process step update because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end scheduler workday business process step update" doc:id="9010e331-6d45-4016-a12f-892221e9b864" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of flow Scheduled Workday business process step&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="workday-business-process-step-update-subflow" doc:id="cc30dd1f-980d-4d86-9540-25589d4b3b7b">
+    <logger level="INFO" doc:name="start workday requisition status sub flow" doc:id="6587db44-8490-4441-b96f-48d0c4794bb3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start workday business process step update sub flow&quot; &#10;}]"/>
+    <set-variable value="${integrationId.1032}" doc:name="integration id" doc:id="cab0f75b-84a5-4f7d-be1f-284132a7095b" variableName="intId"/>
+    <http:request method="POST" doc:name="request to papi bms core" doc:id="f123ceed-2811-41e5-ba8d-c1a500812c87" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.workdayBpStepUpdate.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[output application/json
+---
+[]]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end workday requisition status sub flow" doc:id="7c504ead-8c91-474e-862b-4467179f4551" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End workday business process step sub flow&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

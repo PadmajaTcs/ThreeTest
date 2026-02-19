@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="generic-get-integration-result-and-audit-files" doc:id="bb508b50-a2ef-445f-865a-57a6d8a94f1f" >
+		<ee:transform doc:name="set batchId, intId, wid" doc:id="8121fdee-4b0b-4d2a-9039-1b944f348d64" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+if(!isEmpty(vars.batchId)) vars.batchId else vars.eventQueryParams.batchId]]></ee:set-variable>
+				<ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+if(!isEmpty(vars.intId)) vars.intId else vars.eventQueryParams.intId]]></ee:set-variable>
+				<ee:set-variable variableName="wid" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.wid]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="workday payload" doc:id="c9ba7a23-98c6-43b7-a1e4-414c1b5180a8" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="wdPayload" ><![CDATA[%dw 2.0
+var intId = vars.intId
+output application/json
+---
+{
+	"transactionName": p("$(intId).transactionName"),
+    "intId": p("$(intId).integrationId"),
+    "wdInstanceId": vars.wid,
+    "action": "status"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<until-successful maxRetries="5" doc:name="Until Successful" doc:id="a7b7b71c-c2d4-40d5-a929-5b1083ddb837" millisBetweenRetries="1000">
+				<flow-ref doc:name="Check WD Integration Status" doc:id="3b6c9094-9d1a-40be-aba0-805202fc687a" name="request-sapi-workday-eib-integrations" />
+			</until-successful>
+		<set-variable value="#[payload.status]" doc:name="wdIntegrationStatus" doc:id="ab0b5342-88ce-40cc-8f9d-f60f945d105c" variableName="wdIntegrationStatus"/>
+		<choice doc:name="Choice" doc:id="d4227759-991d-4568-a1d7-cac5426ef575" >
+			<when expression='#[payload.status == "Completed" or payload.status == "CompletedWithWarnings" or payload.status == "CompletedWithErrors"]'>
+				<ee:transform doc:name="Upload File Query Params" doc:id="dab46494-7d76-4636-9b9c-81ea8e1eec14">
+			<ee:message>
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload.payload]]></ee:set-payload>
+			</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="queryParams" ><![CDATA[%dw 2.0
+var intId = vars.intId
+output application/java
+---
+{
+	intId: p("$(intId).integrationId"),
+	wid: vars.wid,
+	batchId: vars.batchId
+}]]></ee:set-variable>
+					</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="Push WD Files to Sftp" doc:id="4209e882-e14e-4467-ac7e-c9308442bd4a" name="request-papi-connector-uploadfile" />
+			</when>
+			<when expression='#[payload.status == "error"]'>
+				<raise-error doc:name="Workday error" doc:id="db8de565-1454-4ad4-a16d-460c7f0655bb" type="APP:WORKDAY_ERROR" description="#[payload.error]"/>
+			</when>
+			<when expression='#[payload.status == "Failed" or payload.status == "ApplicationError" or payload.status == "Aborted" or payload.status == "Purged" or payload.status == "Skipped" or payload.status == "Throttled"]'>
+				<raise-error doc:name="Workday error response" doc:id="689b5cef-0841-4f7f-9fa4-1e06ba1ca9be" type="APP:WORKDAY_ERROR" description="#[payload.payload[0].message]"/>
+			</when>
+		</choice>
+	</sub-flow>
+</mule>

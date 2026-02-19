@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- there is a limit to the number of concurrent studio integrations. 
+Do not set the pause or delay for more than 10 minutes.  
+If you do, you risk delaying other more important integrations from running
+read more https://community.workday.com/articles/111703 
+BLP prahl@madisoncollege.edu 5/15/2020 -->
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2020.9">
+        <cc:workday-in id="StartHere" routes-to="Pause">
+            <cc:integration-system name="Pause Business Process">
+        <cloud:param name="Delay-Minutes">
+          <cloud:type>
+            <cloud:simple-type>number</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:numeric>5</cloud:numeric>
+          </cloud:default>
+        </cloud:param>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:async-mediation id="LogMessages" routes-to="ReportStartEndMessage">
+            <cc:steps>
+                <cc:log id="Log" input="variable" input-variable="props['message']" level="info">
+                    <cc:log-message>
+                        <cc:text>@props['message']</cc:text>
+                    </cc:log-message>
+                </cc:log>
+                <cc:cloud-log id="CloudLog" level="info" message="Pause is complete" message-details="Slept for lp.getSimpleData('Delay-Minutes') minutes." output-file-type="HTML"/>
+                <cc:store id="Store" output="variable" output-variable="store.blob" input="variable" input-variable="cloud-log-content" createDocumentReference="true" title="pause.html"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="ReportStartEndMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Delay of' + lp.getSimpleData('Delay-Minutes')"/>
+            <cc:set name="is.message.detail" value="'Complete' "/>
+            <cc:set name="is.document.variable.name" value="'store.blob'"/>
+        </cc:local-out>
+        <cc:async-mediation id="Pause" routes-to="LogMessages">
+            <cc:steps>
+                <cc:eval id="Thread Sleep">
+                    <cc:expression>Thread.currentThread().sleep(lp.getSimpleData('Delay-Minutes') * 60000);</cc:expression>
+                </cc:eval></cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="expenditureencumbrances-process-flow" doc:id="f80311fe-fb8e-4a59-9c9d-6a09f101cf36" >
+		<logger level="INFO" doc:name="Start expenditure encumbrances flow logger" doc:id="d949684b-b0c3-45b2-ace1-d4426ef04153" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start expenditure encumbrances flow&quot; &#10;}]" />
+		<set-variable value="${integrationId.27aa}" doc:name="Integration id" doc:id="66a3c411-0683-4cf8-a080-cdd21536a554" variableName="intId" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;Mule::p("integrationname.referencedata.expenditureencumbrancesreferencedata")]' doc:name="Reference id" doc:id="ad01ff24-18f5-4d2a-b34e-88b3dca79ca4" variableName="integrationid"/>
+		<set-variable value='#[uuid()]' doc:name="Batch id" doc:id="e525fffc-8b5a-4a48-aca4-248612636a6c" variableName="batchId" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.expenditureencumbrances.getTime.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.expenditureencumbrances.getTime.action'),&#10;	&quot;intId&quot;: vars.intId,&#10;	&quot;batchId&quot;: vars.batchId&#10;}]" doc:name="Event query params" doc:id="06d2a9a3-452e-487b-9259-342dcaccadea" variableName="eventQueryParams" />
+		<flow-ref doc:name="Flow reference to objstore" doc:id="c54a9b91-045f-4447-8def-0c2da07240cd" name="retrieve-last-rundateTime-from-os" />
+		<ee:transform doc:name="Store data time" doc:id="bce5ced5-2d11-4a3f-8a62-45765f1eebf2" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="lastRunDate" ><![CDATA[%dw 2.0
+output application/json
+fun timeRunObj(updateRef, timeRef) = {(if (!isBlank(updateRef)) {
+    data: updateRef  }
+else {
+    data: if (!isBlank(timeRef))
+            timeRef 
+        else
+            now() 
+        }
+    )
+}
+---
+timeRunObj(vars.eventQueryParams.lastupdate, payload.objectproperties.lastdatetimerun[0]).data]]></ee:set-variable>
+				<ee:set-variable variableName="currentDateTime" ><![CDATA[%dw 2.0
+output application/json
+---
+now()]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[output application/java &#10;---&#10;{&#10;	"intId" : vars.intId,&#10;	"batchId": vars.batchId,&#10;	"lastRunDate": vars.lastRunDate&#10;}]' doc:name="query params sapi gsm" doc:id="6e6b53df-e2ec-43b8-bca1-17325298a951" variableName="queryParams" />
+		<flow-ref doc:name="Flow reference properties" doc:id="44dfba03-5ab6-4b9a-a0be-5ff99ab56240" name="expenditureencumbrances-flow"/>
+		<flow-ref doc:name="Flow reference batch process" doc:id="50f2f6b6-3105-4e2b-bd25-c8631e21f9b2" name="generic-gsm-to-spm-batch-process" />
+		<logger level="INFO" doc:name="End expenditure encumbrances" doc:id="80c58719-5dce-4763-a4d1-3efc71f0eaf8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Expenditure encumbrances&quot; &#10;}]" />
+	</flow>
+	<sub-flow name="expenditureencumbrances-flow" doc:id="05795400-6eaa-4acd-acf2-cf70d24e08fd" >
+		<logger level="INFO" doc:name="Start expenditure encumbrances" doc:id="88f8503e-aba9-4773-8fa2-e458b5fda99a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	'correlationId': correlationId, &#10;	'payload': &quot;&quot;, &#10;	'message': &quot;Start Expenditure encumbrances&quot;&#10;}]" />
+		<set-variable value="read-stored-procedure-gsm" doc:name="Set gsm flow" doc:id="8e74e250-2544-4955-b551-e65e3b04b497" variableName="gsmFlow"/>
+		<set-variable value="${file::dwl/mapping/gsm2spm/expenditureencumbrances/expenditureencumbrances.dwl}" doc:name="Set mapping logic" doc:id="0c316216-7654-427e-a55c-2d47101ae853" variableName="mappingLogic" />
+		<set-variable value="${file::dwl/mapping/gsm2spm/expenditureencumbrances/errorsmapping.dwl}" doc:name="Set mapping err" doc:id="9e449067-e16a-46d1-a32a-7a462905aa10" variableName="mappingLogicErr" />
+		<set-variable value="${file::dwl/mapping/gsm2spm/expenditureencumbrances/mappingattachment.dwl}" doc:name="Set mapping adds" doc:id="ae2b8237-714f-42ee-a2e6-f5d500058005" variableName="mappingAttachment" />
+		<set-variable value="SPM_Expenditure__c" doc:name="Set object type" doc:id="c280fd18-81ef-4d08-944a-cb08dbb1ff1c" variableName="spmObjectType" />
+		<set-variable value="SPM_ExternalID__c" doc:name="Set spm id" doc:id="5746c872-6cca-47d7-814c-0bbbb2049573" variableName="spmExternalId" />
+		<set-variable value="expenditureencumbrances-update" doc:name="Object update flow" doc:id="f9a546d7-cf24-459f-87d9-5106711e7a2a" variableName="objectStoreUpdateFlow" />
+		<set-variable value='spm' doc:name="Set system name" doc:id="25fff1a7-bb4b-436c-b0ad-a651fb8ccdd5" variableName="systemName"/>
+		<logger level="INFO" doc:name="End expenditure encumbrances" doc:id="9b655067-101f-4e97-a523-290d6e58d02d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Expenditure encumbrances&quot; &#10;}]" />
+	</sub-flow>
+	<flow name="expenditureencumbrances-update" doc:id="27572cca-c71d-490d-9f33-7dfb6d158628" >
+		<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.expenditureencumbrances.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.expenditureencumbrances.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.expenditureencumbrances.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="Set payload request os" doc:id="ac720672-e212-4bd3-be40-dda74fd1dcb2" />
+		<flow-ref doc:name="Update datetime run" doc:id="d1c5d6a9-8c1b-40fd-bf18-fd3e76734295" name="store-last-rundateTime-to-os"/>
+	</flow>
+</mule>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd  ">
+
+	<sub-flow name="exchange-rates-file-processing" doc:id="8b5d09ec-f20c-483e-95fd-48974d8035db" doc:description="flow is documented">
+		<logger level="DEBUG" doc:name="Start Exchange Rates File Result Processing Flow" doc:id="a671b9d4-3d1b-47f3-bae4-61b9bff0bf3a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Exchange Rates File Result Processing Flow&quot; &#10;}]" />
+		<flow-ref doc:name="Decrypt" doc:id="c582a40c-d335-4fbf-bd3c-5ff9a26fed51" name="generic-file-decrypt" />
+		<set-variable value="Exchange rates" doc:name="process" doc:id="43930665-7a82-4395-a878-692da5785c34" variableName="process" />
+		<set-variable value="90 (GSM to ONE)" doc:name="integrationid" doc:id="d08ae92f-45c5-4aa9-935d-8c672e1b62b4" variableName="integrationid" />
+		<flow-ref doc:name="prepare-send-email" doc:id="65dcab8c-fcf8-4210-8285-586b0ede2703" name="prepare-send-email"/>
+<!-- [STUDIO:"log content file"]		<logger level="DEBUG" doc:name="log content file" doc:id="93a8499f-c8d5-467f-8a34-c4e0d320b6a2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Payload contains the decrypted file content&quot; &#10;}]" /> [STUDIO] -->
+		<logger level="DEBUG" doc:name="End Exchange Rates File Result Processing Flow" doc:id="0fcfdee4-14b5-4c2f-9672-38f1722594a8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Exchange Rates File Result Processing Flow&quot; &#10;}]" />
+	</sub-flow>
+
+	<sub-flow name="prepare-send-email" doc:id="b83c7164-7ede-474a-975d-8880ecec3391" doc:description="flow is documented">
+		<logger level="DEBUG" doc:name="Start Exchange Rates File Result Processing Flow" doc:id="1d64b74a-52f0-48bd-bc47-955170f67e94" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Prepare send email&quot; &#10;}]" />
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;:&quot; ++ (vars.process default &quot;&quot;) ++ &quot;] [Informative]&quot;]" doc:name="emailSubject" doc:id="db130244-2f9d-47e9-b12a-eba76dca321a" variableName="emailSubject" />
+		<set-variable value="${email.exchangerates.fromaddress}" doc:name="emailFromAddress" doc:id="34a4bca2-a672-4cc6-8372-74bbb7be2bdf" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="a8249a47-372f-42d4-8804-e8ccc570693d" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="09bbf502-542d-46ae-a8c6-3327e2324c44">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Success",
+	IntegrationID: "n/a",
+	IntegrationAction: "Success file detected on the results folder",
+	Messageinfo: "Success",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+File name:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.run_id_one as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-one-core-hq/implementation/src/main/mule/exchangerates/exchangerates.xml",
+	MessageUniqueId: "a22c3a13-f944-4098-af6a-ce269d21dfa2"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="0988c2d7-d8c1-410e-91b1-778069597382">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="38bb667d-494b-4e00-a007-eea3b5c25f22" name="sendEmail" />
+
+</sub-flow>	
+</mule>

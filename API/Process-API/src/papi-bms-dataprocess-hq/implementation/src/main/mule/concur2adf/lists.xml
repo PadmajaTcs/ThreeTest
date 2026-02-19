@@ -1,0 +1,475 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:aggregators="http://www.mulesoft.org/schema/mule/aggregators" xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:batch="http://www.mulesoft.org/schema/mule/batch" xmlns:vm="http://www.mulesoft.org/schema/mule/vm" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:azure-storage="http://www.mulesoft.org/schema/mule/azure-storage" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/azure-storage http://www.mulesoft.org/schema/mule/azure-storage/current/mule-azure-storage.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd  
+http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd
+http://www.mulesoft.org/schema/mule/aggregators http://www.mulesoft.org/schema/mule/aggregators/current/mule-aggregators.xsd">
+	<flow name="get-lists" doc:id="56b083fa-728f-4506-aa15-a4dc3f751454" maxConcurrency="1">
+		<scheduler doc:name="Scheduler" doc:id="48b871b2-b6b1-476e-86fa-289517278c56" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.lists}" />
+			</scheduling-strategy>
+		</scheduler>
+		<!-- [STUDIO:"INT498,469 Pull Lists from Concur to ADF"]<logger level="INFO" doc:name="INT498,469 Pull Lists from Concur to ADF" doc:id="47bec71b-0573-4155-884a-3eade7ce51f6" /> [STUDIO] -->
+		<ee:transform doc:name="read global property and set a variable" doc:id="d5877884-9fd6-4522-ac32-693907133cc7">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="172aa307-a401-467a-8997-0b361a543872" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.SAPConcur.lists as String == "On"]'>
+				<ee:transform doc:name="extSysQueryParam" doc:id="c8efd10c-d391-4881-807c-dc2de624fa87">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="extSysQueryParam" ><![CDATA[%dw 2.0
+output application/json
+var intId = "469,498"
+---
+{
+	"apiVersion": p('sapi.extsys.properties.' ++ intId ++ '.apiVersion'),
+    "azSubscriptionId": p('sapi.extsys.properties.' ++ intId ++ '.azSubscriptionId'),
+    "azResourceGroupName": p('sapi.extsys.properties.' ++ intId ++ '.azResourceGroupName'),
+    "azDataFactoryName": p('sapi.extsys.properties.' ++ intId ++ '.azDataFactoryName'),
+    "azPipelineName": p('sapi.extsys.properties.' ++ intId ++ '.azPipelineName')
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="trigger adf pipeline" doc:id="b9be0ad8-5fc4-43e0-9fe1-2e5f1b37ebc9" name="request-sapi-extsys-post-pipelineruns" />
+				<flow-ref doc:name="get-concur-token" doc:id="82ac3c8b-f1cd-4f62-9eaa-46a07883a17a" name="get-concur-token" target="token" targetValue='#["Bearer " ++ payload.objectproperties."access_token"[0]]' />
+				<foreach doc:name="For Each" doc:id="120f53d3-5972-43e0-8a2d-b9b1cfabea10" collection="#[vars.globalconfigvariable.SAPConcur.lists]">
+			<ee:transform doc:name="set params" doc:id="6dbfa227-801a-485e-a265-ce91b701ed26">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[]]]></ee:set-payload>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="params"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	path: "/lists/" ++ payload ++ "/children"
+}]]></ee:set-variable>
+					<ee:set-variable variableName="folder"><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<flow-ref doc:name="get-list" doc:id="3674311a-e9d4-4f7b-a959-e86a6efdabb0" name="get-list" />
+			<ee:transform doc:name="prepare SFTP payload" doc:id="4ad0aeab-2cb0-4f46-8a5e-c9514ee44458">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload.list]]></ee:set-payload>
+				</ee:message>
+				<ee:variables>
+					<ee:set-variable variableName="ids"><![CDATA[%dw 2.0
+output application/java
+---
+payload.ids]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<flow-ref doc:name="writeSFTP" doc:id="90635202-975c-4913-8248-cdda1b65dd25" name="write-SFTP" />
+			<ee:transform doc:name="send Ids for batch" doc:id="1795fa37-34df-4ead-8722-365fb50ef4e9">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+vars.ids ++ 
+[
+	token : vars.token,
+	folder: vars.folder
+]]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+			<vm:publish queueName="Items" doc:id="2ef94129-baeb-4bae-bb8a-fbb223819406" config-ref="VM_Config" doc:name="Publish Items queue" />
+			<remove-variable doc:name="Remove Variable ids" doc:id="9467ee08-0626-40f3-8c6d-1db054a520a0" variableName="ids" />
+		</foreach>
+			</when>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="e395f628-5a79-4aa6-aabb-932b88f6d4f8" >
+				<ee:transform doc:name="set error payload for attachment" doc:id="6ac1f28f-4b6d-4f3a-a7d9-270ec7e845b8" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+[{
+    "error": error.description ++ (error.errorMessage.payload..message[-1] default error.errorMessage.payload.error default "")
+}]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<vm:publish queueName="Items_Error" doc:name="Publish Items_Error" doc:id="dee1b542-6b67-4244-90f5-d656d752c84b" config-ref="VM_Config" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="batch-process" doc:id="31fce666-61e6-4d8f-bad3-d4e991c95408" >
+		<vm:listener queueName="Items" doc:id="e3b00f01-7e80-4ca6-999c-9116a756b41f" config-ref="VM_Config" numberOfConsumers="1" doc:name="Items Queue" />
+		<ee:transform doc:name="store token/folder/ids" doc:id="35769917-c6a2-4150-8462-1852f42a5799" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+payload[0 to -3]]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="token" ><![CDATA[%dw 2.0
+output application/java
+---
+payload[-2].token]]></ee:set-variable>
+				<ee:set-variable variableName="folder" ><![CDATA[%dw 2.0
+output application/java
+---
+payload[-1].folder]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="d9c7710d-d4ae-47b9-ab7e-4c6d80279a99" >
+			<when expression="#[!isEmpty(payload)]">
+				<batch:job jobName="ItemsBatch" doc:id="a5385f2f-dd89-4682-8d52-289db6804fe6" maxFailedRecords="-1" schedulingStrategy="ROUND_ROBIN" blockSize="200" maxConcurrency="5">
+			<batch:process-records>
+				<batch:step name="Batch_Step" doc:id="379feb42-8746-4080-a122-b1d995234b21" acceptPolicy="ALL">
+					<ee:transform doc:name="set params" doc:id="902cb036-acab-41cc-aa75-82bc6579d574">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+[]]]></ee:set-payload>
+						</ee:message>
+						<ee:variables>
+							<ee:set-variable variableName="params"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	path: "/lists/" ++ vars.folder ++"/items/" ++ payload ++ "/children",
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="get-list" doc:id="98d3d303-a4b1-4c7f-9b8d-14b92252c2b4" name="get-list" />
+					<batch:aggregator doc:name="Batch Aggregator" doc:id="e3dd2d68-ab55-4215-85eb-cef4e550c27d" size="200" preserveMimeTypes="true">
+						<ee:transform doc:name="levelIds" doc:id="b4bbaa6c-bc08-4d28-ab0c-9e30560207ec">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+flatten(payload.list)]]></ee:set-payload>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="ids"><![CDATA[%dw 2.0
+output application/java
+---
+if (!isEmpty(flatten(payload.ids)))
+(flatten(payload.ids)) ++ 
+[
+	token : vars.token,
+	folder: vars.folder
+]
+else null]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<flow-ref doc:name="writeSFTP" doc:id="12f64017-9142-4159-af41-f673f3c55ac7" name="write-SFTP" />
+						<choice doc:name="Choice" doc:id="b73a1ae6-0350-4c10-94da-ae9e564ba4c9">
+							<when expression="#[!isEmpty(vars.ids)]">
+								<vm:publish queueName="Items" doc:id="adc8fd10-f618-464b-8742-1c361eb6898f" config-ref="VM_Config" doc:name="Items Queue">
+									<vm:content><![CDATA[#[vars.ids]]]></vm:content>
+								</vm:publish>
+							</when>
+						</choice>
+						<remove-variable doc:name="Remove Variable" doc:id="ccf5c828-837f-4bcc-a494-c63096ae4b54" variableName="ids" />
+					</batch:aggregator>
+				</batch:step>
+				<batch:step name="Batch_Step_Errors" doc:id="a0eec80d-369b-445a-99a4-a1c23e091241" acceptPolicy="ONLY_FAILURES">
+					<ee:transform doc:name="catch errors" doc:id="8ecb48c4-d2f1-4c55-8552-1f16944d516e">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	error:Batch::getStepExceptions()[0].message, 
+}]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+					<batch:aggregator doc:name="Batch Aggregator" doc:id="519ac5a2-6a63-4d34-b962-9d178d1fc419" preserveMimeTypes="true" size="200">
+						<ee:transform doc:name="set queue message" doc:id="8d89b158-01d1-4487-8b6e-89c1362d9649" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+								<vm:publish doc:name="Publish Items_Error" doc:id="9f4a7405-aead-4122-a0eb-fcaa43ac24b4" config-ref="VM_Config" queueName="Items_Error" />
+					</batch:aggregator>
+				</batch:step>
+			</batch:process-records>
+		</batch:job>
+			</when>
+		</choice>
+	</flow>
+	<sub-flow name="get-list" doc:id="bd763967-c359-455b-bf67-c5d733e02352" >
+		<choice doc:name="Choice" doc:id="f25a2a56-4d9d-4477-af20-dc8e9dfa5530" >
+			<when expression="#[isEmpty(vars.token)]">
+				<logger level="INFO" doc:name="EMPTYTOKEN" doc:id="e61e0fb2-6df9-41d7-9e7a-4dec3f0e77e9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;EMPTYTOKEN&quot; &#10;}]"/>
+			</when>
+		</choice>
+		<http:request method="GET" doc:name="GET list" doc:id="be19eab5-a9c4-42d6-bdcc-7103428f0add" config-ref="HTTP_Request_configuration_list" path="{lists.path}" >
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	Authorization : vars.token
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"lists.path" : "$(vars.params.path)"
+}]]]></http:uri-params>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	page : payload.page default 1
+}]]]></http:query-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="02c274c4-7638-42c8-8082-32a75386e688" >
+			<when expression="#[payload.page.number &lt; payload.page.totalPages]" >
+				<ee:transform doc:name="acc" doc:id="de9c3b46-9e37-43ac-b014-93107aae408e" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+---
+page: payload.page.number + 1]]></ee:set-payload>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="list" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.list default [] ++ payload.content map {
+	id: $.id,
+	shortCode: $.shortCode,
+	parentId: $.parentId,
+	level: $.level,
+	hasChildren: $.hasChildren,
+	isDeleted: $.isDeleted
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="get-list" doc:id="e94df09d-730d-40ec-b8fa-4e46af343da3" name="get-list" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="create ids list and sftp payload" doc:id="79686a43-d5b5-41fb-b498-362d3cc3f56a" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/java
+import * from dw::core::Arrays
+var list = vars.list default [] ++ payload.content map {
+	id: $.id,
+	shortCode: $.shortCode,
+	parentId: $.parentId,
+	level: $.level,
+	hasChildren: $.hasChildren,
+	isDeleted: $.isDeleted
+}
+var idList = (list groupBy $.hasChildren)[true].id
+---
+{
+	list: list,
+	ids: idList default []
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<choice doc:name="Choice" doc:id="cf6b9b5f-af71-4e5c-87e9-6bd29bd79079" >
+					<when expression="#[!isEmpty(vars.list)]" >
+						<remove-variable doc:name="Remove Variable" doc:id="8f149db3-6ebd-4291-be86-ad07f1affce4" variableName="list" />
+					</when>
+				</choice>
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="get-concur-token" doc:id="e3857e5a-edc4-4c6c-9cbd-ee97618e0e3d" >
+		<http:request method="GET" doc:name="get concur token" doc:id="75af6aac-edcb-4641-aa12-c2217dcd5efc" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id": vars.eventHeaders.client_id,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsdataprocess.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsdataprocess.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"objecttype": p("objecstoretypes.concur.type"),
+	"action": p("objecstoretypes.concur.targetSystem")
+}]]]></http:query-params>
+		</http:request>
+	</sub-flow>
+	<sub-flow name="write-SFTP" doc:id="603fa856-11e5-4f53-a91e-cd44c94a62a5" >
+		<choice doc:name="Choice" doc:id="b003f0c3-9cce-4d1a-b1bf-2e0733991cdd" >
+			<when expression="#[!isEmpty(payload)]" >
+				<ee:transform doc:name="create csv" doc:id="71910af3-0ae0-472e-9612-0f2aceb0b97d" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+@StreamCapable()
+input payload application/java
+output application/csv deferred=true,header=false
+---
+payload
+]]></ee:set-payload>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="fileName" ><![CDATA[%dw 2.0
+output application/java
+var worker = p('worker.id') default "111"
+---
+vars.folder ++ "/" ++ "level" ++ payload.level[0] ++ "Ids-worker" ++ worker ++ "-" ++ uuid() ++".csv"]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<round-robin doc:name="Round Robin" doc:id="70677b71-ea8b-4657-a2dd-69650071da99" >
+					<route >
+						<sftp:write doc:id="dbcc03c0-b441-4227-a971-41125f0bdaf5" config-ref="Azure_SFTP_Config_USER1" path="#[vars.fileName]" mode="CUSTOM_APPEND" writeStrategy="CUSTOM" bufferSizeForWriteStrategy="BUFFER_SIZE_16KB" doc:name="Write USER 1" />
+					</route>
+					<route >
+						<sftp:write doc:name="Write USER 2" doc:id="a0335ee8-bd1c-4306-8694-3ce9b25d41f2" config-ref="Azure_SFTP_Config_USER2" path="#[vars.fileName]" mode="CUSTOM_APPEND" writeStrategy="CUSTOM" bufferSizeForWriteStrategy="BUFFER_SIZE_16KB" />
+					</route>
+					<route >
+						<sftp:write doc:name="Write USER 3" doc:id="818bdb61-e168-4058-b949-d20977777af5" config-ref="Azure_SFTP_Config_USER3" path="#[vars.fileName]" mode="CUSTOM_APPEND" writeStrategy="CUSTOM" bufferSizeForWriteStrategy="BUFFER_SIZE_16KB" />
+					</route>
+					<route >
+						<sftp:write doc:name="Write USER 4" doc:id="34a0d50e-dcef-48ce-93cd-06433776fce7" config-ref="Azure_SFTP_Config_USER4" path="#[vars.fileName]" mode="CUSTOM_APPEND" writeStrategy="CUSTOM" bufferSizeForWriteStrategy="BUFFER_SIZE_16KB" />
+					</route>
+				</round-robin>
+			</when>
+		</choice>
+	</sub-flow>
+	<flow name="error-flow" doc:id="64982c8a-1f10-4f23-803f-c73e2ef61ce8">
+		<vm:listener doc:name="Listener" doc:id="69f4c491-a4c7-4cdb-ac3e-17577bc3397b" config-ref="VM_Config" queueName="Items_Error" />
+		<aggregators:time-based-aggregator doc:name="Time based aggregator" doc:id="fe27dd5e-469b-43a8-ab84-7c4c62f29140" name="Aggregate errors" period="30" periodUnit="MINUTES" objectStore="ErrorAggregator_OS">
+		</aggregators:time-based-aggregator>
+	</flow>
+	<flow name="listsFlow" doc:id="81811030-cfd0-40e9-9dee-45a9e9e83dba" >
+		<aggregators:aggregator-listener doc:name="Aggregator listener" doc:id="5ff9f2f9-ef38-42c9-9cb6-99af7e1aed9a" includeTimedOutGroups="true" aggregatorName="Aggregate errors"/>
+		<ee:transform doc:name="read global property and set a variable" doc:id="a68ee8ea-3d11-4970-96bc-7a4c029814a7">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="error send email" doc:id="59e99252-1a37-4b4d-8a5d-a0c34cc46c28" name="error-send-email" />
+	</flow>
+	<sub-flow name="error-send-email" doc:id="815f7006-5438-41b8-b641-b5338b2f9880" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [498,469] [Concur to ADF lists] [Error]&quot;]" doc:name="email subject" doc:id="fd218f33-4b17-49ce-9920-a7279aa414c8" variableName="emailSubject" />
+		<set-variable value="${email.lists.fromAddress}" doc:name="email from address" doc:id="f7478013-d072-4c44-9a0d-21a0d85dd60b" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.listsReport default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="e64b8024-ceec-4f92-8fef-8940e6e656ef" variableName="toAddress" />
+		<set-variable value='#["ListsErrorReport.csv"]' doc:name="attachmentName" doc:id="0fc889bc-9563-4798-921e-97014f37637e" variableName="attachmentName" />
+		<ee:transform doc:name="emailAttachment" doc:id="35d5b1cf-d217-4df0-a84f-d95059ccf2f9" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailAttachment" ><![CDATA[output application/csv header = true
+---
+flatten(payload).error map {
+	"Errors": $
+} ]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="prepare email body" doc:id="97db952e-8441-496b-bb71-9cf37bec9aba" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentDetails" ><![CDATA[%dw 2.0
+output application/json
+var errorDescription = error.errorMessage.payload..message[-1] default error.description
+---
+{
+	notificationCategory: "Error",
+	integrationId: "498,469",
+	integrationAction: "Load concur lists in ADF",
+	messageInfo: "Job has been failed with errors",
+	messageDetails: (errorDescription default ""),
+	transactionDetails: "<strong><u>Transaction details</u>: </strong><br>" 
+	 ++ "<br>Load lists from SAP Concur to ADF",
+	fileName: "/papi-bms-dataprocess-hq/implementation/src/main/mule/concur2adf/lists.xml",
+	messageUniqueId: correlationId
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="1e50b0d0-d84c-4c0d-b658-b809a8f43f09" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContent" ><![CDATA[%dw 2.0
+output text/plain
+/*
+ * 20240623 - satyam pisal - original version - generic email template that can be used across integrations
+ * 20240729 - snehith pabba - Added failed file path
+ * 20250828 - jerome carton - This should be moved to common. I have added the default ApplicationId and added user.name
+ */
+var ApplicationId = if (isEmpty(vars.eventHeaders.'original_client_id'))
+						(vars.eventHeaders.'client_id' default "undefined")
+					else
+						vars.eventHeaders.'original_client_id' default "undefined"
+---
+"Notification Category: <strong>" ++ (vars.emailContentDetails.notificationCategory default "") ++ "</strong><br>
+<br>
+<strong><u>Integration details</u>:</strong><br>
+Integration ID: <strong>" ++ (vars.emailContentDetails.integrationId default "") 
+++ "</strong><br>" ++
+"Integration Action:  <strong>" ++ (vars.emailContentDetails.integrationAction default "") 
+++ "</strong><br><br>"
+++ (vars.emailContentDetails.transactionDetails default "") ++
+"<br>--------------------------------------------------------------<br><br><strong><u>" ++
+(vars.emailContentDetails.notificationCategory default "") ++ " Message</u>:</strong><br>
+" ++ (vars.emailContentDetails.messageInfo default "") 
+++ "<br><br>" ++
+"<strong><u>Details</u>:</strong><br>" ++ (vars.emailContentDetails.messageDetails default "") ++
+"<br><br>--------------------------------------------------------------<br>" ++
+"MessageID: " ++ (vars.emailContentDetails.messageUniqueId default "") ++
+"<br>CorrelationID: " ++ (correlationId default "") ++
+"<br>environment: " ++ Mule::p('mule.env') ++ 
+"<br>File: " ++ (vars.emailContentDetails.fileName default "") ++
+"<br>Application id:" ++ (ApplicationId default "")++
+"<br>System/Personal User:" ++ (p('user.name') default "")++
+"<br>Created on:" ++ now() ++ "<br>"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="082a19c6-a98a-4983-a706-9509feffc5d8" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="request-sapi-extsys-post-pipelineruns" doc:id="19caa3a6-5dc0-4449-a3f9-7c6e45db7384" >
+		<logger level="INFO" doc:name="start post pipeline runs flow" doc:id="0cdd8b1c-ab9c-4bb7-a124-27a27e104883" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start ADF pipeline&quot; &#10;}]" />
+		<http:request method="POST" doc:name="request sapi extsys post pipelineruns" doc:id="b56540eb-740e-4f38-bd01-f752706b770a" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.pipelineRuns.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+{
+	"MSBatchID": uuid()
+}]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsdataprocess.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsdataprocess.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[vars.extSysQueryParam]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="end post pipeline runs flow" doc:id="b6417809-5edf-4e21-aca8-4e75952b1ffd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End ADF pipeline&quot; &#10;}]" />
+	</sub-flow>
+</mule>

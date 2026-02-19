@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="generic-eib-status-flow" doc:id="2cddebdc-2d49-4330-a2d3-683d5ac685b2" >
+		<logger level="INFO" doc:name="start eib generic status logger" doc:id="c1eab3aa-658d-4e21-a410-5a980d78542a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start EIB generic status flow&quot; &#10;}]" />
+		<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.type'),&#10;	&quot;action&quot;: p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.action'),&#10;	&quot;intId&quot;: vars.eventQueryParams.intId&#10;}]" doc:name="event query params" doc:id="d0772e14-e122-473e-b425-475d26b2da29" variableName="eventQueryParams" />
+		<flow-ref doc:name="flow reference to objstore" doc:id="02af4835-c4ed-443b-ad89-ab61992dcaaf" name="objectstore_searchiteminqueue_byparameters" target="objStoreResponse"/>
+		<set-variable value="#[vars.objStoreResponse[0].objectproperties.batchId]" doc:name="batch id from object store" doc:id="bdbbd441-71dd-474a-b3c7-7c54e7ea9a1e" variableName="osBatchId"/>
+		<choice doc:name="check sec scheduler inactive?" doc:id="6dfdef7a-d9fc-4619-9bc1-c8a1aec6d636" >
+			<when expression="#[!(isEmpty(vars.objStoreResponse)== true) and (vars.objStoreResponse[0].objectproperties.secondaryScheduler == 'inactive')]">
+				<choice doc:name="check eibs status not started for all?" doc:id="c5741fdc-6caa-484c-869f-304050c35da1" >
+					<when expression='#[(sizeOf(vars.objStoreResponse[0].objectproperties.eibs filter (eib) -&gt; eib.eibstatus == "not started")) == (sizeOf(vars.objStoreResponse[0].objectproperties.eibs))]'>
+						<flow-ref doc:name="clear entry from os" doc:id="0cce3028-af3e-4709-b107-fa80924670ce" name="clear-os-entry"/>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="eib failed notification" doc:id="f6b3f3cd-bd47-43dc-bb2d-e68ddf322e68" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;EIB failed notification&quot; &#10;}]" />
+						<ee:transform doc:name="email link" doc:id="3e3f5120-510c-4857-9eb0-109429fc1364" >
+							<ee:message >
+							</ee:message>
+							<ee:variables >
+								<ee:set-variable resource="dwl/mapping/eibGenericStatus/failure_email_link.dwl" variableName="emailLink" />
+							</ee:variables>
+						</ee:transform>
+						<ee:transform doc:name="prepare email body" doc:id="b6d67a6b-20f2-405d-bee7-493b58185727" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable resource="dwl/mapping/eibGenericStatus/email_link_content.dwl" variableName="emailContentDetails" />
+							</ee:variables>
+						</ee:transform>
+						<flow-ref doc:name="send email notification" doc:id="b97baf44-161c-4d60-9230-76cb07ea983e" name="email-trigger-flow" />
+						<flow-ref doc:name="clear entry from os" doc:id="63a154f7-6798-411c-8737-69f40e3eb386" name="clear-os-entry" />
+					</otherwise>
+				</choice>
+			</when>
+			<when expression="#[!(isEmpty(vars.objStoreResponse)== true) and (vars.objStoreResponse[0].objectproperties.secondaryScheduler == 'active')]">
+				<flow-ref doc:name="secondary scheduler active flow" doc:id="3a10b808-935e-43e1-97c7-bc507ac2c362" name="secondary-scheduler-active-flow" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no entry in object store" doc:id="435362ef-8b66-4f76-9935-f3b6f5577616" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no entry in object store&quot; &#10;}]"/>
+			</otherwise>
+			
+</choice>
+		<logger level="INFO" doc:name="end eib generic status logger" doc:id="c5601054-1ae3-4262-a81c-afcf9ed2d360" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End EIB generic status flow&quot; &#10;}]" />
+	</flow>
+	<sub-flow name="secondary-scheduler-active-flow" doc:id="074d9f26-8ab4-4c98-a32d-a275307cd3e5" >
+		<logger level="INFO" doc:name="start secondary scheduler active" doc:id="618d47a5-4cd2-4b92-a550-9bd051ab59bf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start secondary-scheduler-active&quot; &#10;}]"/>
+		<ee:transform doc:name="object store payload" doc:id="4fcd6b75-15c6-46ba-8eac-402b4f110ee7" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/eibGenericStatus/update_counter_to_os.dwl" />
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/eibGenericStatus/update_counter_to_os.dwl" variableName="objStoreResponse" />
+				<ee:set-variable variableName="uid" ><![CDATA[%dw 2.0
+output application/json
+---
+(vars.objStoreResponse[0]).uid]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="flow reference to post objstore" doc:id="350301eb-feb2-416c-8793-dbd00ee3f84a" name="objectstore_additeminqueue" />
+		<choice doc:name="retry exhuasted?" doc:id="405a4af5-0bdd-4c71-83b4-760b53f3e24b" >
+			<when expression="#[vars.objStoreResponse.objectproperties.counter &gt; 8]">
+				<logger level="INFO" doc:name="retry exhausted" doc:id="caa8946b-f3f4-465e-b09a-93456e47ba72" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;retry exhausted for counter&quot; &#10;}]" />
+				<ee:transform doc:name="prepare email body" doc:id="c2c0736d-cc16-4116-bbe2-23537398f04f" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/mapping/eibGenericStatus/retry_exhausted_email_content.dwl" variableName="emailContentDetails" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email notification" doc:id="b1257626-91df-4172-9b9c-efa7f06a92df" name="email-trigger-flow" />
+				<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.deletAction'),&#10;	&quot;intId&quot;: vars.eventQueryParams.intId,&#10;	&quot;propertyvalue&quot;: vars.uid,&#10;	&quot;propertyname&quot;: &quot;uid&quot;&#10;}]" doc:name="event query params" doc:id="9d72606e-4de0-45bf-94f1-a85a0fedd298" variableName="eventQueryParams" />
+				<flow-ref doc:name="flow reference to clear the entry from objstore" doc:id="5b88df41-e848-4008-b656-3f9330e61b81" name="objectstore_deleteitemfromqueue" />
+			</when>
+			<otherwise >
+				<flow-ref doc:name="call manage eibs flow" doc:id="61ec4351-1262-4255-8324-4ac9b02408f4" name="manage-eibs-flow"/>
+				<choice doc:name="all eibs completed?" doc:id="f8b449c5-55cc-47ca-995e-4d80d16fbb84" >
+					<when expression='#[(sizeOf(vars.objStoreResponse.objectproperties.eibs filter (eib) -&gt; eib.eibstatus == "Completed")) == (sizeOf(vars.objStoreResponse.objectproperties.eibs))]'>
+						<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.deletAction'),&#10;	&quot;intId&quot;: vars.eventQueryParams.intId,&#10;	&quot;propertyvalue&quot;: vars.uid,&#10;	&quot;propertyname&quot;: &quot;uid&quot;&#10;}]" doc:name="event query params" doc:id="92e61897-5f69-4a18-a1dd-77cf5dbe429b" variableName="eventQueryParams" />
+						<choice doc:name="Choice" doc:id="93ff8c71-5986-4b8e-b422-9a01ebe5de27" >
+							<when expression='#[vars.eventQueryParams.intId != "25-2aa"]'>
+								<flow-ref doc:name="flow reference to clear the entry from objstore" doc:id="ec38bcb8-22f7-44d9-85e7-d038fa48fc63" name="objectstore_deleteitemfromqueue" />
+								<ee:transform doc:name="All Eib Completed" doc:id="8cf63d92-90ae-4afb-92dd-2bff73d7d815" >
+									<ee:message >
+										<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"allEibCompleted": true
+}]]></ee:set-payload>
+									</ee:message>
+								</ee:transform>
+								<logger level="INFO" doc:name="all eib completed" doc:id="eadebbe6-8beb-46b8-80f7-62f9c595e239" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload, &#10;'message': &quot;All eibs with Completed status&quot; &#10;}]"/>
+							</when>
+						</choice>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="not all eibs with completed status" doc:id="d7734943-7414-41aa-a9bd-85db176b394a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Not all eibs with Completed status&quot; &#10;}]" />
+					</otherwise>
+				</choice>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end secondary scheduler active" doc:id="6805df67-48db-45e2-9d5c-83224c285712" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end secondary-scheduler-active&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="manage-eibs-flow" doc:id="076516d8-8472-4bce-bf4e-c47786ebbeb6" >
+		<logger level="INFO" doc:name="start manage eibs flow" doc:id="167d67a6-b4d8-4fe8-aefc-c4b2f8512ee9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start manage eibs flow&quot; &#10;}]" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;var processingEib = vars.objStoreResponse.objectproperties.eibs filter ((item, index) -&gt; item.eibstatus == "Processing")&#10;---&#10;{&#10; "wdId": processingEib[0].WDID,&#10; "wdOrder": processingEib[0].order,&#10; "transactionName": processingEib[0].name,&#10; "intId": vars.objStoreResponse.objectproperties.integrationid&#10;}]' doc:name="workday id from os" doc:id="a1654ef0-2c92-41d7-a8b9-b2a946ecabd1" variableName="wdIdOrder"/>
+		<ee:transform doc:name="workday payload" doc:id="a3e42c67-d2ad-4e70-a4c0-1e96251bdb1d" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="wdPayload" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+---
+{
+	"intId": vars.wdIdOrder.intId,
+    "transactionName": lower(vars.wdIdOrder.transactionName),
+	"wdInstanceId": vars.wdIdOrder.wdId
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="wd eib integrations call" doc:id="8d65bdb2-5e5f-4e2b-9596-acdb39b62c17" name="integration-event-request-flow" />
+		<choice doc:name="eib status != processing?" doc:id="e4216ac9-72cd-45f0-a573-725d358904d2" >
+			<when expression='#[!(payload.status2 == "Processing")]'>
+				<ee:transform doc:name="object store payload" doc:id="aac3c87c-1830-42e2-ae63-4a7d5edae6da" >
+					<ee:message >
+						<ee:set-payload resource="dwl/mapping/eibGenericStatus/update_eib_status.dwl" />
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="eibIntegrationStatus" ><![CDATA[payload.status2]]></ee:set-variable>
+						<ee:set-variable resource="dwl/mapping/eibGenericStatus/update_eib_status.dwl" variableName="objStoreResponse" />
+						<ee:set-variable variableName="eibTenant" ><![CDATA[payload.tenant]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="flow reference to post objstore" doc:id="8dd893e7-3789-4cf4-8a7a-c74402c3335b" name="objectstore_additeminqueue" />
+				<choice doc:name="is eib status ==  completed?" doc:id="2483cf4c-2eb6-4694-bcdf-cace4cef1777" >
+					<when expression='#[vars.eibIntegrationStatus == "Completed"]'>
+						<ee:transform doc:name="workday payload" doc:id="c75092d6-3ad3-4133-a01c-ebfe1b4d2338">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="wdPayload"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250704 - ramya shenoy - inital file drafted for INT-24-2-AA+ and INT-25-2-AA+
+ */
+var order = (vars.wdIdOrder.wdOrder) + 1
+var orderFilteredEib = (vars.objStoreResponse.objectproperties.eibs filter ((item, index) -> item.order == order ))
+---
+{
+	"transactionName": lower(orderFilteredEib[0].name),
+ 	"intId": vars.objStoreResponse.objectproperties.integrationid
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+						<choice doc:name="no more eibs?" doc:id="1fe338bb-552a-469c-8c5a-df755800957e">
+							<when expression="#[vars.wdPayload.transactionName != null]">
+								<flow-ref doc:name="launch integration event requests" doc:id="1b508b54-4774-46d5-8a72-d3e5fbe7ccf2" name="integration-event-request-flow" />
+								<ee:transform doc:name="object store payload" doc:id="2ec42a32-69a2-4e89-aaf6-33f4f7ad59d9">
+					<ee:message>
+										<ee:set-payload resource="dwl/mapping/eibGenericStatus/update_status_to_processing.dwl" />
+					</ee:message>
+					<ee:variables>
+										<ee:set-variable resource="dwl/mapping/eibGenericStatus/update_status_to_processing.dwl" variableName="objStoreResponse" />
+					</ee:variables>
+				</ee:transform>
+								<flow-ref doc:name="flow reference to post objstore" doc:id="64e7f036-0261-413b-8769-182166d79fdd" name="objectstore_additeminqueue" />
+							</when>
+							<otherwise >
+								<logger level="INFO" doc:name="no more eibs process" doc:id="df4de47d-2f83-4a70-98e1-d8cdbce0dcb6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No more Eibs to process&quot; &#10;}]" />
+							</otherwise>
+						</choice>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="eib integration status is not completed" doc:id="9fb75839-08e3-4667-8494-b30dbb65c365" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;EIB integration status is other than Processing/Completed&quot; &#10;}]" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="eib integration status is still processing" doc:id="33d8c3e8-8f6b-43aa-9a70-2806f4a7b4d4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;EIB integration status is still processing&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end manage eibs flow" doc:id="44462c63-4af5-46ec-b768-af31d1afe22a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end manage eibs flow&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="clear-os-entry" doc:id="c0ede59e-5fd4-4977-b516-20cf8544b75b" >
+		<ee:transform doc:name="uid" doc:id="294d1ba5-2c15-4014-824d-3e0ae584c9ca">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="uid"><![CDATA[%dw 2.0
+output application/json
+/*
+	* 20250710 - ramya shenoy - initial file drafted for INT-24-2-AA+ and INT-25-2-AA+
+*/
+---
+((vars.objStoreResponse filter((item) -> item.uniquekey == vars.eventQueryParams.intId))[0]).uid]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value="#[%dw 2.0&#10;output application/java&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.' ++ vars.eventQueryParams.intId ++ '.getObject.deletAction'),&#10;	&quot;intId&quot;: vars.eventQueryParams.intId,&#10;	&quot;propertyvalue&quot;: vars.uid,&#10;	&quot;propertyname&quot;: &quot;uid&quot;&#10;}]" doc:name="event query params" doc:id="4119adea-3d7a-4907-aaa8-65d7f754e044" variableName="eventQueryParams" />
+		<flow-ref doc:name="flow reference to clear the entry from objstore" doc:id="c9cdfdf7-f9d2-4121-ab11-eaab038b4322" name="objectstore_deleteitemfromqueue" />
+	</sub-flow>
+</mule>

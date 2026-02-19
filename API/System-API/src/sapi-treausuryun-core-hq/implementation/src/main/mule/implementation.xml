@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="subFlow_sapi" doc:id="c438ef33-073d-4f0f-8764-bc28dbd8c5e4" >
+		<logger level="INFO" doc:name="Logger" doc:id="a74d2169-a264-478a-9e2c-63df818dc80d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;SUBFLOW  REST treausury.un.org&quot; &#10;}]" />
+		<http:request method="GET" doc:name="GET treausury.un.org xml" doc:id="678fd5dd-95cf-4294-b027-43f4f251bfa4" config-ref="HTTP_Request_OperationalRates" path="${secure::externalApiConfig.path}">
+			<reconnect count="3" />
+		</http:request>
+		<ee:transform doc:name="Transform Message" doc:id="050a602f-dc60-444b-af37-52ac767dd0bc" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json duplicateKeyAsArray=true
+---
+{
+  status: "200",
+  response: 
+  	payload.UN_OPERATIONAL_RATES_DATASET.*UN_OPERATIONAL_RATES map {
+  		un_operational_rates: {
+  			abbrv_name: $.abbrv_name,
+  			name: $.name,
+  			f_curr_code: $.f_curr_code,
+            eff_date: $.eff_date,
+            rate: $.rate,
+            abclist: $.abclist
+  		}
+  	}
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="ddd0aedd-de07-4953-9b3b-4b6097ca894c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;END SUBFLOW  REST treausury.un.org&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="subFlow_excludeSHP_USD" doc:id="df97014b-cddc-4123-bc13-25e156f97fad" >
+		<logger level="INFO" doc:name="Logger" doc:id="b1eb82fc-b1aa-4718-8b15-a43250b64d83" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;SUBFLOW Remove Duplicate and USD&quot; &#10;}]" />
+		<ee:transform doc:name="Transform Message" doc:id="b3b8c0dc-87c4-46bd-b960-4d0337026a7c" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+
+var list = payload.response
+
+---
+{
+  "status": "200",
+  "response": list distinctBy $.un_operational_rates.f_curr_code
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="15ba7ef7-a99c-45ca-b6a1-5dc02c2d7e87" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;REMOVE DUPLICATE&quot; &#10;}]" />
+		<ee:transform doc:name="Transform Message" doc:id="2bd5694d-8dfd-4384-b3d5-9861e5485708" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+var list = payload.response
+
+---
+{
+  "status": "200",
+  "response": list filter not (contains($.un_operational_rates.f_curr_code,'SHP'))
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="ce47826f-597f-4d51-999f-221429173d2b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;REMOVE SHP&quot; &#10;}]" />
+		<ee:transform doc:name="Transform Message" doc:id="80e503c6-24a0-4dd6-bf7d-ed5050de8f2c" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+var list = payload.response
+
+---
+{
+  "status": "200",
+  "response": list filter not (contains($.un_operational_rates.f_curr_code,'USD'))
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="d9ecaff2-5b7b-41a4-9b6a-cdecb9e34092" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;REMOVE USD&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Logger" doc:id="576c81db-ec72-46a5-a049-6b35b22a00ca" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;END SUBFLOW Remove Duplicate and USD&quot; &#10;}]" />
+	</sub-flow>
+</mule>

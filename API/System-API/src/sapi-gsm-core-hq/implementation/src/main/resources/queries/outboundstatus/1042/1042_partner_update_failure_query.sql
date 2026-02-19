@@ -1,0 +1,5 @@
+UPDATE XXPRT_SUPPLIER_DET_ONE_OB_STG 
+   SET STATUS_FLAG = 'F',
+       ERROR_MESSAGE = ERROR_MESSAGE || :errorDescription  
+ WHERE BATCH_ID = :batchId
+ AND VENDOR_NAME = :partnerName

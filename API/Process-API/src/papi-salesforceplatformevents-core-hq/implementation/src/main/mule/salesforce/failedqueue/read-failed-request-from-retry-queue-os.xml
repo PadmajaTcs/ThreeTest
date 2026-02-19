@@ -1,0 +1,488 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:tracking="http://www.mulesoft.org/schema/mule/ee/tracking" xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns:tracing="http://www.mulesoft.org/schema/mule/tracing" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/tracing http://www.mulesoft.org/schema/mule/tracing/current/mule-tracing.xsd http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd http://www.mulesoft.org/schema/mule/ee/tracking http://www.mulesoft.org/schema/mule/ee/tracking/current/mule-tracking-ee.xsd">
+  <!-- [STUDIO:"read-failed-request-from-retry-queue-object-store"]	<flow name="read-failed-request-from-retry-queue-object-store" doc:id="f3ce43f0-659d-4941-96d1-0cb23bf7344f" >
+		<scheduler doc:name="Scheduler" doc:id="925f87e5-c906-40f5-aa06-77493a40a31e" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="5" timeUnit="MINUTES"/>
+			</scheduling-strategy>
+		</scheduler>
+		<logger level="INFO" doc:name="Start" doc:id="1addef97-8fe3-4e4d-91ed-ed453ea902f0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start processing of Salesforce Failed Queue&quot; &#10;}]" />
+		<os:retrieve-all-keys doc:name="Get all SF event Keys from failed queue" doc:id="a050436e-f871-480b-ac45-8d86051fea14" target="allFailedSfEventKeys" objectStore="salesforceFailedRequestsQueue"/>
+		<logger level="INFO" doc:name="Failed Queue Size" doc:id="36b526c2-6ef3-4b29-8145-e82a2f776747" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed Queue Size: &quot; ++ sizeOf(vars.allFailedSfEventKeys) &#10;}]" />
+		<foreach doc:name="Loop through all event keys in the failed queue" doc:id="5eba7e82-9bc1-4b83-a00e-a62ac4085e97" collection="#[vars.allFailedSfEventKeys]">
+			<os:retrieve doc:name="Retrieve Stored Event Data from Failed Queue" doc:id="589d93dd-4949-4178-bdbc-f22d9e8a14d5" key="#[payload]" objectStore="salesforceFailedRequestsQueue" target="originalMessageInFailedQueue"/>
+			<tracing:with-correlation-id doc:name="CorrelationID with SF event ID + retry number" doc:id="49869961-5699-4bf8-960d-696a20b8a65a" correlationId='#[(vars.originalMessageInFailedQueue.retries as String ++ "-r-" ++ vars.originalMessageInFailedQueue.originalPayload.data.event.replayId as String) default vars.originalMessageInFailedQueue.originalPayload.data.event.replayId]'>
+			
+			<logger level="INFO" doc:name="Which event being retried and how many times" doc:id="eff34b38-3d5e-43cf-b9a1-c740fd476fe8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Retrying event: &quot; ++ vars.originalMessageInFailedQueue.originalPayload.data.event.EventUuid as String ++ &quot;. Retry #&quot; ++ vars.originalMessageInFailedQueue.retries as String &#10;}]" />
+			<set-payload value="#[vars.originalMessageInFailedQueue.originalPayload]" doc:name="Set Payload to original SF Event" doc:id="ec39f3d2-1f08-428c-92d7-c94437ca4206" />
+			<set-variable value="#[false]" doc:name="isErrorOnProcessingEvent = false" doc:id="c68a8120-4d5f-4bb6-aaf7-068243060be1" variableName="isErrorOnProcessingEvent" />
+			<try doc:name="Try" doc:id="034d34a2-e30b-4b44-9976-c89a805979a7" >
+				<flow-ref doc:name="Process request from event" doc:id="08b052f8-4a08-43d7-8718-b34a9b346509" name="process-request-from-salesforce-event" />
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="75276e63-f8b1-48ca-ac0b-3d17edc9ff80" >
+						<logger level="INFO" doc:name="Error processing event from Failed Queue" doc:id="ad4fa31e-9a60-4281-8fbd-d171f69dd93c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error processing an event from Failed Queue&quot; &#10;}]" />
+						<ee:transform doc:name="Update number of retries" doc:id="94200f9f-ebbe-4deb-b4b4-2d406f57ddf2">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="originalMessageInFailedQueue"><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+{
+	retries: vars.originalMessageInFailedQueue.retries + 1,
+	originalPayload: vars.originalMessageInFailedQueue.originalPayload
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value="#[true]" doc:name="isErrorOnProcessingEvent = true" doc:id="33b15923-16c9-4720-8510-61dd989713c7" variableName="isErrorOnProcessingEvent"/>
+					</on-error-continue>
+				</error-handler>
+			</try>
+			<choice doc:name="Process success and failure cases" doc:id="c02105d8-15f8-48a4-8d3e-517f12f89058" >
+				<when expression="#[vars.isErrorOnProcessingEvent and (vars.originalMessageInFailedQueue.retries &gt; vars.globalconfigvariable.Schedulers.SF.maxRetriesPerEventFailure as Number)]">
+					<logger level="INFO" doc:name="Failed event processing. Retry max reached. Removing from queue" doc:id="f6dadb74-4abd-4087-91b4-b344122b151c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Event processing failed on retry. Reached max retry attempts (&quot; ++ vars.globalconfigvariable.Schedulers.SF.maxRetriesPerEventFailure ++ &quot;). Informing source system of error.&quot; &#10;}]" />
+					<ee:transform doc:name="Payload for Exception Log in SF" doc:id="924c1aa0-f57d-4974-bb2e-4e5f66f2386f">
+						<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	DebugLevel__c: "ERROR",
+	Type__c: "",
+	Message__c: "",
+	IntegrationPayload__c: write(vars.originalMessageInFailedQueue.originalPayload, "application/json"),
+	SourceMethod__c: vars.originalMessageInFailedQueue.originalPayload.data.payload.SPM_EventType__c as String,
+	ReferenceInfo__c: "EventId: " ++ vars.originalMessageInFailedQueue.originalPayload.data.event.EventUuid as String
+}]]></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+					<logger level="INFO" doc:name="Start REST Call" doc:id="ee646143-06dd-4843-b3f8-ad1b2be36413" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call&quot; &#10;}]" />
+					<http:request method="POST" doc:name="Add Entry in Exception Log in SF" doc:id="2f72a713-41d9-46b0-9e23-c4644b4c15a5" config-ref="HTTP_Request_configuration_SAPI_Salesforce" path="/exceptionlog">
+						<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+						<http:uri-params><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	salesforceObjectId : vars.salesforceObjectId
+}]]]></http:uri-params>
+					</http:request>
+					<logger level="INFO" doc:name="End REST Call" doc:id="b4731265-7175-49fe-a5a5-ff5192f2d8c0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call&quot; &#10;}]" />
+					<flow-ref doc:name="Remove SF event from Failed Queue" doc:id="77c09ff7-dc7b-4e45-96c3-cd22f5bf8ec6" name="remove-sf-event-from-failed-queue" />
+					<set-variable value="#[p('salesforceEvents.integrationStatus.error')]" doc:name="statusOfIntegration = error" doc:id="049348a6-0aff-45c2-ba91-b7639b2b74a1" variableName="statusOfIntegration" />
+					<flow-ref doc:name="Inform SF source of Integration Status" doc:id="1815e683-75a9-4861-a196-65dc6bd2c6e5" name="inform-source-of-integration-status" />
+				</when>
+				<when expression="#[vars.isErrorOnProcessingEvent and (vars.originalMessageInFailedQueue.retries &lt;= vars.globalconfigvariable.Schedulers.SF.maxRetriesPerEventFailure as Number)]">
+					<logger level="INFO" doc:name="Failed event processing. Adding again to Failed Queue" doc:id="532f99cb-12bb-4a36-8495-91783741b4bd" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Event processing failed on retry. Adding again to Failed Queue. Retries: &quot; ++ vars.originalMessageInFailedQueue.retries as String &#10;}]" />
+					<set-variable value="#[vars.originalMessageInFailedQueue.retries]" doc:name="numberOfRetries" doc:id="8c6183b4-0bf1-4e42-b7a8-44e1da659884" variableName="numberOfRetries" />
+					<set-variable value="#[vars.originalMessageInFailedQueue.originalPayload]" doc:name="originalSalesforceEventPayload" doc:id="c99af2d8-791d-4a9f-8774-b0413734f43b" variableName="originalSalesforceEventPayload"/>
+					<flow-ref doc:name="Update event on Failed Event queue" doc:id="7a685d63-f5aa-4012-a6b4-a03a3f0ad22c" name="add-failed-request-to-retry-queue-os" />
+				<set-variable value="#[p('salesforceEvents.integrationStatus.inProgress')]" doc:name="statusOfIntegration = In Progress" doc:id="77dccf67-e38b-4784-88e4-7c97e0de9374" variableName="statusOfIntegration"/>
+					<flow-ref doc:name="Inform SF source of Integration Status" doc:id="5ae5b94f-2d02-472b-ae99-55faec2aae05" name="inform-source-of-integration-status" />
+				</when>
+				<otherwise >
+					<logger level="INFO" doc:name="Event successfully recovered and processed from Failed Queue" doc:id="0335b402-47b0-4278-a14c-969eb442db2e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Event successfully recovered and processed from Failed Queue. Removing from Failed Queue&quot; &#10;}]" />
+					<flow-ref doc:name="Remove SF event from Failed Queue" doc:id="4bc0a759-b10c-480e-b65f-fb2e5a3b2cb9" name="remove-sf-event-from-failed-queue"/>
+				</otherwise>
+			</choice>
+			</tracing:with-correlation-id>
+		</foreach>
+		<logger level="INFO" doc:name="End" doc:id="4cada667-d091-4dd3-9977-4f951b00a63c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End processing of Salesforce Failed Queue&quot; &#10;}]" />
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"remove-sf-event-from-failed-queue"]	<sub-flow name="remove-sf-event-from-failed-queue" doc:id="11907e5f-615b-4241-b28f-bedf428f4c73" >
+		<os:remove doc:name="Remove SF event from Failed Queue" doc:id="1a53c2cb-56e1-43a2-9132-7fb572bced0d" objectStore="salesforceFailedRequestsQueue" key="#[vars.originalMessageInFailedQueue.originalPayload.data.event.EventUuid]" />
+	</sub-flow> [STUDIO] -->
+  <flow name="read-failed-request-from-retry-queue-object-store" doc:id="f3ce43f0-659d-4941-96d1-0cb23bf7344f" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="925f87e5-c906-40f5-aa06-77493a40a31e">
+      <scheduling-strategy>
+        <fixed-frequency frequency="15" timeUnit="MINUTES" startDelay="7"/>
+      </scheduling-strategy>
+    </scheduler>
+    <logger level="INFO" doc:name="Start" doc:id="1addef97-8fe3-4e4d-91ed-ed453ea902f0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start processing of Salesforce Failed Queue&quot; &#10;}]"/>
+    <ee:transform doc:name="Read global properties" doc:id="33505790-9dd1-41ba-843f-d360bc37048c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="e30b2114-b063-4a3d-8c22-91bf125a2b28">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SF.retryqueue as String == &quot;On&quot;]">
+        <ee:transform doc:name="Build info to be loged in Azure Table/maxRetries" doc:id="22d7cbda-bc5c-4d3d-806c-e11f68f7048d">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "SFRETRYQUEUE",
+	"action": "Salesforce Retry Queue",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/failedqueue/read-failed-request-from-retry-queue-os.xml",
+	"message": ""
+}]]></ee:set-variable>
+            <ee:set-variable variableName="maxRetries"><![CDATA[%dw 2.0
+import isNumeric from dw::core::Strings
+output application/java
+---
+if (isNumeric(vars.globalconfigvariable.Schedulers.SF.maxRetriesPerEventFailure))
+vars.globalconfigvariable.Schedulers.SF.maxRetriesPerEventFailure as Number
+else 3]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="b9877ed6-6a62-4af5-a6de-b732c2064557" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="edc9123c-7e0c-46fc-8356-bf4959200e61" name="azurestorageFlow"/>
+        <http:request method="GET" doc:name="Get papi bms object store" doc:id="f025a747-d8ab-4989-8b63-eb88c27eea7c" config-ref="HTTP_Request_configuration_PAPI_BMS_Core" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+          <http:query-params><![CDATA[#[output application/java
+---
+{
+	objecttype : "salesforceFailedRequests"
+}]]]></http:query-params>
+        </http:request>
+        <ee:transform doc:name="Set data parameters" doc:id="ac83e78a-1000-4faf-8327-dfa369612d61">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="systemNameIntegration"><![CDATA[if(!isBlank(vars.systemNameIntegration)) vars.systemNameIntegration else payload.objectproperties[0].systemName]]></ee:set-variable>
+            <ee:set-variable variableName="integrationId"><![CDATA[if(!isBlank(vars.integrationId)) vars.integrationId else payload.objectproperties[0].intId]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <logger level="INFO" doc:name="Failed Queue Size" doc:id="36b526c2-6ef3-4b29-8145-e82a2f776747" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed Queue Size: &quot; ++ sizeOf(payload) &#10;}]"/>
+        <foreach doc:name="Loop through all event keys in the failed queue" doc:id="5eba7e82-9bc1-4b83-a00e-a62ac4085e97" collection="#[payload]">
+          <set-variable value="#[payload.uid]" doc:name="Store uid for delete from OS" doc:id="79d8d874-1e7f-40b3-8c27-13316b207f41" variableName="osUid"/>
+          <set-variable value="#[payload.objectproperties]" doc:name="originalMessageInFailedQueue" doc:id="c59631df-9c8a-4cef-9345-615e370b9312" variableName="originalMessageInFailedQueue"/>
+          <tracing:with-correlation-id doc:name="CorrelationID with SF event ID + retry number" doc:id="49869961-5699-4bf8-960d-696a20b8a65a" correlationId="#[(vars.originalMessageInFailedQueue.retries as String ++ &quot;-r-&quot; ++ vars.originalMessageInFailedQueue.originalPayload.data.event.replayId as String) default vars.originalMessageInFailedQueue.originalPayload.data.event.replayId]">
+            <logger level="INFO" doc:name="Which event being retried and how many times" doc:id="eff34b38-3d5e-43cf-b9a1-c740fd476fe8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Retrying event: &quot; ++ vars.originalMessageInFailedQueue.originalPayload.data.event.EventUuid as String ++ &quot;. Retry #&quot; ++ vars.originalMessageInFailedQueue.retries as String &#10;}]"/>
+            <set-variable value="#[vars.originalMessageInFailedQueue.emailData]" doc:name="emailData" doc:id="b8bcaa88-4315-4fd4-bbd3-7f1a5dedf0db" variableName="emailData"/>
+            <set-payload value="#[vars.originalMessageInFailedQueue.originalPayload]" doc:name="Set Payload to original SF Event" doc:id="ec39f3d2-1f08-428c-92d7-c94437ca4206"/>
+            <set-variable value="#[false]" doc:name="isErrorOnProcessingEvent = false" doc:id="c68a8120-4d5f-4bb6-aaf7-068243060be1" variableName="isErrorOnProcessingEvent"/>
+            <set-variable value="#[%dw 2.0&#10;import * from dwl::salesstatus&#10;output application/json&#10;---&#10;reqStructureSales(payload)]" doc:name="salesforceOfIntegrationStatus" doc:id="664f5327-98aa-414f-8590-cd17986161c1" variableName="salesforceOfIntegrationStatus"/>
+            <try doc:name="Try" doc:id="034d34a2-e30b-4b44-9976-c89a805979a7">
+              <flow-ref doc:name="Process request from event" doc:id="08b052f8-4a08-43d7-8718-b34a9b346509" name="process-request-from-salesforce-event"/>
+              <error-handler>
+                <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="75276e63-f8b1-48ca-ac0b-3d17edc9ff80">
+                  <logger level="INFO" doc:name="Error processing event from Failed Queue" doc:id="ad4fa31e-9a60-4281-8fbd-d171f69dd93c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error processing an event from Failed Queue&quot; &#10;}]"/>
+                  <ee:transform doc:name="Update number of retries" doc:id="94200f9f-ebbe-4deb-b4b4-2d406f57ddf2">
+                    <ee:message>
+							</ee:message>
+                    <ee:variables>
+                      <ee:set-variable variableName="originalMessageInFailedQueue"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	retries: vars.originalMessageInFailedQueue.retries + 1,
+	originalPayload: vars.originalMessageInFailedQueue.originalPayload
+}]]></ee:set-variable>
+                    </ee:variables>
+                  </ee:transform>
+                  <set-variable value="#[true]" doc:name="isErrorOnProcessingEvent = true" doc:id="33b15923-16c9-4720-8510-61dd989713c7" variableName="isErrorOnProcessingEvent"/>
+                </on-error-continue>
+              </error-handler>
+            </try>
+            <choice doc:name="Process success and failure cases" doc:id="c02105d8-15f8-48a4-8d3e-517f12f89058">
+              <when expression="#[vars.isErrorOnProcessingEvent and (vars.originalMessageInFailedQueue.retries &gt; vars.maxRetries)]">
+                <logger level="INFO" doc:name="Failed event processing. Retry max reached. Removing from queue" doc:id="f6dadb74-4abd-4087-91b4-b344122b151c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Event processing failed on retry. Reached max retry attempts (&quot; ++ vars.maxRetries ++ &quot;). Informing source system of error.&quot; &#10;}]"/>
+                <ee:transform doc:name="Payload for Exception Log in SF" doc:id="924c1aa0-f57d-4974-bb2e-4e5f66f2386f">
+                  <ee:message>
+                    <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	DebugLevel__c: "ERROR",
+	Type__c: "",
+	Message__c: "",
+	IntegrationPayload__c: write(vars.originalMessageInFailedQueue.originalPayload, "application/json"),
+	SourceMethod__c: vars.originalMessageInFailedQueue.originalPayload.data.payload.SPM_EventType__c as String,
+	ReferenceInfo__c: "EventId: " ++ vars.originalMessageInFailedQueue.originalPayload.data.event.EventUuid as String
+}]]></ee:set-payload>
+                  </ee:message>
+                </ee:transform>
+                <logger level="INFO" doc:name="Start REST Call" doc:id="ee646143-06dd-4843-b3f8-ad1b2be36413" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call&quot; &#10;}]"/>
+                <http:request method="POST" doc:name="Add Entry in Exception Log in SF" doc:id="2f72a713-41d9-46b0-9e23-c4644b4c15a5" config-ref="HTTP_Request_configuration_SAPI_Salesforce" path="${sapi.salesforce.resources.exceptionlog.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+                  <reconnect count="3"/>
+                  <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+                  <http:query-params><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	"systemName": vars.systemNameIntegration,
+	"intId": vars.integrationId
+}]]]></http:query-params>
+                </http:request>
+                <logger level="INFO" doc:name="End REST Call" doc:id="b4731265-7175-49fe-a5a5-ff5192f2d8c0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call&quot; &#10;}]"/>
+                <flow-ref doc:name="Remove SF event from Failed Queue" doc:id="77c09ff7-dc7b-4e45-96c3-cd22f5bf8ec6" name="remove-sf-event-from-failed-queue"/>
+                <try doc:name="Try" doc:id="831bdd47-ee8f-4500-8bf0-6555dd9817aa">
+                  <raise-error doc:name="Raise error" doc:id="555488cf-0ba2-41e0-b827-bf74c25b4d47" type="RETRY:FAILED" description="Inform SF and send email with error"/>
+                  <error-handler>
+                    <on-error-continue enableNotifications="false" logException="false" doc:name="On Error Continue" doc:id="7999c361-86cb-43a7-a36d-c0cc7c008705">
+                      <flow-ref doc:name="Inform SF source of Integration Status" doc:id="1815e683-75a9-4861-a196-65dc6bd2c6e5" name="inform-salesforce-of-integration-status"/>
+                      <flow-ref doc:name="Generic prepare and send email" doc:id="d15bc2a2-d102-41d5-966a-639b9db7ee38" name="genericPrepareAndSendEmail"/>
+                    </on-error-continue>
+                  </error-handler>
+                </try>
+              </when>
+              <when expression="#[vars.isErrorOnProcessingEvent and (vars.originalMessageInFailedQueue.retries &lt;= vars.maxRetries)]">
+                <logger level="INFO" doc:name="Failed event processing. Adding again to Failed Queue" doc:id="532f99cb-12bb-4a36-8495-91783741b4bd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Event processing failed on retry. Adding again to Failed Queue. Retries: &quot; ++ vars.originalMessageInFailedQueue.retries as String &#10;}]"/>
+                <set-variable value="#[vars.originalMessageInFailedQueue.retries]" doc:name="numberOfRetries" doc:id="8c6183b4-0bf1-4e42-b7a8-44e1da659884" variableName="numberOfRetries"/>
+                <set-variable value="#[vars.originalMessageInFailedQueue.originalPayload]" doc:name="originalSalesforceEventPayload" doc:id="c99af2d8-791d-4a9f-8774-b0413734f43b" variableName="originalSalesforceEventPayload"/>
+                <flow-ref doc:name="Update event on Failed Event queue" doc:id="7a685d63-f5aa-4012-a6b4-a03a3f0ad22c" name="add-failed-request-to-retry-queue-os"/>
+              </when>
+              <otherwise>
+                <logger level="INFO" doc:name="Event successfully recovered and processed from Failed Queue" doc:id="0335b402-47b0-4278-a14c-969eb442db2e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Event successfully recovered and processed from Failed Queue. Removing from Failed Queue&quot; &#10;}]"/>
+                <flow-ref doc:name="Remove SF event from Failed Queue" doc:id="4bc0a759-b10c-480e-b65f-fb2e5a3b2cb9" name="remove-sf-event-from-failed-queue"/>
+                <flow-ref doc:name="Inform SF source of Integration Status" doc:id="70e7d396-8c47-4f93-a635-faf37c73ebdb" name="inform-salesforce-of-integration-status"/>
+                <flow-ref doc:name="Generic prepare and send email" doc:id="be314968-37fc-4e91-a3f1-406f5913bc0b" name="genericPrepareAndSendEmail"/>
+              </otherwise>
+            </choice>
+          </tracing:with-correlation-id>
+        </foreach>
+      </when>
+    </choice>
+    <logger level="INFO" doc:name="End" doc:id="4cada667-d091-4dd3-9977-4f951b00a63c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End processing of Salesforce Failed Queue&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="remove-sf-event-from-failed-queue" doc:id="11907e5f-615b-4241-b28f-bedf428f4c73">
+    <logger level="INFO" doc:name="Start deleting event from queue" doc:id="2388d1db-fffe-46b5-98a3-ef389d69302b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start - Deleting event: &quot; ++ vars.originalMessageInFailedQueue.originalPayload.data.event.EventUuid as String  ++ &quot; uid: &quot; ++ vars.osUid ++ &quot;, from Failed Salesforce Event Queue&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Post papi bms object store" doc:id="2e741b7a-fa54-4baa-9733-939e5fca368e" config-ref="HTTP_Request_configuration_PAPI_BMS_Core" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	propertyvalue : vars.osUid,
+	action : "delete"
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End deleting event from queue" doc:id="5d340d3a-aa49-44fc-b637-669950505aea" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End - Deleting event: &quot; ++ vars.originalMessageInFailedQueue.originalPayload.data.event.EventUuid as String  ++ &quot; uid: &quot; ++ vars.osUid ++ &quot;, from Failed Salesforce Event Queue&quot; &#10;}]"/>
+  </sub-flow>
+  <flow name="read-failed-generic-asb-retry-queue-os" doc:id="4e08fdbd-d499-4be2-9fda-68e93de2eaaa" maxConcurrency="1">
+    <scheduler doc:name="Scheduler generic retry" doc:id="063a2c77-f10e-4e32-9118-d237b6c230ab">
+      <scheduling-strategy>
+        <fixed-frequency frequency="${azureServiceBusQueues.objectStore.frequency}" startDelay="${azureServiceBusQueues.objectStore.delay}" timeUnit="MINUTES"/>
+      </scheduling-strategy>
+    </scheduler>
+    <logger level="INFO" doc:name="Start generic retry queue" doc:id="f439c7ca-e874-4259-9335-cd1503b58abb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start processing of object store failed queue&quot; &#10;}]"/>
+    <ee:transform doc:name="Read global properties" doc:id="70689cef-5f23-460e-a095-aa0415b812c1">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Set email parameters" doc:id="79c5bfd4-b8bc-4a20-a288-3da61ec66ac8">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"integrationId": if(!isBlank(payload.intId)) payload.intId else 'genericOs',
+	"fromAddress": vars.globalconfigvariable.Notifications.sendemailDefault.FromAddress default "" as String,
+	"toAddress": vars.globalconfigvariable.Notifications.sendemailDefault.ToAddress default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/failedqueue/read-failed-request-from-retry-queue-os.xml",
+	"MessageUniqueId": "3cc02651-4dfe-4cff-aa01-adb7e8af4bc7"
+}]]></ee:set-variable>
+        <ee:set-variable variableName="queueName"><![CDATA['azureServiceBusQueues.objectStore.genericRetry']]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="7048ec2f-ec4e-4612-9bfa-14eced95c72c">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SF.retryqueue as String == &quot;On&quot;]">
+        <try doc:name="Try" doc:id="c4c9f8ba-034d-4b5e-9250-cd82e37907f9">
+          <flow-ref doc:name="Flow receive event" doc:id="578d16a3-7318-478e-9bb9-2b3d5673f974" name="receive-message-queue"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="945b977c-bd17-4151-ba3c-9c335c383f64" type="AZURE-SERVICE-BUS-MESSAGING:OPERATION_TIMEOUT">
+              <set-payload value="#[&quot;No data inside of queue object store&quot;]" doc:name="Set Payload" doc:id="6354c793-c190-47df-8b2d-cbf388620ec0"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <choice doc:name="Choice" doc:id="f7e1c7c5-79b2-4b8f-a3f0-6688fb7859d4">
+          <when expression="#[!(payload is String)]">
+            <ee:transform doc:name="Azure data  storage" doc:id="3e7a8e36-7c30-4a37-94ef-5c62ac13fcc6">
+              <ee:message>
+					</ee:message>
+              <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "OSRETRYQUEUE",
+	"action": "Salesforce Object Store Retry Queue",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/failedqueue/read-failed-request-from-retry-queue-os.xml",
+	"message": ""
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="Add record in Azure Table" doc:id="d3a1ef28-3641-497e-b9e1-06b77659804b" name="azurestorageFlow"/>
+            <choice doc:name="Choice" doc:id="309c4e0a-4e63-4cee-bc83-b4fb61cc88dc">
+              <when expression="#[payload.action == 'add']">
+                <ee:transform doc:name="Set add object store" doc:id="b2458f46-5d85-4faf-89ea-a26037d91e0b">
+                  <ee:message>
+							</ee:message>
+                  <ee:variables>
+                    <ee:set-variable variableName="flowStore"><![CDATA['add-batchId']]></ee:set-variable>
+                    <ee:set-variable variableName="addQueryOs"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    typeobject: Mule::p('objecstoretypes.$(payload.objectType).postId.typeobject'),
+    uniquekey: Mule::p('objecstoretypes.$(payload.objectType).postId.uniquekey'),
+    objectproperties:
+    {
+        inetgrationid: Mule::p('objecstoretypes.$(payload.objectType).postId.integrationid'),
+        batchId: payload.data.event.EventUuid,
+		data: payload.data
+    }
+}]]></ee:set-variable>
+                  </ee:variables>
+                </ee:transform>
+              </when>
+              <when expression="#[payload.action == 'delete']">
+                <ee:transform doc:name="Set delete object store" doc:id="8568fb00-b32c-4864-8155-a7f45546bd0e">
+                  <ee:message/>
+                  <ee:variables>
+                    <ee:set-variable variableName="flowStore"><![CDATA['remove-batchId']]></ee:set-variable>
+                    <ee:set-variable variableName="removeQueryOs"><![CDATA[output application/java
+---
+{
+	"action": "delete",
+	"propertyvalue": payload.uid
+}]]></ee:set-variable>
+                  </ee:variables>
+                </ee:transform>
+              </when>
+              <otherwise>
+                <raise-error doc:name="Raise error message" doc:id="88ef2df9-743f-419f-8cd2-5979dc18e34a" type="ANY" description="No action specified for storing data object."/>
+              </otherwise>
+            </choice>
+            <try doc:name="Try" doc:id="958147bc-b304-4dfe-95a9-68311a93d546">
+              <flow-ref doc:name="Flow object store" doc:id="f8669a43-500f-4b1f-8fd1-2ce0f3f23d6a" name="#[vars.flowStore]"/>
+              <error-handler>
+                <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="cd5c59ea-a7ca-4ff1-a7e9-097618c83de8">
+                  <flow-ref doc:name="Flow retry failed check" doc:id="21d236b3-8a8c-47b6-96c1-3b2454baec4d" name="retry-failed-request-queue-check-os"/>
+                </on-error-continue>
+              </error-handler>
+            </try>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="End response output" doc:id="b2bfc782-0f4c-4ca9-8503-75fdeb14dbce" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No jobs event to process&quot; &#10;}]"/>
+            <ee:transform doc:name="Response output process" doc:id="1495c8f1-b4a3-4f5d-bb6f-9c7ef3289105">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+"No jobs event to process"]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+          </otherwise>
+        </choice>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="No data to read queue" doc:id="58bab834-7dc0-4461-99ae-da5aa73b0943" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No data to read queue&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="End generic retry queue" doc:id="bd1e8217-4ad8-45c6-9b94-61de169cec72" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End processing of object store failed queue&quot; &#10;}]"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ee52de17-ed0f-4eb0-b997-7a5d767cc8fd">
+        <ee:transform doc:name="Set mail parameters" doc:id="ea203b79-81b2-448c-bf5f-dd724c2fc731">
+          <ee:message>
+			</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"integrationId": if(!isBlank(payload.intId)) payload.intId else 'genericOs',
+	"fromAddress": vars.globalconfigvariable.Notifications.sendemailDefault.FromAddress default "" as String,
+	"toAddress": vars.globalconfigvariable.Notifications.sendemailDefault.ToAddress default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce/failedqueue/read-failed-request-from-retry-queue-os.xml",
+	"MessageUniqueId": "3cc02651-4dfe-4cff-aa01-adb7e8af4bc7"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Flow send email" doc:id="34b1e4a7-8f90-4f26-a23e-16ef13354736" name="genericPrepareAndSendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="retry-failed-request-queue-check-os" doc:id="c93563cf-963d-4cf0-80c7-6a6697770a07">
+    <logger level="INFO" doc:name="Start error processing event failed queue" doc:id="351dfabf-24b7-4529-ab1a-98a1f42857d4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start error processing an event from failed queue&quot; &#10;}]"/>
+    <ee:transform doc:name="Event data message" doc:id="63ee492b-bb53-4de4-9891-963ca935cb8e">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload update {
+	case .count -> payload.count + 1
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="f021e24c-1861-4cf4-8e2b-3358a0eb8f68">
+      <when expression="#[payload.count &gt; (vars.globalconfigvariable.Schedulers.SF.maxRetriesPerEventFailure  as Number)]">
+        <ee:transform doc:name="Set email data   and status" doc:id="41fcfd19-d580-443c-bca8-ce2d302c77f4">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="errorStatus"><![CDATA[true]]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+output application/json
+---
+vars.emailData update {
+    case .transactionDetails! -> "The number of retries was excedeed. Check inside of object store for operation " ++ (payload.action default 'delete or add.')
+    case .integrationId ->  if(!isBlank(payload.intId)) payload.intId else 'genericOs'
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="Flow send email" doc:id="e5b73293-4417-4111-b15e-b597f8b42917" name="genericPrepareAndSendEmail"/>
+      </when>
+      <otherwise>
+        <flow-ref doc:name="Flow send message event " doc:id="98e935b5-1d46-43c0-8e08-ecc1a6b3f9fd" name="send-message-to-queue"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="End error processing event failed queue" doc:id="42009d2f-ac2d-45b0-af95-c4aab6493928" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End error processing an event from failed queue&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

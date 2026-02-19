@@ -1,0 +1,410 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  ">
+  <flow name="clearcheckFlow" doc:id="09871174-488f-4bdd-a0a7-9cc7559484f1">
+    <set-variable value="#[payload]" doc:name="Save Original Payload" doc:id="2c8e7bf8-1a63-4f48-b96c-1adfb099c3b9" variableName="originalPayload"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;/*&#10; * 20241011 - jerome carton - set to In progress&#10; */&#10;var eventID = vars.originalPayload.WDBackgroundCheckID&#10;var statusDate = now() as String {format: &quot;yyyy-MM-dd&quot;}&#10;var statusComment = &quot;Process with oneHR has been initiated&quot; &#10;var statusID = Mule::p(&quot;backgroundcheckIds.Pending&quot;) //db0ab540-b7b4-4bbb-9244-9d2d34fba5e0&#10;---&#10;{&#10;        Background_Check_Data: {&#10;            Event_Reference: {&#10;                ID: eventID&#10;            },&#10;            Background_Check_Status_Data: {&#10;                Status_Date: statusDate,&#10;                Status_Reference: {&#10;                    ID: statusID&#10;                },&#10;                Status_Comment: statusComment&#10;            }&#10;        }&#10;}]" doc:name="set background check to pending" doc:id="d4a534c9-4302-4535-95e3-57a7fbe761f0" variableName="wdClearCheckPayload"/>
+    <flow-ref doc:name="Send result to WD" doc:id="0799b1c3-4e7a-4139-a14f-3752d5c16913" name="wdresultFlow"/>
+    <set-payload value="#[vars.originalPayload]" doc:name="Restore Payload from vars.originalPayload" doc:id="4c510148-a7cf-4f60-98bd-c6316ec24d88"/>
+    <ee:transform doc:name="calculate threshold" doc:id="ad34de66-3dd5-4197-95a6-76a2114214be">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="thresholdvaluefrompayload"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/java
+/*
+ * 20230928 - Carton  Jerome: Read threshold from payload, by default, set it to 80
+ * 20241004 - Jerome Carton: use vars.globalconfigvariable.ClearCheck.AveragMatchingThreshold as default
+ * 20241008 - Aurelia Cadar: added missing import
+ */
+var threshold = vars.globalconfigvariable.ClearCheck.AveragMatchingThreshold default "80"
+---
+if (!isEmpty(payload.AveragMatchingThreshold) and isNumeric(payload.AveragMatchingThreshold))
+    payload.AveragMatchingThreshold as Number
+else 
+    threshold]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="ClearCheckClearanceRequest" doc:id="612d3be9-5995-43eb-bc3c-745b0605a6ab">
+      <ee:message>
+        <ee:set-payload resource="dwl/mapping/clearcheck/clearcheck-clearance-request.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <flow-ref doc:name="clearcheckclearance" doc:id="3b79f25f-0139-43a7-8795-1a858897fdd1" name="request-sapi-extsys-clearcheckclearance"/>
+    <choice doc:name="Choice1" doc:id="4829b991-0b11-49af-9837-39af9ffe8a7e">
+      <when expression="#[payload.ResponseStatus == 400]">
+        <raise-error doc:name="Raise error" doc:id="16aeec8c-5c2e-44ef-b5dc-4f65d5133a8b" type="APP:CLEARCHECK_ERROR" description="#[payload.ResponseMessage]"/>
+      </when>
+    </choice>
+    <!-- [STUDIO:"attachmentName"]		<set-variable value='#["clearcheckdata.txt"]' doc:name="attachmentName" doc:id="fec0ff0f-68a7-47a4-865a-f91aa0e1fb2d" variableName="attachmentName" /> [STUDIO] -->
+    <!-- [STUDIO:"emailAttachment"]		<set-variable value='#[payload]' doc:name="emailAttachment" doc:id="6eb5477d-2e55-49f6-94f4-0f054c3a346f" variableName="emailAttachment" /> [STUDIO] -->
+    <ee:transform doc:name="ChoiceCondition" doc:id="aaf6df2d-9bd7-4a25-b246-9a84f30f2cf0">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="choicecondition"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ * 20230928 - Carton  Jerome: Use threshold from payload
+ * 20260107 - Aurelia Cadar - Updated fields name
+ * 20260114 - Aurelia Cadar - Revert to PascalCase
+ */
+var threshold = (vars.thresholdvaluefrompayload default 80)
+---
+(
+ if ((payload.Subjects filter ((item, index) -> 
+	(item.WeightedAverageMatching >= threshold) and (item.NameMatching >= threshold))) ==[]) 
+	 true 
+ else 
+	 false
+)
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="a6574670-266e-4a36-9365-968b7694b3cf">
+      <when expression="#[vars.choicecondition == true]">
+        <ee:transform doc:name="ClearCheckPassResponse" doc:id="b350f4bd-7095-4989-8aad-47355ac0c5d2">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/clearcheck/clearcheck-response-p.dwl" variableName="payloadresponse"/>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [INT182] [Clear Check] [Success] [To Primary Recruiter]&quot;]" doc:name="emailSubject" doc:id="b17eb526-edcc-476b-9d16-61b33b761e15" variableName="emailSubject"/>
+        <ee:transform doc:name="Prepare email body" doc:id="44baf6b7-af8e-4e92-b9da-526723a1fc52">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20241016 - jerome carton - updated - added all information and removed
+ * 						<br>Request:" ++ (vars.originalPayload.^raw as String) ++ "
+ * 						<br>Response:" ++ (vars.payloadresponse.^raw as String) ++ "
+ * 20250424 - aurelia cadar - removed Integration Event URL
+ */
+var originalPayload = vars.originalPayload
+---
+{
+	notificationcategory: "Success",
+	IntegrationID: "182",
+	IntegrationAction: "ClearCheck",
+	Messageinfo: "Success",
+	MessageDetails: "Overall results: Passed",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Req ID: " ++ (originalPayload.SearchReference default "") ++ "<br>
+Candidate ID: " ++ (originalPayload.RecipientID default "")  ++ "<br>
+Posting Title: " ++ (originalPayload.JobPostingTitle default "") ++ "<br>
+Grade: " ++ (originalPayload.JobGrade default "") ++ "<br>
+<br>
+Requested by:<br>
+First name: " ++ (originalPayload.FirstName default "") ++ "<br>
+Last name: " ++ (originalPayload.LastName default "") ++ "<br>
+email: " ++ (originalPayload.Email	default "") ++ "<br>
+<br>
+Background Check ID:" ++ (originalPayload.WDBackgroundCheckID default "") ++ "<br>",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/clearcheck/clearcheck.xml",
+	MessageUniqueId: "398f6455-4831-403a-9708-9bac748d1ab9"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[Mule::p(&quot;backgroundcheckIds.Passed&quot;) //db0ab540-b7b4-4bbb-9244-9d2d34fba5e0]" doc:name="Set wdstatustobeset to Successfull" doc:id="f5731bc6-9933-44c2-9849-26b1b1c4f53c" variableName="wdstatustobeset"/>
+      </when>
+      <otherwise>
+        <set-variable value="#[[]]" doc:name="SubmitCCResponse" doc:id="1983e3a6-a4ef-40b4-916d-907ebef41398" variableName="submitccresponse"/>
+        <ee:transform doc:name="GroupByContactTeam" doc:id="e2b80fef-8e2c-49e3-b857-d2f49597e292">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ * 20241107 - Aurelia Cadar - Added filter condition to check if NameMatching and AverageMatching are over threshold
+ * 20260107 - Aurelia Cadar - Updated fields name
+ * 20260114 - Aurelia Cadar - Revert to PascalCase
+ */
+---
+(
+  payload.Subjects filter ((item, index) -> (item.ContactTeam != null and item.NameMatching > vars.thresholdvaluefrompayload and item.AverageMatching > vars.thresholdvaluefrompayload) )
+) groupBy (item) -> item.ContactTeam.Name
+]]></ee:set-payload>
+          </ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="SearchId"><![CDATA[%dw 2.0
+output application/json
+---
+payload.SearchId
+]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <foreach doc:name="For Each" doc:id="16de9d37-69e7-4eed-b712-d11b0ecdfbd4">
+          <ee:transform doc:name="SubmitClearCheckVrRequest" doc:id="0140c8d8-f206-4ecf-9cf2-b3abd7e564e8">
+            <ee:message>
+              <ee:set-payload resource="dwl/mapping/clearcheck/submit-clearcheck-vr-request.dwl"/>
+            </ee:message>
+          </ee:transform>
+          <flow-ref doc:name="submitclearcheckvr" doc:id="3f10055e-dccc-4719-bbc6-f1b5c84c0941" name="request-sapi-extsys-submitclearcheckvr"/>
+          <choice doc:name="Choice" doc:id="ad9cf355-123b-4190-9cab-c9262d01ec98">
+            <when expression="#[payload.ResponseStatus == 400]">
+              <raise-error doc:name="Raise error" doc:id="ce174810-f1d0-422f-8800-ad800e4d4fd8" type="APP:CLEARCHECK_ERROR" description="#[payload.ResponseMessage]"/>
+            </when>
+          </choice>
+          <ee:transform doc:name="SubmitClearCheckVrResponse" doc:id="1b7655f9-260b-4e98-810e-01838af2c96b">
+            <ee:message>
+						</ee:message>
+            <ee:variables>
+              <ee:set-variable variableName="submitccresponse"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ */
+---
+vars.submitccresponse + payload 
+    	
+    
+	
+]]></ee:set-variable>
+            </ee:variables>
+          </ee:transform>
+        </foreach>
+        <ee:transform doc:name="ClearCheckURResponse" doc:id="0585a25f-6b0a-495f-ae02-f4e863957444">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/clearcheck/clearcheck-response-ur.dwl" variableName="payloadresponse"/>
+          </ee:variables>
+        </ee:transform>
+        <!-- [STUDIO:"emailAttachment"]				<set-variable value='#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;	"originalPayload": vars.originalPayload default "",&#10;	"payloadresponse": vars.payloadresponse default "",&#10;	"submitccresponse": vars.submitccresponse default ""	&#10;}]' doc:name="emailAttachment" doc:id="303e09e5-0a20-4ce8-907f-9b106b06f8b6" variableName="emailAttachment"/> [STUDIO] -->
+        <set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [INT182] [Clear Check - Review Required] [Success] [To Primary Recruiter]&quot;]" doc:name="emailSubject" doc:id="e241a415-3dc5-4b08-aa0a-c81134381620" variableName="emailSubject"/>
+        <ee:transform doc:name="Prepare email body" doc:id="f36a689d-7390-4cc6-87dd-1a8ca5c6499f">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+import wrapWith from dw::core::Strings
+output application/json
+/*
+ * 20240112 - jerome carton - addded MessageDetails and removed TransactionDetails (I have added them in the attachment)
+ * 					<br>Request:" ++ (vars.originalPayload.^raw as String) ++ "
+ * 					<br>Response:" ++ (vars.payloadresponse.^raw as String) ++ "
+ * 20241016 - jerome carton - updated - added more information
+ * 20250424 - aurelia cadar - removed Integration Event URL
+ * 20250521 - aurelia cadar - changed from Under Review to Under WHO Review
+ */
+var originalPayload = vars.originalPayload
+---
+{
+	notificationcategory: "Success",
+	IntegrationID: "182",
+	IntegrationAction: "Record(s) was matching the threshold",
+	Messageinfo: "Overall result: Under WHO Review",
+	MessageDetails: "An entry with minimum average matching has been found. Please coordinate with the respective ClearCheck focal point in your office for further verification.",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Req ID: " ++ (originalPayload.SearchReference default "") ++ "<br>
+Candidate ID: " ++ (originalPayload.RecipientID default "")  ++ "<br>
+Posting Title: " ++ (originalPayload.JobPostingTitle default "") ++ "<br>
+Grade: " ++ (originalPayload.JobGrade default "") ++ "<br>
+<br>
+Requested by:<br>
+First name: " ++ (originalPayload.FirstName default "") ++ "<br>
+Last name: " ++ (originalPayload.LastName default "") ++ "<br>
+email: " ++ (originalPayload.Email	default "") ++ "<br>
+<br>
+Verification request(s) ID:" ++ ((vars.payloadresponse.vrId map wrapWith($,"'") joinBy ',') default "") ++ "<br>
+Background Check ID:" ++ (originalPayload.WDBackgroundCheckID default "") ++ "<br>",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/clearcheck/clearcheck.xml",
+	MessageUniqueId: "b0a57fd9-cfc6-4397-ae77-121c8a10916a"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="#[Mule::p(&quot;backgroundcheckIds.UnderReview&quot;) //db0ab540-b7b4-4bbb-9244-9d2d34fba5e0]" doc:name="Set wdstatustobeset to Under review" doc:id="bc66e55a-cdbb-4f52-b2eb-2b7b1be216c3" variableName="wdstatustobeset"/>
+      </otherwise>
+    </choice>
+    <set-variable value="${email.clearcheck.fromaddress}" doc:name="emailFromAddress" doc:id="0efc15e4-8f01-4091-bf23-312a27a32518" variableName="fromAddress"/>
+    <choice doc:name="Choice" doc:id="39ac0740-4c37-4aa6-865b-219835b7103e">
+      <when expression="#[(vars.globalconfigvariable.Notifications.WD.ClearCheckNotificationEnabledSendToRecruiter default &quot;no&quot;) == &quot;yes&quot;]">
+        <!-- <logger level="INFO" doc:name="get primary recruiter from input payload" doc:id="28198fbe-2914-4bbf-9743-fc4ef51eadcc" /> -->
+        <ee:transform doc:name="emailToAddress" doc:id="cbeee453-bf0b-4189-99f9-a2c778c94bc9">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="toAddress"><![CDATA[%dw 2.0
+/*
+ * 20241107 - aurelia cadar - Extract recrutor address from input payload
+ * 20250303 - aurelia cadar - Added focal point email address
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.WD.ToAddressClearCheck default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationAdditionalToAddress default "" as String splitBy(';')
+var focalPointEmail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationFocalPointToAddress default "" as String splitBy(';')
+---
+(if(!isEmpty([vars.originalPayload.PrimaryRecruiter][0])) [vars.originalPayload.PrimaryRecruiter] else defaultemail) ++ additionalEmail ++ (if(vars.wdstatustobeset == Mule::p("backgroundcheckIds.Passed")) [] else focalPointEmail)
+]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </when>
+      <otherwise>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.WD.ToAddressClearCheck default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="b9d8939b-8a37-48e5-826b-a463e5c25c29" variableName="toAddress"/>
+      </otherwise>
+    </choice>
+    <ee:transform doc:name="Create email body" doc:id="33e9f717-92c0-49aa-8a6e-4ee2eb09c6b9">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="de6262cf-b76f-4ddb-baab-9f9d8037409c" name="sendEmail"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;/*&#10; * 20241011 - jerome carton - do not change the status from here, just keep the value from oneHR&#10; *          it will be managed in /sapi-workday-core-hq/src/main/mule/clearcheck/clearcheck.xml&#10; * var statusID = if(vars.payloadresponse.result == &quot;Pass&quot;)&quot;Successful&quot; else&#10; * if(vars.payloadresponse.result == &quot;Under Review&quot;) &quot;Under Review&quot; else &quot;Error&quot;&#10; * &#10; *        + added VR Ids in statusComment attribute&#10; * &#10; */&#10;var eventID = vars.originalPayload.WDBackgroundCheckID&#10;var statusDate = now() as String {format: &quot;yyyy-MM-dd&quot;}&#10;var statusComment = vars.emailContentDetails.IntegrationAction default &quot;&quot; ++ &quot;. &quot; ++ vars.emailContentDetails.MessageDetails default &quot;&quot; &#10;var statusID = vars.wdstatustobeset default &quot;&quot;&#10;---&#10;{&#10;        Background_Check_Data: {&#10;            Event_Reference: {&#10;                ID: eventID&#10;            },&#10;            Background_Check_Status_Data: {&#10;                Status_Date: statusDate,&#10;                Status_Reference: {&#10;                    ID: statusID //db0ab540-b7b4-4bbb-9244-9d2d34fba5e0&#10;                },&#10;                Status_Comment: statusComment&#10;            }&#10;        }&#10;}]" doc:name="Set wdClearCheckPayload tre" doc:id="5d00e5fc-e30e-4999-ae71-3cf19b3341fc" variableName="wdClearCheckPayload"/>
+    <flow-ref doc:name="Send result to WD" doc:id="7dc83025-d313-4b22-b5f3-4050b0c31534" name="wdresultFlow"/>
+    <ee:transform doc:name="Send result payload" doc:id="3df5a077-cbc6-437c-b02f-d0dcee4f0c29">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+(vars.payloadresponse default {})]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="dafde805-b74a-41e8-867f-cf8765aa4850">
+        <set-variable value="${email.clearcheck.fromaddress}" doc:name="emailFromAddress" doc:id="f6864df4-bae2-4755-aa7b-d918d29dbf65" variableName="fromAddress"/>
+        <choice doc:name="Choice" doc:id="cfbaf060-1c6e-49a2-b94b-fb95d2f3a857">
+          <when expression="#[payload.ResponseStatus == 10400]">
+            <set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [INT182] [Clear Check] [Error] [To Primary Recruiter]&quot;]" doc:name="emailSubject" doc:id="cd9574d3-7613-406f-9cc9-869217e05a0c" variableName="emailSubject"/>
+            <ee:transform doc:name="toAddress" doc:id="a3475174-0390-440a-af98-107267a446ed">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="toAddress"><![CDATA[%dw 2.0
+/*
+ * 20241107 - aurelia cadar - Extract recrutor address from input payload
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.WD.ToAddressClearCheck default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationAdditionalToAddress default "" as String splitBy(';')
+---
+(if(!isEmpty([vars.originalPayload.PrimaryRecruiter][0])) [vars.originalPayload.PrimaryRecruiter] else defaultemail) ++ additionalEmail
+]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <set-variable value="#[vars.globalconfigvariable.Notifications.WD.ToAddressClearCheck default &quot;&quot; as String splitBy(';')]" doc:name="ccAddress" doc:id="48e62e03-7559-4242-8398-a110c3d753de" variableName="ccAddress"/>
+            <ee:transform doc:name="Prepare email body" doc:id="6b0908d6-3f69-42d4-853e-5a2a992118f8">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/json
+/*
+ * 20240310 - jerome carton: vars.originalPayload.^raw and vars.payloadresponse.^raw were trigering an error if empty.
+ * 20241030 - jerome carton: in case of error, do not send everything, it contains sensitive info 
+ */
+var originalPayload = vars.originalPayload default {}
+var payloadresponse = vars.payloadresponse default { "vrId": [""] }
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "182",
+	IntegrationAction: "Unexpected error",
+	Messageinfo: "Error",
+	MessageDetails: "<strong>" ++ (error.description default "") ++ "</strong><br><br><strong>Action: Please review the above details and take corrective action as may be required. After completing the corrective action prescribed above, please re-trigger the ClearCheck request by clicking on the Integration Event URL below.</strong><br>
+--------------------------------------------------------------<br><br>
+Verification request(s) ID:" ++ ((payloadresponse.vrId map wrapWith($,"'") joinBy ',') default "") ++ "<br>
+Background Check ID:" ++ (originalPayload.WDBackgroundCheckID default "") ++ "<br>
+Integration Event URL: " ++ (originalPayload.IntegrationEventURL default "") ++ "<br>",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Req ID: " ++ (originalPayload.SearchReference default "") ++ "<br>
+Candidate ID: " ++ (originalPayload.RecipientID default "")  ++ "<br>
+Posting Title: " ++ (originalPayload.JobPostingTitle default "") ++ "<br>
+Grade: " ++ (originalPayload.JobGrade default "") ++ "<br>
+<br>
+Requested by:<br>
+First name: " ++ (originalPayload.FirstName default "") ++ "<br>
+Last name: " ++ (originalPayload.LastName default "") ++ "<br>
+email: " ++ (originalPayload.Email	default "") ++ "<br>
+<br>
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/clearcheck/clearcheck.xml",
+	MessageUniqueId: "af1b50d1-6aa9-4a0c-acb4-b0edb53a1b5a"
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+          </when>
+          <otherwise>
+            <set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [INT182] [Clear Check] [Error] [To IT Support]&quot;]" doc:name="emailSubject" doc:id="c85b7206-5c4e-45a7-83c7-703c72f5ce70" variableName="emailSubject"/>
+            <set-variable value="#[vars.globalconfigvariable.Notifications.WD.ToAddressClearCheck default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="b551bc19-49f2-4712-83aa-0f0c490a8d8c" variableName="toAddress"/>
+            <ee:transform doc:name="ccAddress" doc:id="047ff6ee-b56c-4c30-939b-2cf23d13b0ac">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="ccAddress"><![CDATA[%dw 2.0
+/*
+ * 20241107 - aurelia cadar - Extract recrutor address from input payload
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.WD.ToAddressClearCheck default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.OneHrNotificationAdditionalToAddress default "" as String splitBy(';')
+---
+(if(!isEmpty([vars.originalPayload.PrimaryRecruiter][0])) [vars.originalPayload.PrimaryRecruiter] else defaultemail) ++ additionalEmail
+]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <ee:transform doc:name="Prepare email body" doc:id="5481ee4f-3aa1-44fe-b880-ba337a73e02a">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/json
+/*
+ * 20240310 - jerome carton: vars.originalPayload.^raw and vars.payloadresponse.^raw were trigering an error if empty.
+ * 20241030 - jerome carton: in case of error, do not send everything, it contains sensitive info 
+ */
+var originalPayload = vars.originalPayload default {}
+var payloadresponse = vars.payloadresponse default { "vrId": [""] }
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "182",
+	IntegrationAction: "Unexpected error",
+	Messageinfo: "Error",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Job Req ID: " ++ (originalPayload.SearchReference default "") ++ "<br>
+Candidate ID: " ++ (originalPayload.RecipientID default "")  ++ "<br>
+Posting Title: " ++ (originalPayload.JobPostingTitle default "") ++ "<br>
+Grade: " ++ (originalPayload.JobGrade default "") ++ "<br>
+<br>
+Requested by:<br>
+First name: " ++ (originalPayload.FirstName default "") ++ "<br>
+Last name: " ++ (originalPayload.LastName default "") ++ "<br>
+email: " ++ (originalPayload.Email	default "") ++ "<br>
+<br>
+Verification request(s) ID:" ++ ((payloadresponse.vrId map wrapWith($,"'") joinBy ',') default "") ++ "<br>
+Background Check ID:" ++ (originalPayload.WDBackgroundCheckID default "") ++ "<br>
+Integration Event URL: " ++ (originalPayload.IntegrationEventURL default "") ++ "<br>
+",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/clearcheck/clearcheck.xml",
+	MessageUniqueId: "f4e0529a-4519-48eb-8cd7-da14cba92d5c"
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="Create email body" doc:id="740dda14-5d6d-49da-95f9-982e266ff412">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="69f448f9-9580-4fcb-9ac1-4ec503cae027" name="sendEmail"/>
+        <try doc:name="Try" doc:id="df831527-824a-462b-8985-92ccce844e2d">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;/*&#10; * 20241011 - jerome carton &#10; */&#10;var eventID = vars.originalPayload.WDBackgroundCheckID&#10;var statusDate = now() as String {format: &quot;yyyy-MM-dd&quot;}&#10;var statusComment = &quot;Unexpexted Error&quot; &#10;var statusID = Mule::p(&quot;backgroundcheckIds.Error&quot;) //db0ab540-b7b4-4bbb-9244-9d2d34fba5e0&#10;---&#10;{&#10;        Background_Check_Data: {&#10;            Event_Reference: {&#10;                ID: eventID&#10;            },&#10;            Background_Check_Status_Data: {&#10;                Status_Date: statusDate,&#10;                Status_Reference: {&#10;                    ID: statusID&#10;                },&#10;                Status_Comment: statusComment&#10;            }&#10;        }&#10;}]" doc:name="Set wdClearCheckPayload9999" doc:id="b29edd41-24e0-4679-86b6-6f2d9b2a6c31" variableName="wdClearCheckPayload"/>
+          <flow-ref doc:name="Send result to WD" doc:id="c1e85965-9bff-4d99-b464-d221b9742911" name="wdresultFlow"/>
+        </try>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="wdresultFlow" doc:id="cdc599df-b90e-46a1-9164-ff26ea964826">
+    <flow-ref doc:name="Flow Reference" doc:id="089fdf38-02d9-4a22-9a1c-107dc5650a71" name="request-sapi-workday-clearcheck" targetValue="#[vars.wdClearCheckPayload]"/>
+  </flow>
+</mule>

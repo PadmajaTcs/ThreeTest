@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="report-email" doc:id="4dd25c0d-0fd8-42a3-9808-4c9a3e7a1d75" >
+		<ee:transform doc:name="process" doc:id="ab01becb-11db-4faa-a7aa-476e98415769">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="process"><![CDATA[%dw 2.0
+output application/json
+---
+if(Mule::p("action.purchaserequisition.reviseprline") == vars.p_action) Mule::p("actionname.purchaserequisition.reviseprline")
+else
+if(Mule::p("action.purchaserequisition.cancelprline") == vars.p_action) Mule::p("actionname.purchaserequisition.cancelprline")
+else
+if(Mule::p("action.purchaserequisition.approveprline") == vars.p_action) Mule::p("actionname.purchaserequisition.approveprline")
+else
+if(Mule::p("action.purchaseorder.createrevisePo") == vars.p_action) Mule::p("actionname.purchaseorder.createrevisePo")
+else
+if(Mule::p("action.purchaseorder.createPo") == vars.p_action) Mule::p("actionname.purchaseorder.createPo")
+else
+""]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="3ea90d65-ca59-4dc1-a11a-cddd99919cd6" variableName="toAddress" />
+		<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="30bc602d-ecb6-469f-8a3e-8cefe86adad0" variableName="fromAddress" />
+		<choice doc:name="Choice" doc:id="bef370a3-7386-49f9-976d-30ae178b0d87" >
+			<when expression='#[vars.status != "S"]'>
+				<choice doc:name="Choice" doc:id="27ff531e-5cd7-4b12-951b-fb07e5434e1b">
+					<when expression="isEmpty(payload)">
+						<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationnamedetails default &quot;&quot;) ++ &quot;:&quot; ++ (vars.process default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="a45120f2-8743-4140-9ed7-5d6b35dbae0e" variableName="emailSubject" />
+						<ee:transform doc:name="Prepare email body" doc:id="da9d8608-409d-4b63-bf5f-faec82b7c7fa">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Warning",
+	IntegrationID: (vars.integrationnamedetails default ""),
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "Warning",
+	MessageDetails: "Error from ONE, refer to file attached. In addition, there is no record in table " ++ (vars.querynameforemailreport default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+ONE FileName:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.run_id default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaserequisition/report-email.xml",
+	MessageUniqueId: "86a287bd-0345-4bb2-9587-8b7b8f89ad1d"
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</when>
+					<otherwise>
+						<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationnamedetails default &quot;&quot;) ++ &quot;:&quot; ++ (vars.process default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="d7c198b3-a9d0-4bd0-b7d7-172bbea48df6" variableName="emailSubject" />
+						<ee:transform doc:name="Prepare email body" doc:id="fc017f6c-1df0-48d7-984f-7541ac4e2453">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationnamedetails default ""),
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "Warning",
+	MessageDetails: "Error from ONE, refer to file attached",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+ONE FileName:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.run_id default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaserequisition/report-email.xml",
+	MessageUniqueId: "329f2c8f-e028-4d1c-a6db-1d16cd5c4a7d"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise>
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationnamedetails default &quot;&quot;) ++ &quot;:&quot; ++ (vars.process default &quot;&quot;) ++ &quot;] [Informative]&quot;]" doc:name="emailSubject" doc:id="f596fa30-55d1-4f39-a1f3-4c8dd22b2ba4" variableName="emailSubject" />
+				<ee:transform doc:name="Prepare email body" doc:id="6c22d288-99fa-4e8c-9500-bc791b4930ba">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Informative",
+	IntegrationID: (vars.integrationnamedetails default ""),
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "Completed",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+ONE FileName:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.run_id default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaserequisition/report-email.xml",
+	MessageUniqueId: "6d1a8850-5011-4ee8-b774-5687741d3635"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+<ee:transform doc:name="Create email body" doc:id="41726ae0-a62e-4bed-a301-d27f329a6e18">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+		<set-variable value='#[vars.fileName ++ ".csv"]' doc:name="attachmentName" doc:id="93c20da4-ae5f-4dee-a84f-7c6e0aa2ce8b" variableName="attachmentName" />
+		<set-variable value="#[vars.filecontentbase64]" doc:name="emailAttachment" doc:id="6536522b-69fe-4623-897b-5700a0d56995" variableName="emailAttachment" mimeType="application/csv" />
+		<flow-ref doc:name="sendEmail" doc:id="721440af-90a9-4baa-8ef9-f77f0d970fbc" name="sendEmail" />
+		<!-- [STUDIO:"Choice"]		<choice doc:name="Choice" doc:id="9c1f96d9-08ff-4484-b085-a3c6b6c6ec65" >
+			<when expression="#[isEmpty(payload)]">
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#165:&quot; ++ vars.process ++ &quot;] [Warning]&quot;]" doc:name="emailSubject" doc:id="068f4899-304e-46f7-8e30-c8c21bea5924" variableName="emailSubject" />
+<!&#45;&#45; [STUDIO:"emailSubject1"]				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Report on Process &quot; ++ vars.process as String ++ &quot; completed with warnings&quot;]" doc:name="emailSubject1" doc:id="4f60d6ea-fb92-4fc2-a3c3-b5b664947079" variableName="emailSubject" />
+				<ee:transform doc:name="Prepare email body" doc:id="b0cea4d3-77ca-446e-9f70-ea6aef00123e">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Warning",
+	IntegrationID: "165 (GSM PR to ONE)",
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "Warning",
+	MessageDetails: "No record in table" ++ (vars.querynameforemailreport default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+ONE FileName:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaserequisition/report-email.xml",
+	MessageUniqueId: "65dd3af0-1953-44c8-8c97-2e5ae307237b"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="85410512-5bab-4359-a848-630e41d44e77">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Transform Message" doc:id="85694231-2c72-4a63-a262-24039f0845ca">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="emailContent" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	environment: Mule::p('mule.env'),
+	sourcodedetails: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaserequisition/report-email.xml",
+	mymessage: "Payload is empty",
+	fileName: vars.fileName
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='#[payload]' doc:name="emailContent" doc:id="9ff187a7-9114-43ca-8035-6b07d8e2547b" variableName="emailContent" />
+				<set-variable value='#["gsm" ++ vars.fileName]' doc:name="attachmentName" doc:id="aff5e141-a83b-49e5-9913-20b4d6d82130" variableName="attachmentName" />
+				<set-variable value="#[vars.filecontentbase64]" doc:name="emailAttachment" doc:id="8af6ad41-3f36-4b7f-b667-2c20f96fbb06" variableName="emailAttachment" mimeType="application/csv" />
+				<flow-ref doc:name="sendEmail" doc:id="cebefd73-5a16-4a3b-9baf-b86f2a3db3c1" name="sendEmail" />
+			</when>
+			<otherwise >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#165:&quot; ++ vars.process ++ &quot;] [Informative]&quot;]" doc:name="emailSubject" doc:id="40434635-f32f-4b00-8b59-5757e0d17dc7" variableName="emailSubject" />
+<!&#45;&#45; [STUDIO:"emailSubject1"]				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Report on process &quot; ++ vars.process as String ++ &quot; completed&quot;]" doc:name="emailSubject1" doc:id="a77f2f01-477e-4dbc-82e2-4b7e31765539" variableName="emailSubject" />
+				<ee:transform doc:name="Prepare email body" doc:id="371e1190-5f57-4a20-bee2-fe2a845d168c">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Informative",
+	IntegrationID: "165 (GSM PR to ONE)",
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "Completed",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+ONE FileName:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaserequisition/report-email.xml",
+	MessageUniqueId: "a702c9a1-60f9-4ec2-b2d7-030dc211d049"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="531d95bc-8a09-4fd6-b57d-26c612850ae3">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Transform Message" doc:id="44fb5a62-7ae1-4515-aa01-d5360e003002">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="emailContent" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	environment: Mule::p('mule.env'),
+	sourcodedetails: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaserequisition/report-email.xml",
+	fileName: vars.fileName
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='#[payload]' doc:name="emailContent" doc:id="de6aaba7-2a39-4293-8d30-5c2c939e9950" variableName="emailContent" />
+				<set-variable value='#["gsm" ++ vars.fileName]' doc:name="attachmentName" doc:id="c30bca82-8812-48f1-833f-992396f4e3c0" variableName="attachmentName" />
+				<set-variable value="#[vars.filecontentbase64]" doc:name="emailAttachment" doc:id="1dde56f5-b804-40e3-8f3e-c11da6c3aa40" variableName="emailAttachment" mimeType="application/csv"/>
+<!&#45;&#45; [STUDIO:"emailAttachment1"]				<set-variable value="#[payload]" doc:name="emailAttachment1" doc:id="4a30baa2-9121-4593-a234-6db19d5ae6ac" variableName="emailAttachment" mimeType="application/csv" />
+				<flow-ref doc:name="sendEmail" doc:id="356152a0-0507-484b-a16d-caa1e4cb4d5e" name="sendEmail" />
+			</otherwise>
+		</choice> [STUDIO] -->
+	</sub-flow>
+</mule>

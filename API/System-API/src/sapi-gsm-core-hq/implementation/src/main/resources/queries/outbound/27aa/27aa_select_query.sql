@@ -1,0 +1,25 @@
+SELECT
+  cmt_number,
+  document_type,
+  registration_tr_number,
+  emp_suppl_name,
+  award_number,
+  project_id,
+  top_task_pos_plan_id,
+  line_type,
+  expenditure_item_date,
+  encumbrance_amount,
+  expenditure_amount,
+  currency_code,
+  gsm_fs_line_id,
+  cmt_number_name,
+  description,
+  fs_line_id,
+  org_name,
+  status_flag,
+  batch_id,
+  error_message
+FROM
+  xxwho_exp_enc_load_stg
+WHERE
+  batch_id = :batch_id 

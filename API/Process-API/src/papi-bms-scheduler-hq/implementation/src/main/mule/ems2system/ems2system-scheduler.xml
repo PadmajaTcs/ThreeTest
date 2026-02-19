@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="ems2system-schedulerFlow" doc:id="d3ca2bc7-be2c-4835-8c7c-7eecc9bf136f" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="360d8040-fdab-4cc3-bbd3-f2733d9182e2">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.ems2system.gradedemergencies}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="81f7b8af-6584-4a96-a342-7ca804e35af7">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="e7fca085-5455-4906-8d43-be840b97b1cb">
+      <when expression="#[vars.globalconfigvariable.Schedulers.ONE.GradedEmergencies as String == &quot;On&quot;]">
+        <try doc:name="Try" doc:id="2fa1c94e-e63a-47d9-8867-c1b9daf2b2b3">
+          <flow-ref doc:name="Insert to one" doc:id="635b2210-3723-42c7-9e2e-06aa63d0405c" name="ems2one-gradedEmergencies"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="9ff89e33-7f5c-4122-83b6-58386e37f4ef">
+              <flow-ref doc:name="Error handling" doc:id="46d10f02-d976-451f-86e4-66afdfa21c2f" name="ems2one-error"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start sync to one" doc:id="c53a3b7a-fc76-4a87-b4dd-00a34e2c2c40" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of ems2 to one[INT 335]&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <choice doc:name="Choice" doc:id="8478dd6f-1912-400f-a293-86921dadc9f2">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.gradedemergencies as String == &quot;On&quot;]">
+        <try doc:name="Try" doc:id="a10d26c9-fca6-4b6b-b3b9-a49a29ac0fb0">
+          <flow-ref doc:name="Insert to sap" doc:id="d6b19693-9d8e-47df-9ed1-0a5f564d1df2" name="ems2sap-gradedEmergencies"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="05a35f4f-49dd-4894-b970-2b15b8d5339f">
+              <flow-ref doc:name="Error handling" doc:id="103ebe30-bbf5-445a-89ca-80188c447022" name="ems2sap-error"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start sync to sap" doc:id="11d8a1d2-86f6-440b-b3c4-599e21241e67" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of ems2 to sap[INT 352]&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <choice doc:name="Choice" doc:id="26f31048-5df3-4ffb-93d7-d5a1d49f9c59">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.Emergency as String == &quot;On&quot;]">
+        <try doc:name="Try" doc:id="d04012bc-a164-42d8-a6b0-29274f6ccc45">
+          <flow-ref doc:name="Insert to wd" doc:id="7eeebd8c-a6f0-464f-9c9c-30e140ff319a" name="ems2wd-gradedEmergencies"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="f0855778-d402-4030-b341-8ea3f5d1a313">
+              <flow-ref doc:name="Error handling" doc:id="2c645330-ed97-4771-8189-8d0ec1df87d8" name="ems2wd-error"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start sync to wd" doc:id="2ffa330e-146c-4324-9a7a-6223e312bfb3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Ems2 To Workday&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <choice doc:name="Choice" doc:id="3b857b6e-26fe-4727-95c1-0c152fbc6e0a">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.GradedEmergencies as String == &quot;On&quot;]">
+        <try doc:name="Try" doc:id="5070eda9-3697-44e5-a4e6-8eb11e878d8a">
+          <flow-ref doc:name="Insert to spm" doc:id="4cc0fdea-889e-40b4-84df-f0258f8c4b9d" name="ems2spm-gradedEmergencies"/>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d57638eb-8ac3-4a57-ad69-2f7e17915dcb">
+              <flow-ref doc:name="Error handling" doc:id="7913909a-685d-4c22-9bbb-23ec080a1a36" name="ems2spm-error"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start sync to spm" doc:id="2a3c8a3b-a6a8-4426-964b-623e316a7c42" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Ems2 To Spm&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="Final logger message Ems2 to System" doc:id="13386b28-b41c-47c4-8c95-480b493492b2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End message Ems2 to System&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="ems2one-gradedEmergencies" doc:id="22e25c7b-8653-46f7-9347-f2377ff88552">
+    <logger level="INFO" doc:name="Start Scheduled Sync of ems2 to one" doc:id="f372cc6f-14ba-459d-a8e8-26e572b29109" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of ems2 to one[INT 335]&quot; &#10;}]"/>
+    <ee:transform doc:name="Build info to be loged in Azure Table INT3" doc:id="89cf9311-94c4-43cf-8c9f-84a57c9273e4">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT335",
+	"action": "EMS2 to ONE",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/ems2system/ems2system-scheduler.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="525c7289-64a3-4fa3-88bb-a527ae9d2f76" name="azurestorageFlow"/>
+    <flow-ref doc:name="syncGradedEmergenciesToOne" doc:id="52821892-3c6d-48ce-a2d3-3d0e75f4de71" name="syncGradedEmergenciesToOne"/>
+  </sub-flow>
+  <sub-flow name="ems2one-error" doc:id="7fa15d06-0b5d-4ce9-bfad-3987f11a1428">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [335] [Ems2One] [Error]&quot;]" doc:name="emailSubject" doc:id="9135abb4-b71e-4fed-b5f0-1b73c4463a19" variableName="emailSubject"/>
+    <set-variable value="${email.gradedemergenciestoone.fromaddress}" doc:name="emailFromAddress" doc:id="9dff23bb-de43-4360-a20c-f5a3338a44c9" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.ONE.GradedEmergenciesToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="89086ab6-d883-4cdd-885a-fb84e0375ca9" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="b7009e3c-0fc7-4f41-961d-a590ec972b90">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/ems2one/gradedemergencies/error-email.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Flow ref mail" doc:id="df8baccd-893d-4f26-96cf-00b3a4c12e56" name="ems2system-common"/>
+  </sub-flow>
+  <sub-flow name="ems2sap-gradedEmergencies" doc:id="1978c835-a019-4769-acbf-f8bb24c7a6a2">
+    <logger level="INFO" doc:name="Start Scheduled Sync of ems2 to sap" doc:id="7488526a-a6ba-4a46-87ff-1a965a131bd5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of ems2 to sap[INT 352]&quot; &#10;}]"/>
+    <remove-variable doc:name="Attachement name var" doc:id="5c5baf92-da45-45e6-8a6b-4f0edea88e14" variableName="attachmentName"/>
+    <ee:transform doc:name="Build info to be loged in Azure Table INT35" doc:id="d6be9216-3bf0-4756-8747-4dbb259729ba">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT352",
+	"action": "EMS2 to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/ems2system/ems2system-scheduler.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="71da75f3-22bc-468a-91d1-96da952b1e8d" name="azurestorageFlow"/>
+    <flow-ref doc:name="syncGradedEmergencies-Flow" doc:id="542fd355-0a4c-43db-9aef-7598d5ca145b" name="syncGradedEmergencies-Flow"/>
+  </sub-flow>
+  <sub-flow name="ems2sap-error" doc:id="d59c9c42-6582-4ba6-8ea2-18d586b0d921">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [352] [gradedemergencies] [Error]&quot;]" doc:name="emailSubject" doc:id="d9e54d17-6ec3-4a38-9425-c2621a5b5c24" variableName="emailSubject"/>
+    <set-variable value="${email.syncgradedemergencies.fromaddress}" doc:name="emailFromAddress" doc:id="2faec656-2c0d-4e03-9434-45c734500709" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.syncGradedEmergenciesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="3d2e204d-984b-4d51-a594-f1210e5305dd" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="10587d66-55a6-4b2d-972a-ce8685b92aac">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/gradedEmergencies/FailureEmail.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Flow ref mail" doc:id="ff0b99ef-faa2-4c8d-8782-7b4635607a23" name="ems2system-common"/>
+  </sub-flow>
+  <sub-flow name="ems2wd-gradedEmergencies" doc:id="0d2d54e6-a5ba-4d76-ab65-64d6de18f027">
+    <logger level="INFO" doc:name="Start Scheduled Sync of Ems2 To Workday" doc:id="f4ca693d-c2bb-464e-8f31-4218ee1363d7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Ems2 To Workday&quot; &#10;}]"/>
+    <remove-variable doc:name="Attachement name var" doc:id="1e93fc53-95aa-4e2f-9fd9-9da736f21229" variableName="attachmentName"/>
+    <ee:transform doc:name="Build info to be loged in Azure Table INT18" doc:id="41739e94-0678-4fb1-8a60-4984308d7b48">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT187",
+	"action": "EMS2 Custom Worktag/Organization to Workday",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/ems2system/ems2system-scheduler.xml",
+	"message": "syncCall=" ++ (attributes.queryParams.syncCall default "")
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="cb6447fa-3793-4324-a5fa-7ae03b7e8613" name="azurestorageFlow"/>
+    <flow-ref doc:name="Sync Emergency To Workday" doc:id="23d22046-629b-4f94-951a-c07bf9070b27" name="syncEmergencyToWorkday"/>
+  </sub-flow>
+  <sub-flow name="ems2wd-error" doc:id="0672635e-351d-4d26-97e8-c95859f69f3e">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [187] [Ems2Workday] [Error]&quot;]" doc:name="emailSubject" doc:id="a93b4293-63f7-4cec-8d58-3420d7970d84" variableName="emailSubject"/>
+    <set-variable value="${email.ems2wd.fromaddress}" doc:name="emailFromAddress" doc:id="a59ab5ae-00da-4a98-8a2e-279af899497d" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.WD.EmergencyNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="8f63f65c-72c2-4e7a-a9c3-65b6c3ff6e6d" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="d56df819-e161-42b1-b426-2eadfb235414">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/ems2workday/emergency/prepareFailureEmailBody.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Flow ref mail" doc:id="53db16db-1007-4029-9bc2-1d209c50ce6b" name="ems2system-common"/>
+  </sub-flow>
+  <sub-flow name="ems2spm-gradedEmergencies" doc:id="ce40f48a-afb1-487a-9e58-c378f2a9579f">
+    <logger level="INFO" doc:name="Start Scheduled Sync of Ems2 To Spm" doc:id="b7949694-0d19-4c87-8bfc-7993442c98a7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Sync of Ems2 To Workday&quot; &#10;}]"/>
+    <remove-variable doc:name="Attachement name var" doc:id="0d6b9388-8287-4201-848d-a7928f1cd8c8" variableName="attachmentName"/>
+    <ee:transform doc:name="Build info to be loged in Azure Table INT35" doc:id="a77293c7-27f6-4754-9e3b-249f050816a6">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT352",
+	"action": "Sync graded emergencies to SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/ems2system/ems2system-scheduler.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="defaultapplicationid"><![CDATA["${defaultApplicationId.papi-bms-scheduler-hq}"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Add record in Azure Table" doc:id="4567819e-785a-4bb0-a5b3-de40193ad56d" name="azurestorageFlow"/>
+    <flow-ref doc:name="Sync Emergency To Spm" doc:id="20e73f20-5d4e-45c6-b469-357ba491edb5" name="syncGradedEmergenciesToSpm"/>
+  </sub-flow>
+  <sub-flow name="ems2spm-error" doc:id="45ba3143-821c-4227-aef0-caab25d1f4ce">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [352] [GradedEmergencies] [Error]&quot;]" doc:name="emailSubject" doc:id="9e470f4a-2a3a-4bf7-92b0-dcb02f5a5889" variableName="emailSubject"/>
+    <set-variable value="${email.syncgradedemergencies.fromaddress}" doc:name="emailFromAddress" doc:id="467940e0-328b-419f-a70d-7fa6b3589169" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.GradedEmergenciesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="41476344-0e2b-4896-b57c-4374cc7897d3" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="84ef2dd6-7705-4c83-8bf2-4707cd60ff4c">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/ems2spm/gradedemergencies/grade-failure.dwl" variableName="emailContentdetails"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Flow ref mail" doc:id="afb40f54-5e81-4de6-8a96-15e82bf5abab" name="ems2system-common"/>
+  </sub-flow>
+  <sub-flow name="ems2system-common" doc:id="c4b648f3-cf60-407b-a627-f8e4b64e85a5">
+    <ee:transform doc:name="Create email body" doc:id="0e5412e8-2b3d-4f05-8920-c0fc4c21484d">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="76f15359-730e-4e95-a7a2-0cecd9579698" name="sendEmail"/>
+  </sub-flow>
+</mule>

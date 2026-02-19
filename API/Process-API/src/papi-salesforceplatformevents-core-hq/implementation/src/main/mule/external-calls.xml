@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<sub-flow name="query-to-salesforce" doc:id="7d063ef7-0312-4140-ab8f-2494fc2605fc" >
+		<logger level="INFO" doc:name="start query to salesforce flow logger" doc:id="a8e63175-a130-430a-9a42-79cfdf7831d5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start salesforce query flow&quot; &#10;}]" />
+		<http:request method="POST" doc:name="query to salesforce" doc:id="ba9914d1-1bcd-4534-aa4d-5a13543a020a" config-ref="HTTP_Request_configuration_SAPI_Salesforce" path='${sapi.salesforce.resources.genericQuery.path}' sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.sfQueryIds]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[vars.sfQueryParams]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="end query to salesforce flow logger" doc:id="590191fb-81f6-4227-b5ca-65c82b4b5ea6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End salesforce query flow&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="request-sapi-gsm-genericinbound" doc:id="b2aa6ddb-424e-46c8-ab8d-2e2d49f6f41a" >
+		<logger level="INFO" doc:name="call post gsm generic inbound" doc:id="47dbf660-8d02-410d-a0ec-0a07c01ab739" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call to Post Generic Inbound Data to GSM SAPI&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="97989de8-6aa3-48fe-a331-8b493936246f" >
+			<when expression="#[vars.gsmInboundPayload contains null]">
+				<logger level="INFO" doc:name="gsm call contains null values" doc:id="f4d18150-c04b-4769-af1d-641147fc185d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM call contains null values for intId: &quot; ++ (vars.gsmQueryParams.intId default '') ++ &#10;&quot; transactionName: &quot; ++ (vars.gsmQueryParams.transactionName default '') ++ &#10;&quot; batchId: &quot; ++ (vars.gsmQueryParams.batchId default '') ++&#10;&quot; SPM_RecordID__c: &quot; ++ (vars.initData.data.payload.SPM_RecordID__c default '')&#10;}]" />
+				<validation:is-true doc:name="Is true" doc:id="35c8e250-4d19-4900-a32c-d5865662b80c" message="#[&quot;GSM call contains null values for intId: &quot; ++ (vars.gsmQueryParams.intId default '') ++ &quot; transactionName: &quot; ++ (vars.gsmQueryParams.transactionName default '') ++ &quot; batchId: &quot; ++ (vars.gsmQueryParams.batchId default '') ++&quot; SPM_RecordID__c: &quot; ++ (vars.initData.data.payload.SPM_RecordID__c default '')]"/>
+			</when>
+			<otherwise >
+				<http:request method="POST" doc:name="request sapi gsm for generic inbound" doc:id="0499cf9f-bd6b-4f04-b955-12affb49d3ab" config-ref="HTTP_Request_configuration_SAPI_GSM" path="${sapi.gsm.resources.gsmGenericInbound.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" responseTimeout="${sapi.gsm.config.timeout}">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[vars.gsmInboundPayload]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[vars.gsmQueryParams]]]></http:query-params>
+		</http:request>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end call post gsm generic inbound" doc:id="2b3fdd15-4674-4575-a503-5f883981f991" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End call to Post Generic Inbound Data to GSM SAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="upsert-to-salesforce" doc:id="8bfb6d4a-c0f9-43a1-b2ba-3101957a77bf" >
+		<logger level="INFO" doc:name="start upsert to salesforce flow logger" doc:id="2b5c84cc-b9f9-47c4-90fe-7c1983e8330c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start salesforce upsert flow&quot; &#10;}]" />
+		<http:request method="PATCH" doc:name="upsert to salesforce" doc:id="50ccebce-f5c4-4cf9-b899-cac0d7d02a13" config-ref="HTTP_Request_configuration_SAPI_Salesforce" path='${sapi.salesforce.resources.genericUpsert.path}' sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.sfUpsertBody]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[vars.sfUpsertQueryParams]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="end upsert to salesforce flow logger" doc:id="120fef2c-31cf-438a-adf1-a5fe83f06278" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End salesforce upsert flow&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="generic-execute-gsm-outbound-querySub_Flow" doc:id="a392a24d-96c5-4981-b777-4143cbc81e0e" >
+		<logger level="INFO" doc:name="Start REST Call" doc:id="0748f932-b939-45e6-8636-28459a48b9ad" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call - Query sapi Gsm outbound&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Post SAPI GSM" doc:id="0b169778-b6dc-4c13-b53b-6201cfead46b" config-ref="HTTP_Request_configuration_SAPI_GSM" path="${sapi.gsm.resources.gsmgenericoutbound.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" responseTimeout="${sapi.gsm.config.timeout}">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[vars.queryParams]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End REST Call" doc:id="2761e35f-c4c8-4713-b180-5b253cd904fe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call - Query sapi Gsm outbound&quot; &#10;}]" />
+	</sub-flow>	
+	<sub-flow name="request-sapi-gsm-genericinboundstatus" doc:id="375b70dc-41a0-4dd5-8913-6c9e226e35de" >
+		<logger level="INFO" doc:name="call get gsm generic inbound status" doc:id="00f1d530-7d88-41fc-8bd4-1d9fb3d7446b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call to get Generic Inbound Status to GSM SAPI&quot; &#10;}]" />
+		<http:request method="GET" doc:name="request sapi gsm for generic inbound" doc:id="9a939126-050c-4031-8559-0b4884bb6506" config-ref="HTTP_Request_configuration_SAPI_GSM" path="${sapi.gsm.resources.gsmGenericInboundStatus.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" responseTimeout="${sapi.gsm.config.timeout}">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[vars.gsmInboundStatusQueryParam]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="end call get gsm generic inbound status" doc:id="a938a9e3-b5eb-4832-a00a-d3326726ef75" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End call to Post Generic Inbound Status to GSM SAPI&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="generic-execute-gsm-delete-querySub_Flow" doc:id="b14634d9-7574-4c55-88a3-f7733883206a" >
+		<logger level="INFO" doc:name="Start REST Call" doc:id="e37e1c13-e73e-42e4-b642-432d227a0ad4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call - Query sapi Gsm delete&quot; &#10;}]" />
+		<http:request method="DELETE" doc:name="Delete in sapi gsm" doc:id="66f618d8-d61d-403d-ae63-c1338a3db6b3" config-ref="HTTP_Request_configuration_SAPI_GSM" path="${sapi.gsm.resources.gsmgenericdelete.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" responseTimeout="${sapi.gsm.config.timeout}">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[vars.queryParams]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End REST Call" doc:id="5f637112-de9e-4869-b596-5c518f73665a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call - Query sapi Gsm delete&quot; &#10;}]" />
+	</sub-flow>
+    <sub-flow name="request-sapi-extsys-sql" doc:id="57aa6468-b132-405b-8077-eb8e11268401" >
+        <logger level="INFO" doc:name="call get gsm common sql" doc:id="d0f490d0-dcfd-43ec-8a8c-e89c411a9af3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call to get common sql travel plan to sapi ext&quot; &#10;}]" />
+        <http:request method="GET" doc:name="request sapi ext travel" doc:id="e9e9617a-5e64-43e5-80f6-ab5e697065b6" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.sql.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" responseTimeout="${sapi.gsm.config.timeout}" >
+            <reconnect count="3" />
+            <http:headers ><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+            <http:query-params ><![CDATA[#[vars.extSysQueryParam]]]></http:query-params>
+        </http:request>
+        <logger level="INFO" doc:name="call get gsm common sql" doc:id="a96f2074-c141-4e32-b80b-0491af504061" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end call to get common sql travel plan to sapi ext&quot; &#10;}]" />
+    </sub-flow>
+	</mule>
+

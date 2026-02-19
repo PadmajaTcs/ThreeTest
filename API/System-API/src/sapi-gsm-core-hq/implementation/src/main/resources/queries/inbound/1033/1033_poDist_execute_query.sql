@@ -1,0 +1,6 @@
+{call apps.XXWHO_PO_INBOUND_PKG.XXWHO_PO_CREATE_PROC (:P_BATCH_ID, :P_STATUS, :P_ERROR_MESSAGE)}	
+
+		
+		
+		
+		

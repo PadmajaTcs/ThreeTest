@@ -1,0 +1,1 @@
+SELECT  * FROM apps.XXWHO_CANCELED_PO_INFO_TB where run_id = :p_run_id order by line_ref

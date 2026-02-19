@@ -1,0 +1,20 @@
+SELECT DEALER_CODE,
+       company_code,
+       DEAL_DATE,
+       TRANSFER_DATE,
+       FROM_BANK_CODE,
+       FROM_ACCOUNT_NAME,
+       PORTFOLIO,
+       PRODUCT_TYPE,
+       COMMENTS,
+       PAY_AMOUNT,
+       TO_BANK_CODE,
+       TO_ACCOUNT_NAME,
+       created_on,
+       BATCH_ID,
+       TRANSACTION_NUM,
+       STATUS,
+       last_update_date,
+       ERROR_MESSAGE
+  FROM XXFIN_XTR_IAC_TFR_IB_STG
+ WHERE BATCH_ID = :batchId

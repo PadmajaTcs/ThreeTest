@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	
+	<!--
+	    ========================================================================================
+		=== Request Assessment from PAPI-BMS-CORE ===
+		========================================================================================
+    -->
+	<sub-flow name="requestAssessmentSub_Flow.eSkill" doc:id="36103e5c-47a2-4fc3-99ba-05397ba7b89d" >
+		<logger level="INFO" doc:name="Start PAPI BMS Core Invoke" doc:id="df93ef79-dd90-4d04-ab5a-42aea71201b7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start PAPI BMS Core Invoke https://${papi.bmsCore.config.host}:${papi.bmsCore.config.port}${papi.bmsCore.config.basePath}${papi.bmsCore.resources.requestAssessment.path}&quot; &#10;}]" />
+		<set-variable value="#[payload]" doc:name="saveeskillrequestpayload" doc:id="82a5705d-e40d-485f-bc8d-411659a5ced6" variableName="saveeskillrequestpayload"/>
+		<ee:transform doc:name="Transform payload xml -&gt;json to be sent to papi-bms-core" doc:id="7fe8a4b5-2f03-441e-a80c-3f50fc47da91" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20241030 - jerome carton - updated existing code by adding CandidateId
+ */
+output application/json
+---
+{
+	"CandidateId": payload.eSkillAskAssessmentRequest.CandidateId,
+	"payload":
+	{
+	  "ClientId": {
+	    "IdValue": [
+	      {
+	        "value": "${papi.bmsCore.resources.requestAssessment.clientIdPayload}",
+	        "name": "ClientID"
+	      }
+	    ]
+	  },
+	  "PackageId": {
+	    "IdValue": [
+	      {
+	        "value": payload.eSkillAskAssessmentRequest.id,
+	        "name": payload.eSkillAskAssessmentRequest.jobRequisitionName default ""
+	      }
+	    ]
+	  },
+	  "ProviderId": {
+	    "IdValue": [
+	      {
+	        "value": "eSKill",
+	        "name": "eSkillAssessment"
+	      }
+	    ]
+	  },
+	  "ClientOrderId": {
+	    "IdValue": [
+	      {
+	        "value": uuid(),
+	        "name": "ClientOrderId"
+	      }
+	    ]
+	  },
+	  "AssessmentRequester": payload.eSkillAskAssessmentRequest.AssessmentRequester default "",
+	  "AssessmentSubject": {
+	    "SubjectId": {
+	      "IdValue": [
+	        {
+	          "value": "Assessment of Paul for position IT officer",
+	          "name": "externalApplicantId"
+	        }
+	      ]
+	    },
+	    "PersonName": {
+	      "GivenName": [
+	       	payload.eSkillAskAssessmentRequest.FirstName default ""
+	      ],
+	      "FamilyName": [
+	        {
+	          "value": payload.eSkillAskAssessmentRequest.LastName default ""
+	        }
+	      ]
+	    },
+	    "ContactMethod": [
+	      {
+	        "InternetEmailAddress": payload.eSkillAskAssessmentRequest.email default ""
+	      }
+	    ]
+	  },
+	  "AssessmentLanguage": [
+	    "EN"
+	  ],
+	  "ResultLanguage": [
+	    "EN"
+	  ],
+	  "UserArea": {
+	    "any": [
+	      {
+	        "UniqueEvaluation": "true",
+	        "LanguageCode": "EN"
+	      }
+	    ]
+	  }
+	}
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="POST PAPI-BMS-CORE -HQ /eskill" doc:id="3d95565c-0945-4ffc-ad75-2c141a01dd67" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.requestAssessment.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<ee:transform doc:name="Add jobRequisitionId" doc:id="40a9cfa0-2a85-4122-b488-8821c286d425" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload update {
+	case .jobRequisitionId -> vars.saveeskillrequestpayload.eSkillAskAssessmentRequest.id
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End PAPI BMS Core Invoke" doc:id="a69a5a0e-c1df-4561-9df8-48bd464255f3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End PAPI BMS Core Invoke&quot; &#10;}]" />
+	</sub-flow>
+	
+</mule>

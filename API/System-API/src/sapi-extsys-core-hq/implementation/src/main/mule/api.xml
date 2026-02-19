@@ -1,0 +1,266 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   ">
+    <apikit:config name="sapi-extsys-core-hq-config" api="resource::3f50a308-b636-4db8-84be-c62ad0c4dd31:sapi-extsys-core-hq:1.0.55:raml:zip:sapi-extsys-core-hq.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <flow name="sapi-extsys-core-hq-main">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="${api.path}">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="e185d45e-d8ff-472f-9536-9547104fb65e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;ENTRY POINT: sapi-extsys-core main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (bde21c9d-3619-4f73-8010-d16113cef6e7)&quot;&#10;}]" />
+        <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="3753a048-f372-4432-b93c-28bbc4d0b16d" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="75e08592-8bc0-4d22-ac82-096c6521cda0" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="1d08640c-4176-433f-bf5f-31e30f0f7101">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <apikit:router config-ref="sapi-extsys-core-hq-config" />
+    </flow>
+    <flow name="sapi-extsys-core-hq-console">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="sapi-extsys-core-hq-config" />
+    </flow>
+    <flow name="get:\helloworld:sapi-extsys-core-hq-config">
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "200",
+  message: "HELLO WORLD",
+  href: "",
+  data: {
+    description: "Hello World Message",
+    href: ""
+  }
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\bmscheck:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="c0fd002f-4ec6-434a-ae09-37b757c9d5c9" name="bmscheckFlow" />
+    </flow>
+    <flow name="post:\clearcheckclearance:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="84185b51-0463-417a-b880-03068fde351d" name="clearcheckclearanceFlow" />
+    </flow>
+    <flow name="post:\submitclearcheckvr:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="6922dfc4-242d-499b-9b5c-4f7848586042" name="submitclearcheckvrFlow" />
+    </flow>
+    <flow name="post:\eskill:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Request Assessment Flow Reference" doc:id="74839aa4-1fc4-400b-9116-888a052718da" name="requestAssessmentSub_Flow.eSkill" />
+    </flow>
+    <flow name="get:\eskill:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Assessment list flow reference" doc:id="cf419b12-6ad3-4b3f-9553-624fe74c08b4" name="listAssessmentsSub_Flow.eSkill" />
+    </flow>
+    <flow name="get:\bmstest:sapi-extsys-core-hq-config">
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "OK",
+  description: "The end point works!",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\onehr:application\xml:sapi-extsys-core-hq-config">
+        <set-variable value="#[%dw 2.0 output application/json --- payload.Background_Check_Connector_Outbound.Background_Check_Data.Background_Check_ID]" doc:name="Set background check id" doc:id="6907de67-8418-4836-a4fd-9b2af6f58104" variableName="backgroundCheckId" />
+        <flow-ref doc:name="Background check flow reference" doc:id="0a0c9870-7997-49cd-bd98-07a4f73cafa8" name="backgroundCheckSub_Flow" />
+        <ee:transform doc:name="Set final payload" doc:id="0803a260-3b54-4878-bf28-f3ff09ec97d5">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240310 - jerome carton - added extradata
+ */
+---
+{
+  backgroundCheckId: vars.backgroundCheckId,
+  rvCaseId: payload.CreateResponse.RVCaseId,
+  reqUniqueId: payload.CreateResponse.ReqUniqueID,
+  status: payload.CreateResponse.Status,
+  extradata:
+  {
+  	responsefromonehr: payload default {},
+  	originalPayload: vars.originalPayload default {}
+  }
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\semidetail:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Get semi detail" doc:id="b57b8737-f772-417d-b9bc-07366736f4c2" name="semidetail" />
+    </flow>
+    <flow name="get:\genericcountrycc:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Generic country &amp; country currencies flow reference" doc:id="660566de-9d22-4568-81bb-cbed62d6c95b" name="genericcountrycurrenciesSub_Flow" />
+    </flow>
+    <flow name="get:\cities:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Get cities" doc:id="8409b70c-1929-470c-83ad-8e34eeeae755" name="cities_get" />
+    </flow>
+    <flow name="get:\countries:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Get countries" doc:id="7e98448c-d189-4720-a9ff-8a469356caa1" name="countries_get" />
+    </flow>
+    <flow name="post:\gradedemergencies:sapi-extsys-core-hq-config" doc:id="7676976a-afc0-4c87-803a-cac56337267d">
+        <flow-ref doc:name="graded emergencies" doc:id="2179557a-32e0-4750-ab16-5b48dcdb1f9c" name="gradedEmergenciesFlow" />
+    </flow>
+    <flow name="get:\dangerpayareas:sapi-extsys-core-hq-config" doc:id="f4b504f4-9d8f-484c-98c8-d16c47de4b46">
+        <flow-ref doc:name="danger pay areas" doc:id="276ef7d2-4bae-4eda-94ca-20b02f36ef16" name="dangerPayAreas-Flow" />
+    </flow>
+    <flow name="post:\createTravelRequests:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Create Travel Request" doc:id="ef0cf617-5c40-418a-a84c-a1ab868832f1" name="createTravelRequests-flow" />
+    </flow>
+    <flow name="post:\initiateTravelRequests:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Initiate Travel Request" doc:id="3ea296ca-ffe0-474f-9965-698012231325" name="initiateTravelRequests-flow" />
+    </flow>
+    <flow name="get:\checkScrStatus:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference Check Scr Status" doc:id="7d817259-120e-4717-a6c6-4311c4af4a28" name="checkScrStatus-flow" />
+    </flow>
+    <flow name="post:\accommodation:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference Accommodation" doc:id="745d6343-ca3c-4682-9723-377e31baf41e" name="createAccommodation-flow" />
+    </flow>
+    <flow name="post:\submitScrApproval:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference Scr Approval" doc:id="2a3f28ce-d6c3-4ce8-8662-bcde406704ce" name="scrApproval-flow" />
+    </flow>
+    <flow name="get:\sql:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="call sqlFlow" doc:id="ad4de869-59ef-4408-8a1d-7fd4608f7835" name="sqlFlow" />
+    </flow>
+    <flow name="put:\sql:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Sql Update" doc:id="dc0dbac4-4d64-4f05-ab73-399df4adfe64" name="sql-updateFlow" />
+    </flow>
+    <flow name="post:\sql:application\json:sapi-extsys-core-hq-config">
+		<choice doc:name="Choice" doc:id="b5e29759-a4d3-4078-95ba-23b2f24be93d" >
+			<when expression='#[vars.eventQueryParams.action == "storedProcedure"]' >
+				<flow-ref doc:name="Call stored procedure" doc:id="0758e895-563c-4cb1-b510-c98fd0bae78f" name="stored-procedure" />
+			</when>
+			<otherwise >
+				<flow-ref doc:name="Sql insert" doc:id="b94b7ddf-62a2-48fc-b95c-65efcff2d815" name="sql-insertFlow" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="get:\bulkJobs\(job)\results:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference Results" doc:id="1ae48594-1337-4b1a-a557-e4159704bac8" name="results-get" />
+    </flow>
+    <flow name="get:\conversion\(currency):sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference Get Conversions" doc:id="23cafe7d-74fc-4426-a05c-7e374353ed8a" name="conversionrates-get" />
+    </flow>
+    <flow name="post:\bulkJobsCvent:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Flow Reference Jobs" doc:id="127063a6-4f0a-4a84-a219-558cf2c2cc9f" name="conversionrates-upsert" />
+    </flow>
+    <flow name="get:\perdiemrates:sapi-extsys-core-hq-config" doc:id="646b3a9b-3868-466a-a36f-507c9b33a200">
+        <flow-ref doc:name="Get Per Diem Rates" doc:id="5618611f-a606-4171-a813-05bf40810aa9" name="perDiemRates-get" />
+    </flow>
+    <flow name="get:\sapsftppoc:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Sap Sftp Poc" doc:id="604d9661-ae1d-4067-94d2-aff41f936509" name="sap-sftp-pocFlow" />
+    </flow>
+    <flow name="get:\accountbalances:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Coupa Get Account Balances" doc:id="920f2630-b3be-4679-9a2a-748909eccf4d" name="coupa-account-balances" />
+    </flow>
+    <flow name="get:\fxdeals:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Get Coupa Fx Deals" doc:id="ba81666c-95a8-4539-a944-5c90eff0d717" name="coupa-fx-deals" />
+    </flow>
+    <flow name="get:\mmdeals:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Coupa Get MM Deals" doc:id="7e0a9c4d-b397-4f53-ad10-33338f7ed98a" name="coupa-mm-deals" />
+    </flow>
+    <flow name="get:\settlementflow:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Coupa Get Settlement Flow" doc:id="54baa6d1-fc3c-4351-ac35-1a70d9dfe28a" name="coupa-settlement-flow" />
+    </flow>
+    <flow name="get:\settlements:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Coupa Get Settlements" doc:id="954b4190-58f2-49ac-b743-49df36ae0174" name="coupa-get-settlements" />
+    </flow>
+    <flow name="get:\singlepayment:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Coupa Get Single Payment" doc:id="1adc63b1-2f5b-40e5-bc1a-56e999235720" name="coupa-single-payment" />
+    </flow>
+    <flow name="get:\users:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Coupa Get Users" doc:id="00035acf-32d9-400a-8eb5-4a034878e22b" name="coupa-get-users" />
+    </flow>
+    <flow name="post:\nsmpsuppliersoutbound:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="post nsmp suppliers to cvent" doc:id="06531afb-67bd-47c0-ac4c-69ee8dc699bf" name="post-nsmp-suppliers-to-cvent" />
+    </flow>
+    <!-- [STUDIO:"get:\travelprofilestospm:sapi-extsys-core-hq-config"]<flow name="get:\travelprofilestospm:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="fetch travel profiles to sync with spm" doc:id="13e05f6d-af1c-4d5b-a15d-f2c31de62c55" name="get-travel-profiles-to-spm-flow" />
+    </flow> [STUDIO] -->
+    <flow name="get:\nsmpsuppliersinbound:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="fetch nsmp suppliers from cvent" doc:id="0c6f14c1-fca6-4fe6-93ac-fe95bf82c314" name="fetch-nsmp-suppliers-from-cvent" />
+    </flow>
+    <flow name="post:\nsmpsuppliersinbound:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="update nsmp suppliers status to cvent" doc:id="de2bb6ee-4217-46dd-af74-2985611ecf67" name="update-nsmp-suppliers-status-to-cvent" />
+    </flow>
+    <flow name="get:\cventmeetingparticipants:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="get meetingparticipants cvent" doc:id="fd196c2b-f990-4d07-a663-b61ae55fe502" name="get-meetingparticipants-cvent" />
+    </flow>
+    <flow name="post:\nonstaffmeetingparticipants:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="flow reference to non staff meeting participants" doc:id="ad0008e3-09a0-4132-8e70-00dcd63195d3" name="nonstaffmeetingparticipants-flow" />
+    </flow>
+    <flow name="get:\azuretablegenericquery:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="azuretable-generic-query" doc:id="7b09ccd7-16cc-430f-b0ad-df3201dbb65a" name="azuretable-generic-query" />
+    </flow>
+    <flow name="post:\azuregenericinsert:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="azuretable-generic-insert" doc:id="538f0aaa-6f3a-40e5-ae17-f81ae65ca9bb" name="azuretable-generic-insert" />
+    </flow>
+    <flow name="patch:\azuretablegenericupdate:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="azuretable-generic-update" doc:id="0a5360a2-c81d-450a-87ba-3ff613b13947" name="azuretable-generic-update" />
+    </flow>
+    <flow name="post:\staffmeetingparticipants:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="flow reference to staff meeting participants" doc:id="4124120e-6368-4881-9f88-701b82b9cd1f" name="staff-meeting-participants-flow" />
+    </flow>
+    <flow name="post:\printlabel:application\json:sapi-extsys-core-hq-config" doc:id="6d059641-97f5-44fb-b06e-34c58dd20a96">
+        <flow-ref doc:name="printLabel" doc:id="bb31d52d-af2b-4449-9824-c5c268bf34b8" name="print-label" />
+    </flow>
+    <flow name="delete:\pipelineruns:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Cancel Run" doc:id="c5657ba6-e767-41dd-911e-d7fef87e0c3a" name="pipelineruns-delete" />
+    </flow>
+    <flow name="get:\pipelineruns:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Get Run Details" doc:id="0e29e914-34a9-44b9-9813-7dcd18515ed3" name="pipelineruns-get" />
+    </flow>
+    <flow name="post:\pipelineruns:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="Create Pipeline Run" doc:id="94ec2a17-0623-4d0b-9605-ab1cb36dee3f" name="pipelineruns-post" />
+    </flow>
+    <flow name="get:\projectapprovers2cvent:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="get project approvers" doc:id="cd337f8f-8e1c-4f0b-a9dc-34b6e50220ab" name="get-projectapprovers" />
+    </flow>
+    <flow name="post:\projectapprovers2cvent:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="post project approvers" doc:id="a1164519-bd6b-40da-8ae8-d35ba7e7b799" name="post-projectapprovers" />
+    </flow>
+    <flow name="post:\projectstasksawards2cvent:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="project tasks awards to cvent flow" doc:id="96ddd354-292e-4aff-be7e-0ea56e146537" name="project-tasks-awards-to-cvent-flow" />
+    </flow>
+    <flow name="post:\eventprocurementcosts2Cvent:application\json:sapi-extsys-core-hq-config">
+        <flow-ref doc:name="event procurement costs to cvent flow" doc:id="0d05a73a-2dcc-4009-b611-d87a83884e85" name="event-procurement-costs2-cvent-flow" />
+    </flow>
+    <flow name="get:\bulkjobs\(id):sapi-extsys-core-hq-config">
+		<flow-ref doc:name="Get Cvent Bulk Job Status" doc:id="fd8cbe37-5d8c-4c74-ac9e-fb3efbce0e2f" name="cvent-get-bulk-job-status"/>
+    </flow>
+    <flow name="post:\bulkjobs:application\json:sapi-extsys-core-hq-config">
+		<flow-ref doc:name="Cvent Bulk Job" doc:id="7af4ce42-d189-4c81-8b83-f7d0cc30f61f" name="cvent-bulk-job"/>
+    </flow>
+	<flow name="get:\contacts:sapi-extsys-core-hq-config" doc:id="f9e8b761-1cee-4557-8d75-57f8a0169ca8" >
+		<flow-ref doc:name="Get Cvent guest contacts" doc:id="d3e2c5cf-c3c1-4894-a53a-e9b4bff8744b" name="get-guest-contacts" />
+	</flow>
+	<flow name="post:\guestaccounts:application\json:sapi-extsys-core-hq-config" doc:id="db507ef6-f280-44a0-87f3-408a253e4005" >
+		<flow-ref doc:name="activate/deactivate guest accounts" doc:id="e2674f7e-9b03-4ebe-a340-bb0add7029c4" name="guest-accounts" />
+	</flow>
+</mule>

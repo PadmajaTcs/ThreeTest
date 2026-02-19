@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ ">
+
+	<sub-flow name="find-orgSub_Flow" doc:id="136b9f29-d364-4b2a-91d5-7fbaf0609fd6" >
+		<logger level="INFO" doc:name="Start Flow Find Org from Workday" doc:id="16cbca82-8a16-435b-9d5d-aa7b9ca54e7a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;WD Integration call Web Services&quot; &#10;}]" />
+		<ee:transform doc:name="Append username and password for Workday Call" doc:id="24ff4622-5f5b-4e27-9e2f-62df4920cf4f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+---
+payload update {
+    case user at .Envelope.Header.Security.UsernameToken.Username -> "${workday.findOrg.username}"
+    case pass at .Envelope.Header.Security.UsernameToken.Password -> Mule::p('secure::workday.findOrg.password')
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="cbf511f7-d7a8-443d-958d-978c866fd1e4" variableName="calculateduration_startTime" />
+		<logger level="INFO" doc:name="Log payload before call to Workday" doc:id="1bcb3c21-de68-4f5a-96ab-df04fea382d3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before call to Workday to add or update workplan, top or hierarchy task, payload is &quot; ++ write(payload, &quot;application/xml&quot;) &#10;}]" />
+		<http:request method="POST" doc:name="Request Find Org" doc:id="17dd7c06-23e7-4124-81e8-1fbf14d466de" config-ref="HTTP_Request_Workday_WebService" path="${workday.findOrg.path}" >
+			<reconnect count="3" />
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="17514fe4-5b6d-4a1c-873d-60d34384fe66" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="End Workday Call" doc:id="ec5bf3ac-eed4-4879-b01d-2de2ed7f8645" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call. Response is &quot; ++ write(payload, &quot;application/xml&quot;) &#10;}]" />
+		<ee:transform doc:name="prepare-generic-data-tenant-duration" doc:id="04c5faad-8e05-40e7-ba66-2b87591d4fcc">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="prepareGenericDataTenantDuration" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"outputPath": Mule::p('workday.findOrg.path') splitBy('/'),
+	"recordsNumber": sizeOf(payload.Envelope.Body)//TODO check if this can be turned into something generic, as well
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="generic-data-tenant-durationSub_Flow" doc:id="d382f0a8-9375-4d95-960a-ed5420a53ec8" name="generic-data-tenant-durationSub_Flow" />
+	</sub-flow>
+
+</mule>

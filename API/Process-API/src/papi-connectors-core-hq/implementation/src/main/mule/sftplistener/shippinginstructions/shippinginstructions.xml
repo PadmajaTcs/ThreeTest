@@ -1,0 +1,395 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd">
+  <!-- [STUDIO:"shippinginstructionsFlow"]	<flow name="shippinginstructionsFlow" doc:id="a54b57e6-cb1f-47a2-9253-5a0ebd6b1937" >
+		<sftp:listener doc:name="Pick new and updated json files from sftp" doc:id="b72a6158-1952-4ec2-b9f7-98fe0711cc72" config-ref="One_SFTP_ShippingInstructions" directory="${onenetwork.shippinginstructions.inputPath}" recursive="false" watermarkEnabled="true" timeBetweenSizeCheck="1" timeBetweenSizeCheckUnit="SECONDS">
+			<scheduling-strategy >
+				<fixed-frequency frequency="${onenetwork.shippinginstructions.sftpOne.listener.frequency}" timeUnit="SECONDS" startDelay="${onenetwork.shippinginstructions.sftpOne.listener.startDelay}"/>
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern="${onenetwork.shippinginstructions.jsonFilePattern}${sftp.listener.onoff}json" regularFiles="REQUIRE" caseSensitive="false"/>
+		</sftp:listener>
+		<logger level="INFO" doc:name="Start Flow" doc:id="9ee46f3d-f31a-4684-8b28-6555e955f1ee" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Start Event on file detected on sftp://${onenetwork.shippinginstructions.sftpOne.hostname}:${onenetwork.shippinginstructions.sftpOne.port}/${onenetwork.shippinginstructions.inputPath}, file is &quot; ++ (attributes.fileName default &quot;&quot;) &#10;}]" />
+		<logger level="INFO" doc:name="Logger7" doc:id="94e94505-06c4-43f5-a834-7c3cefd5e6cd" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Event on file detected on sftp://${onenetwork.shippinginstructions.sftpOne.hostname}:${onenetwork.shippinginstructions.sftpOne.port}/${onenetwork.shippinginstructions.inputPath}, file is &quot; ++ (attributes.fileName default &quot;&quot;) &#10;}]" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="3de856a5-fdf1-48b3-9d3f-c1bc4ea8cd17">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT484" doc:id="884915ae-9645-4d9b-8bf1-3511f8735fd3">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT484",
+	"action": "Process files from sFTP and send them on email",
+	"status": "Start sFTP listener",
+	"logpayload": false,
+	"file": "/papi-bms-connectors-hq/src/main/mule/sftplistener/shippinginstructions/shippinginstructions.xml",
+	"message": ""
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="48eac16c-7496-4572-80c6-2f5838c8e4b0" name="azurestorageFlow" />
+		<set-variable value="#[attributes.fileName]" doc:name="Save Json File Name" doc:id="d5d0244e-1edd-4a39-9db9-3ffb916dad56" variableName="jsonFileName" />
+		<crypto:pgp-decrypt doc:name="Pgp json file decrypt" doc:id="a668c1ca-33cc-4ed7-bb01-14889c746e9f" config-ref="PgpDecryptFromOne" outputMimeType="application/json">
+		</crypto:pgp-decrypt>
+		<set-variable value="#[payload]" doc:name="Save JSON file content" doc:id="39e40528-7abc-450b-8981-74b388c91821" variableName="jsonFile" />
+		<set-payload value="#[vars.jsonFile]" doc:name="Set Payload" doc:id="b528f709-34ef-40c9-88b3-4007816225aa" />
+		<sftp:list doc:name="List all files" doc:id="45db018e-b5e3-4188-8d48-ece7f8d00f54" config-ref="One_SFTP_ShippingInstructions" directoryPath="${onenetwork.shippinginstructions.inputPath}" target="files">
+		</sftp:list>
+		<ee:transform doc:name="Save File Names" doc:id="ea65bf6f-bb11-4e93-9d1f-ec2cf9ad98b3">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="fileNames"><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+(vars.files filter ($.attributes.name contains vars.jsonFileName[0 to -6])) map (item) -> item.attributes.name]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="05eeeda7-0ed4-417f-beb5-4d35fc390fa1">
+					<when expression='#[vars.jsonFile.FreightDetails[0].FreightForwarder == "Other"]'>
+				<set-variable value='Freight Forwarder provided is Other' doc:name="Set Error Message" doc:id="2e95d516-12bd-40ff-9236-781b792780de" variableName="errorMessage"/>
+				<flow-ref doc:name="Send Failure Email" doc:id="4c67d4f4-f796-4e42-b642-4b243c13bab9" name="shipping-instructions-failure-emailFlow" />
+			</when>
+			<when expression="#[sizeOf(vars.fileNames) == 3]">
+				<ee:transform doc:name="Set File Names" doc:id="ca78a0fc-b7fb-4a40-b866-1336458a94c9">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="fileNamesObject"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	csv: (vars.fileNames filter (lower($) contains(".csv")))[0],
+	pdf: (vars.fileNames filter (lower($) contains(".pdf")))[0]
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<logger level="DEBUG" doc:name="Log details on file" doc:id="14aa93e7-9af7-4bf7-bf04-0370c77ddf57" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Csv File name=&quot; ++ vars.fileNamesObject.csv default &quot;&quot; ++ &quot;. Pdf File Name=&quot;++ vars.fileNamesObject.pdf default &quot;&quot; &#10;}]" />
+				<sftp:read doc:name="Read csv file" doc:id="1a8c03c2-eb52-412f-bd67-36055bfc4d33" config-ref="One_SFTP_ShippingInstructions" path='#[p("onenetwork.shippinginstructions.inputPath") ++ "/" ++ vars.fileNamesObject.csv]' outputMimeType="application/csv" outputEncoding="UTF-8" target="encryptedCsvFile"/>
+				<crypto:pgp-decrypt doc:name="Pgp csv file decrypt" doc:id="7d6a096c-21f3-47a1-93cd-0b75c0ca386c" config-ref="PgpDecryptFromOne" outputMimeType="application/csv" target="csvFile" outputEncoding="UTF-8">
+					<crypto:content ><![CDATA[#[vars.encryptedCsvFile]]]></crypto:content>
+				</crypto:pgp-decrypt>
+				<sftp:read doc:name="Read pdf file" doc:id="e52a4bab-1ae0-48a9-b2c8-7f3c4cb1d555" config-ref="One_SFTP_ShippingInstructions" path='#[p("onenetwork.shippinginstructions.inputPath") ++ "/" ++ vars.fileNamesObject.pdf]' outputMimeType="application/java" target="encryptedPdfFile"/>
+				<crypto:pgp-decrypt doc:name="Pgp pdf file decrypt" doc:id="aec1e869-2b4e-42f9-a65d-2c92a39c1e02" config-ref="PgpDecryptFromOne" outputMimeType="application/java" target="pdfFile" >
+					<crypto:content ><![CDATA[#[vars.encryptedPdfFile]]]></crypto:content>
+				</crypto:pgp-decrypt>
+				<choice doc:name="Check email addresses" doc:id="72bbccc1-5891-490f-b3b3-2151422401ba">
+			<when expression="#[isEmpty(payload.FreightDetails filter isEmpty($.Email))]">
+						<ee:transform doc:name="Map full and trim files" doc:id="49ff1d7b-3800-4a27-bf81-a5c73a15f221">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="fullCsv"><![CDATA[%dw 2.0
+output application/csv header=true,quoteValues=true
+&#45;&#45;-
+vars.csvFile map ((item, index) -> item mapObject ((value, key, index) -> {
+    (if(key as String == "ShipFromEnterpriseName") "ShipFromEnterpriseName (Supplier)" 
+    else if (key as String == "Incoterms") "Destination Incoterms" 
+    else if (key as String == "IncoTermsLocation") "Destination Location" else key): value
+})) map ($ ++ {"GreenLight": payload.GreenLight} ++ {"Region": payload.Region})]]></ee:set-variable>
+						<ee:set-variable variableName="trimCsv"><![CDATA[%dw 2.0
+output application/csv header=true,quoteValues=true
+&#45;&#45;-
+vars.csvFile map {
+    "ShipmentNumber": $.ShipmentNumber,
+    "Supplier": $.ShipFromEnterpriseName,
+    "ShipFromOrganizationName": $.ShipFromOrganizationName,
+    "EarliestDeliveryTargetDate": $.EarliestDeliveryTargetDate,
+    "EquipmentType": $.EquipmentType,
+    "MovementNumber": $.MovementNumber,
+    "DeliveryCommodityCode": $.DeliveryCommodityCode,
+    "ItemDescription": $.ItemDescription,
+    "OrderNumber": $.OrderNumber,
+    "ShippedQuantity": $.ShippedQuantity,
+    "QuantityUnitOfMeasure": $.QuantityUnitOfMeasure,
+    "LineHazardous": $.LineHazardous,
+    "LineHazardClassName": $.LineHazardClassName,
+    "LineHazmatNumber": $.LineHazmatNumber,
+    "LineHazmatPackagingGroup": $.LineHazmatPackagingGroup,
+    "LineProperShippingName": $.LineProperShippingName,
+    "TotalVolume": $.TotalVolume,
+    "TotalVolumeUnitOfMeasure": $.TotalVolumeUnitOfMeasure,
+    "TotalWeight": $.TotalWeight,
+    "TotalWeightUnitOfMeasure": $.TotalWeightUnitOfMeasure,
+    "Destination Incoterms": ($.Incoterms default "") ++ " " ++ ($.IncoTermsLocation default ""),
+    "PortOfLoadingName": $.PortOfLoadingName,
+    "IsEmergency": $.IsEmergency,
+    "Destination Location": $.IncoTermsLocation,
+    "Supplier Incoterms": $.POComments,
+    "GreenLight": payload.GreenLight,
+    "Region": payload.Region
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+						<sftp:write doc:name="Write full csv file" doc:id="756c208d-6c95-461f-99dd-2d1df2c847d3" config-ref="Azure_SFTP_ShippingInstructions" path='#[p("onenetwork.shippinginstructions.processedOutputPath") ++ "/" ++ (vars.fileNamesObject.csv replace "GenerateShippingInstruction" with "ShipmentDetailsAll")]'>
+					<sftp:content><![CDATA[#[vars.fullCsv]]]></sftp:content>
+				</sftp:write>
+						<sftp:write doc:name="Write trim csv file" doc:id="bc45a194-bcb0-4cbf-bf1a-b89dd36092ea" config-ref="Azure_SFTP_ShippingInstructions" path='#[p("onenetwork.shippinginstructions.processedOutputPath") ++ "/" ++ (vars.fileNamesObject.csv replace "GenerateShippingInstruction" with "ShipmentDetails")]'>
+					<sftp:content><![CDATA[#[vars.trimCsv]]]></sftp:content>
+				</sftp:write>
+						<choice doc:name="Choice" doc:id="4fe4ae28-517b-4395-8b7c-ab09615993ad">
+					<when expression='#[payload.Process == "Tendered"]'>
+								<parallel-foreach doc:name="Parallel For Each" doc:id="fe0f40b1-d0f4-4f7b-952a-4fc7cb9a62a4" collection="#[vars.jsonFile.FreightDetails]">
+									<set-variable value='#[payload.Email splitBy (";")]' doc:name="emailToAddress" doc:id="ca04c2e6-998f-434e-ab25-5975a2c9c046" variableName="toAddress"/>
+									<set-variable value="#[vars.globalconfigvariable.Notifications.shippingInstructions.ccAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailCcAddress" doc:id="dc5f1a7c-5f19-4ab7-85e1-c5f99e053829" variableName="ccAddress"/>
+									<set-variable value='#[output application/json&#10;&#45;&#45;-&#10;"WHO Freight Quote Request: " ++ ((vars.csvFile.*EmergencyCode distinctBy (value) -&gt; { "unique" : value }) joinBy(",") default "") ++ " from " ++ ((vars.csvFile.*TempShipFromCountry distinctBy (value) -&gt; { "unique" : value }) joinBy(",") default "") ++ " to " ++ (vars.csvFile[0].BillToCountry default "") ++ " through Movement number " ++ (vars.csvFile[0].MovementNumber default "") ++ " "]' doc:name="emailSubject" doc:id="81409f00-cbf5-42e8-9b73-d51e6fe10731" variableName="emailSubject" />
+									<set-variable value="${email.shippinginstructions.fromAddressExternal}" doc:name="emailFromAddress" doc:id="cad90f9f-f3dc-43c9-8a09-cda385400af8" variableName="fromAddress" />
+									<ee:transform doc:name="Convert Files to Base64" doc:id="4c8987c7-05dc-4b23-958d-459b307fe83c">
+										<ee:message />
+										<ee:variables>
+											<ee:set-variable variableName="convertedCsvFile"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+toBase64(write (vars.trimCsv, 'application/csv', {"header":true, "quoteValues" : true}))]]></ee:set-variable>
+											<ee:set-variable variableName="convertedPdfFile"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+toBase64(vars.pdfFile as Binary)]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<ee:transform doc:name="Convert Files to Base64" doc:id="5cba6117-2e4b-43cd-ba44-621fc6cd203e">
+										<ee:message />
+										<ee:variables>
+											<ee:set-variable variableName="convertedCsvFile"><![CDATA[%dw 2.0
+import fromBase64 from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+fromBase64(vars.convertedCsvFile)]]></ee:set-variable>
+											<ee:set-variable variableName="convertedPdfFile"><![CDATA[%dw 2.0
+import fromBase64 from dw::core::Binaries
+output application/java
+&#45;&#45;-
+fromBase64(vars.convertedPdfFile)]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<set-variable value='#[output application/java&#10;&#45;&#45;-&#10;{&#10;	(vars.fileNamesObject.pdf): vars.convertedPdfFile,&#10;	(vars.fileNamesObject.csv replace "ShipmentOutbound" with "ShipmentDetails"): vars.convertedCsvFile&#10;}]' doc:name="emailAttachments" doc:id="def00181-630a-4eec-9149-e221f646b322" variableName="emailAttachments" />
+									<ee:transform doc:name="Tendered Email Content" doc:id="bf78f273-8878-4822-9b19-254c23d54f62" >
+										<ee:message />
+										<ee:variables >
+											<ee:set-variable variableName="emailContent" ><![CDATA[%dw 2.0
+output text/plain
+&#45;&#45;-
+"The World Health Organization requests freight quote(s) for the delivery of the commodities detailed in the csv attached here.<br>
+<br>
+Please submit your detailed quotations(s) by the provided submission deadline in the ONE Network System. You may submit the quotation(s) through our ONE Network Global Logistics Gateway (GLG) Platform – https://rtvn9499-uat.onenetwork.com/ <br>
+<br>
+Kindly do not reply directly to this email.<br>
+<br>
+Thank you.<br>
+Kind Regards,<br>
+WHO Global Shipping
+<br>
+"
+]]></ee:set-variable>
+										</ee:variables>
+									</ee:transform>
+									<flow-ref doc:name="sendEmail" doc:id="50f2fcc6-46cd-456f-b43f-6488e5315640" name="sendEmail" />
+								</parallel-foreach>
+					</when>
+					<otherwise>
+								<set-variable value='#[vars.jsonFile.FreightDetails[0].Email splitBy (";")]' doc:name="emailToAddress" doc:id="f8c2ce32-56ab-4309-b779-e9512323ae11" variableName="toAddress" />
+								<set-variable value="#[vars.globalconfigvariable.Notifications.shippingInstructions.ccAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailCcAddress" doc:id="ed5d7489-3ba9-46f5-9f90-fcd463259d6a" variableName="ccAddress" />
+								<set-variable value='#[output application/json&#10;&#45;&#45;-&#10;"WHO Freight Quote Accepted: " ++ ((vars.csvFile.*EmergencyCode distinctBy (value) -&gt; { "unique" : value }) joinBy(",") default "") ++ " from " ++ ((vars.csvFile.*TempShipFromCountry distinctBy (value) -&gt; { "unique" : value }) joinBy(",") default "") ++ " to " ++ (vars.csvFile[0].BillToCountry default "") ++ " through Movement number " ++ (vars.csvFile[0].MovementNumber default "") ++ " "]' doc:name="emailSubject" doc:id="1edf56d0-5828-41f8-9420-5512c16fd088" variableName="emailSubject" />
+								<set-variable value="${email.shippinginstructions.fromAddressExternal}" doc:name="emailFromAddress" doc:id="8b0168c1-53e0-4abc-bff8-3374f7a70c16" variableName="fromAddress" />
+								<ee:transform doc:name="Convert Files to Base64" doc:id="6899143b-6952-4af7-9dad-4daf0cc42355">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="convertedCsvFile"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+toBase64(write (vars.trimCsv, 'application/csv', {"header":true, "quoteValues" : true}))]]></ee:set-variable>
+										<ee:set-variable variableName="convertedPdfFile"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+toBase64(vars.pdfFile as Binary)]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<ee:transform doc:name="Convert Files to Base64" doc:id="b7079b22-8aff-439f-8a70-c715eb7c8c63">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="convertedCsvFile"><![CDATA[%dw 2.0
+import fromBase64 from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+fromBase64(vars.convertedCsvFile)]]></ee:set-variable>
+										<ee:set-variable variableName="convertedPdfFile"><![CDATA[%dw 2.0
+import fromBase64 from dw::core::Binaries
+output application/java
+&#45;&#45;-
+fromBase64(vars.convertedPdfFile)]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<set-variable value='#[output application/java&#10;&#45;&#45;-&#10;{&#10;	(vars.fileNamesObject.pdf): vars.convertedPdfFile,&#10;	(vars.fileNamesObject.csv replace "ShipmentOutbound" with "ShipmentDetails"): vars.convertedCsvFile&#10;}]' doc:name="emailAttachments" doc:id="9b2dbb7e-2257-4e33-a397-95fb31b2f79c" variableName="emailAttachments" />
+								<ee:transform doc:name="Confirmed Email Content" doc:id="e7502af4-f450-4759-9851-a4b5647d05ae">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="emailContent"><![CDATA[%dw 2.0
+output text/plain
+&#45;&#45;-
+"The World Health Organization is pleased to inform you that your quotation for " ++ (vars.csvFile[0].MovementNumber default "") ++ " has been accepted. <br>
+<br>
+Details of the accepted quotation can be accessed through our ONE Network Global Logistics Gateway (GLG) Platform – https://rtvn9499-uat.onenetwork.com/  <br>
+<br>
+Kindly do not reply directly to this email.<br>
+<br>
+Thank you.<br>
+Kind Regards,<br>
+WHO Global Shipping
+<br>
+"
+]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<flow-ref doc:name="sendEmail" doc:id="a545d629-bc87-4388-9185-c0079b4c40c6" name="sendEmail" />
+								<choice doc:name="Choice" doc:id="946f78f5-a7a1-422c-b2da-b54108c9a690">
+							<when expression='#[!isEmpty(vars.jsonFile.FreightDetails filter $.FreightForwarder == "Scan Global Logistics")]'>
+								<sftp:write doc:name="Write full csv file to Azure SGL" doc:id="e38de1fa-bf22-432d-bfcd-c582c8f2d31e" config-ref="AzureSgl_SFTP_ShippingInstructions" path='#[p("onenetwork.shippinginstructions.sglOutputPath") ++ "/" ++ (vars.fileNamesObject.csv replace "GenerateShippingInstruction" with "ShipmentDetailsAll")]'>
+									<sftp:content><![CDATA[#[vars.fullCsv]]]></sftp:content>
+								</sftp:write>
+							</when>
+						</choice>
+					</otherwise>
+				</choice>
+						<set-variable value='#[p("onenetwork.shippinginstructions.extension.success")]' doc:name="Set success file extension" doc:id="5d82f9b6-57c6-4c5b-9223-74df9548c430" variableName="extension"/>
+			</when>
+			<otherwise>
+						<set-variable value='"Not able to read the email addresses."' doc:name="Set Error Message" doc:id="16feff4f-c957-4c6d-a8c9-1c5ecefb107c" variableName="errorMessage"/>
+						<flow-ref doc:name="Send Failure Email" doc:id="ac4494dd-65e1-4e2c-abbf-e0afa91f9d03" name="shipping-instructions-failure-emailFlow"/>
+						<set-variable value='#[p("onenetwork.shippinginstructions.extension.error")]' doc:name="Set error file extension" doc:id="4fcae9c5-522f-436e-a070-5b692e2f84c1" variableName="extension"/>
+			</otherwise>
+		</choice>
+				<foreach doc:name="For Each" doc:id="341c6e8a-4afa-4a40-9dd6-7614c30438e5" collection="#[vars.fileNames]">
+					<sftp:delete doc:name="Delete file from One" doc:id="6113b4cc-807a-4522-967f-58873adfe10b" config-ref="One_SFTP_ShippingInstructions" path='#[p("onenetwork.shippinginstructions.inputPath") ++ "/" ++ payload]' />
+					<sftp:write doc:name="Write file to Azure" doc:id="f7e0f4b4-3c5a-471d-978f-d8bf77875709" config-ref="Azure_SFTP_ShippingInstructions" path='#[p("onenetwork.shippinginstructions.outputPath") ++ "/" ++ payload ++ vars.extension]'>
+						<sftp:content><![CDATA[#[if((payload contains ".JSON") or (payload contains ".json")) vars.jsonFile
+else if ((payload contains ".CSV") or (payload contains ".csv")) vars.csvFile
+else if((payload contains ".PDF") or (payload contains ".pdf")) vars.pdfFile
+else ""]]]></sftp:content>
+					</sftp:write>
+				</foreach>
+				<flow-ref doc:name="Send success emails" doc:id="9749d09b-672b-49a7-ae21-6619b2da1fcc" name="shipping-instructions-success-emailFlow" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Missing files" doc:id="c55f01fc-2d06-4174-9b13-f946b7af7f9d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Not all 3 required files are on sftp.&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="7875f48d-b239-4173-9860-e5e7483bac59" >
+				<flow-ref doc:name="Send Failure Email" doc:id="739eade7-94b8-4af5-a803-e0759171a375" name="shipping-instructions-failure-emailFlow"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"shipping-instructions-failure-emailFlow"]	<flow name="shipping-instructions-failure-emailFlow" doc:id="a36fcfec-9d5b-42cd-9e42-a869064b070f" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [OneToFF] [Int# 484] [ERROR]&quot;]" doc:name="emailSubject" doc:id="b8a9b15c-61bf-4461-8b84-92654deee991" variableName="emailSubject" />
+		<set-variable value="${email.shippinginstructions.fromaddress}" doc:name="emailFromAddress" doc:id="9263d812-d46b-4daf-ac21-af23c4684322" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.shippingInstructions.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="4f1035a8-f404-4272-83c2-4e71e78abdbb" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="204b99a1-8918-4289-a547-520279e8f8a3" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: "484",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job has been failed with errors",
+	MessageDetails: if(!isEmpty(vars.errorMessage)) vars.errorMessage else (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-connectors-core-hq/implementation/src/main/mule/sftplistener/shippinginstructions/shippinginstructions.xml",
+	MessageUniqueId: "0753eed5-b78c-4e52-802a-cc2259afc0a8"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="5eb88bc2-9992-4ae9-ad36-2d26788b4212" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="6b9969ed-9142-4b5e-81e5-8543c80818dc" name="sendEmail" />
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"shipping-instructions-success-emailFlow"]	<flow name="shipping-instructions-success-emailFlow" doc:id="0318ba09-5aed-4cee-b5dc-323989dc1656" >
+		<set-variable value="#[vars.globalconfigvariable.Notifications.shippingInstructions.GenericWhoEmail default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="2a4f2598-4bbb-47b3-9be0-5e366addb3e7" variableName="toAddress" />
+		<set-variable value="#[true]" doc:name="reportEmail" doc:id="5c4d07e9-75e1-423c-8a75-3c1e1f14fb87" variableName="reportEmail" />
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [OneToFF] [Int# 484]&quot;]" doc:name="emailSubject" doc:id="98094c28-8720-4e0f-b41f-49060da4352d" variableName="emailSubject" />
+		<set-variable value="${email.shippinginstructions.fromaddress}" doc:name="emailFromAddress" doc:id="9fc68e6c-7d82-4033-a262-4ef11e3a483c" variableName="fromAddress" />
+		<ee:transform doc:name="Convert Files to Base64" doc:id="a6e9bcb4-189d-436a-9278-4a87e48c4b50" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="convertedCsvFile" ><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+toBase64(write (vars.trimCsv, 'application/csv', {"header":true, "quoteValues" : true}))]]></ee:set-variable>
+				<ee:set-variable variableName="convertedPdfFile" ><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+toBase64(vars.pdfFile as Binary)]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Convert Files to Base6" doc:id="9b495184-16ac-4f65-b07b-67340ad0bad2">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="convertedCsvFile"><![CDATA[%dw 2.0
+import fromBase64 from dw::core::Binaries
+output text/plain
+&#45;&#45;-
+fromBase64(vars.convertedCsvFile)]]></ee:set-variable>
+				<ee:set-variable variableName="convertedPdfFile" ><![CDATA[%dw 2.0
+import fromBase64 from dw::core::Binaries
+output application/java
+&#45;&#45;-
+fromBase64(vars.convertedPdfFile)]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[output application/java&#10;&#45;&#45;-&#10;{&#10;	(vars.fileNamesObject.pdf): vars.convertedPdfFile,&#10;	(vars.fileNamesObject.csv replace "ShipmentOutbound" with "ShipmentDetails"): vars.convertedCsvFile&#10;}]' doc:name="emailAttachments" doc:id="b851b8d3-b803-485f-8b98-e14a63653db1" variableName="emailAttachments" />
+		<ee:transform doc:name="Prepare email body" doc:id="9d7cf98a-0891-4826-8131-4c813be4fd3d" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Informative",
+	IntegrationID: "484",
+	IntegrationAction: "n/a",
+	Messageinfo: "Job was completed successfully",
+	MessageDetails: if(!isEmpty(vars.reportEmail)) ("The files has been sent to the following recipients: " ++ ((vars.jsonFile.FreightDetails map $.Email) joinBy (";"))) else "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-connectors-core-hq/implementation/src/main/mule/sftplistener/shippinginstructions/shippinginstructions.xml",
+	MessageUniqueId: "4e55e5c8-dfaa-4167-b499-5db590b56f92"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="e3b6d1c5-940c-4369-bc16-e93983cec1a9" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="611a6eb0-cd45-4f92-a2eb-c76c0723dba6" name="sendEmail" />
+	</flow> [STUDIO] -->
+</mule>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:azure-storage="http://www.mulesoft.org/schema/mule/azure-storage" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/azure-storage http://www.mulesoft.org/schema/mule/azure-storage/current/mule-azure-storage.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ 
+http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd">
+	<flow name="asb-generic-publish-event-flow" doc:id="1a20ab53-b249-4cf6-8c54-1b58abdd86d3" >
+		<logger level="INFO" doc:name="start logger" doc:id="f0840131-70ab-46b2-a009-f196db751684" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Azureservicebus queues generic Publish papi&quot; &#10;}]" />
+		<set-variable value="#[payload]" doc:name="initial payload" doc:id="a2775ce6-6baa-4714-887e-a4de6fc27b76" variableName="originalPayload" />
+		<set-variable value='#[vars.eventQueryParams.intId]' doc:name="integration id variable" doc:id="825e5095-9a17-4262-903f-530561b6ea6d" variableName="intId" />
+		<set-variable doc:name="integration name variable" doc:id="57707c0c-7c1b-4e51-b96f-437747b4987b" variableName="intName" value='#[output text/plain&#10;var integrationName = "integrationName." ++ vars.intId&#10;---&#10;Mule::p(integrationName)]'/>
+		<set-variable value="#[vars.eventQueryParams.eventType]" doc:name="event type variable" doc:id="b1b3b50c-6c97-46cb-aaa1-143cc4b98201" variableName="eventType" />
+		<set-variable value='#["azureServiceBusQueues." ++ vars.intId ++ "." ++ vars.eventType]' doc:name="queue name variable" doc:id="8da78c67-e1f6-4a8e-a615-5652e4bbb811" variableName="queueName" />
+		<ee:transform doc:name="message id" doc:id="f6a1e13f-fbbf-4087-85e9-69c7e44b3518" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="messageId" ><![CDATA[%dw 2.0
+output application/java
+---
+uuid()]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="before queue publish logger" doc:id="0acd5066-e0ae-4514-b86e-0ffa63f0fb19" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Publishing message to Azureservicebus queue&quot;&#10;}]" />
+		<azure-service-bus-messaging:send doc:name="publish message to asb queue" doc:id="6f6e90d6-88c8-42d3-af3a-d5132aa62512" config-ref="Azure_Service_Bus_Config" destinationName="#[Mule::p(vars.queueName)]" messageId="#[vars.messageId]">
+			<reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}"/>
+		</azure-service-bus-messaging:send>
+		<logger level="INFO" doc:name="after queue publish logger" doc:id="7f8c0486-20eb-425f-a57b-79e699d0b69d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Publishing message to Azureservicebus queue&quot;&#10;}]" />
+		<logger level="INFO" doc:name="end logger" doc:id="a77a050f-f7ad-4473-bad3-1acfaf2339b2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Azureservicebus queues generic Publish papi&quot; &#10;}]" />
+		<error-handler>
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="345d7495-c414-4097-9646-12909ec211bf" >
+				<flow-ref doc:name="email trigger for publish event error" doc:id="b25e2267-8e0f-4cd4-b148-58342e6fef8c" name="email-trigger-publish-event-error"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="email-trigger-publish-event-error" doc:id="3453b932-8ea3-498c-8527-2cbea497d3e7" >
+		<set-variable value="#[output text/plain&#10;var emailSubject = &quot;emailSubject.&quot; ++ vars.intId&#10;---&#10;&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [&quot; ++ Mule::p(emailSubject)  ++ &quot;] [ERROR]&quot;]" doc:name="email subject" doc:id="27a7f7fa-1fdd-4915-9fde-ed841890104c" variableName="emailSubject" />
+		<set-variable value='#[output text/plain&#10;var fromAddress = "email." ++ vars.intName ++ ".fromAddress"&#10;---&#10;Mule::p(fromAddress)]' doc:name="email from address" doc:id="5065d244-ca6c-42ec-be1b-3fc62f868b8f" variableName="fromAddress" />
+		<set-variable value="#[/* &#10; * 20250909 - Marius Paraschiv + Update mapping condition with trip creation integration&#10; */&#10;output application/json&#10;---&#10;if (vars.intId == &quot;301aa&quot;)&#10;(vars.globalconfigvariable.Notifications.SAP.purchaseOrderIntegrationMuleToAddress default &quot;&quot; as String splitBy(';'))&#10;else if (vars.intId == &quot;338aa&quot;)&#10;(vars.globalconfigvariable.Notifications.SAP.expenseReportsIntegrationMuleToAddress default &quot;&quot; as String splitBy(';'))&#10;else if (vars.intId == &quot;346&quot;)&#10;(vars.globalconfigvariable.Notifications.SAP.tripCreationIntegrationMuleToAddress default &quot;&quot; as String splitBy(';'))&#10;else null]" doc:name="email to address" doc:id="903d6df2-b1fb-4993-8284-fff7933faa24" variableName="toAddress" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.originalPayload]" doc:name="failure record" doc:id="bc11191b-c4a0-4bf7-9e1d-937a7dff40e8" variableName="emailAttachment" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;"INT" ++ upper(vars.intId) ++ ".txt"]' doc:name="attachment name" doc:id="a7dc2718-fc1a-4241-ac9a-d843aa55a45c" variableName="attachmentName" />
+		<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: vars.intId default "",&#10;	integrationAction: "Insert Message into Azure Service bus queue",&#10;	messageInfo: "Job has been failed with errors",&#10;	messageDetails: (error.description default ""),&#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&#10;	&lt;br&gt;",&#10;	fileName:  "/papi-bms-eventqueue-hq/implementation/src/main/mule/asbGenericPublishEvent/asbGenericPublishEvent.xml",&#10;	messageUniqueId: "6d07754c-e2c3-475d-a3bb-3824c6a23c0a"&#10;}]' doc:name="email content details" doc:id="58c12e90-f03a-4e9a-8743-64feea512e02" variableName="emailContentDetails" />
+		<ee:transform doc:name="create email body" doc:id="6261f53a-92fe-4761-b72e-a78f7a3a8231" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="8c24e24c-f269-4baa-b741-75a937be4746" name="sendEmail" />
+	</sub-flow>
+ </mule>

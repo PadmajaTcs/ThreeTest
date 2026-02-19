@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="gsm2cvent-custom-field-org-setup-scheduler" doc:id="e9efbd8b-0c8d-4d15-b665-f4e8fbf55a21" maxConcurrency="1">
+    <scheduler doc:name="Custom Field Org Setup" doc:id="5b93c1ca-2392-4ff1-bd6e-026f5f9597ee">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2cvent.orgsetup}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="82823176-7eb0-4a5c-b915-9f350218a2b0">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="7578a44d-4e68-4e4d-bccd-75d1e6fe76a6">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.orgSetup as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Send Org Setup to CVENT" doc:id="b02dcff1-c22f-4c07-a91a-bb7b8b3f37e4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Send Org Setup to Cvent&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT48" doc:id="b0500f89-73f0-448a-98ea-c34de34e27a7">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT500",
+	"action": "Send GSM Custom Field Org Setup to Cvent",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/gsm2cvent/gsm2cvent-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="cf70f161-f9c6-4ce4-856b-42743f2605b4" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="547d7bda-a34a-4763-9930-d867f49b48c6" name="azurestorageFlow"/>
+        <flow-ref doc:name="Send Org Setup to Cvent" doc:id="427c39e7-e59d-4281-b03d-ea0cce8a7a5e" name="sync-customfieldorgsetupFlow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Do not execute scheduler" doc:id="533abb84-0818-42e2-b2e4-f1301102dcc5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute sync org setup to Cvent&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="1b3d7af9-2f72-4e16-ab0f-32b953173298">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM2Cvent] [Int# 500] [Error]&quot;]" doc:name="emailSubject" doc:id="8acaf596-aa14-4457-9c09-7074ea665499" variableName="emailSubject"/>
+        <set-variable value="${email.orgsetupcvent.fromaddress}" doc:name="emailFromAddress" doc:id="6574d17e-00f4-407a-8b9e-8da84a6c137c" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.OrgSetupToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="7759a65b-49a2-478e-b7fa-33ae53d23b0f" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="8a39c933-8eaa-4e15-9e28-ed732bc6f10d">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "500",
+	IntegrationAction: "n/a",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description ++ "<br>" ++(error.errorMessage.payload.message default "")) default "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2cvent/gsm2cvent-schedulers.xml",
+	MessageUniqueId: "e01f0b93-8847-49d0-b399-ea403c7bf396"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="717f5c06-b47b-4555-83a3-2a6cafa87607">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="49a7f1c9-a1ba-4fef-a758-f7673dc67341" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

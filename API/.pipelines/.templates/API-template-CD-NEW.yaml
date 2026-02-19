@@ -1,0 +1,60 @@
+parameters:
+  MAVEN_CACHE_FOLDER: '$(Pipeline.Workspace)/.m2/repository'
+  MAVEN_OPTS: ''
+  MAVEN_POM_FILE: ''
+  MAVEN_IMPLEMENTATION_POM_FILE: ''
+  MAVEN_OPTIONS: ''
+  GOAL_SETTINGS: ''
+  mulesoftuse: ''
+  mulesoftpassword: ''
+  artifactpassword: ''
+  artifactusername: ''
+  mulerepositorypassword: ''
+  mulerepositoryusername: ''
+  PROPERTIES_SETTINGS: '-Dencrypt.key.secure.files=$(encrypt-key-secure-files-dev) -Dpom.mulesoftuse=$(mulesoftuse) -Dpom.mulesoftpassword=$(mulesoftpassword) -Dpom.artifactpassword=$(artifactpassword) -Dpom.artifactusername=$(artifactusername) -Dpom.mulerepositorypassword=$(mulerepositorypassword) -Dpom.mulerepositoryusername=$(mulerepositoryusername)'
+
+steps:
+# Checkout source
+- checkout: self
+
+# Cache Maven dependencies
+- task: Cache@2
+  displayName: Cache Maven dependencies
+  inputs:
+    key: maven | "$(Agent.OS)" | **/pom.xml
+    restoreKeys: |
+      maven | "$(Agent.OS)"
+    path: ${{ parameters.MAVEN_CACHE_FOLDER }}
+
+# Build Mule application (NO tests, NO MUnit)
+- task: Maven@4
+  displayName: Build Mule Application
+  inputs:
+    mavenPOMFile: ${{ parameters.MAVEN_IMPLEMENTATION_POM_FILE }}
+    goals: clean package -DskipMunitTests
+    mavenOptions: >
+      -Xmx3072m
+      -Dmaven.repo.local=${{ parameters.MAVEN_CACHE_FOLDER }}
+      ${{ parameters.MAVEN_OPTIONS }}
+      ${{ parameters.PROPERTIES_SETTINGS }}
+    options: >
+      -settings ${{ parameters.GOAL_SETTINGS }}
+    mavenVersionOption: SpecificVersion
+    mavenVersion: '3.8.9'
+    javaHomeOption: JDKVersion
+    jdkVersionOption: '1.8'
+
+# Copy ONLY the Mule deployable JAR
+- task: CopyFiles@2
+  displayName: Copy Mule application JAR
+  inputs:
+    SourceFolder: $(System.DefaultWorkingDirectory)
+    Contents: '**/target/*-mule-application.jar'
+    TargetFolder: $(Build.ArtifactStagingDirectory)
+
+# Publish the Mule artifact
+- task: PublishBuildArtifacts@1
+  displayName: Publish Mule Application Artifact
+  inputs:
+    ArtifactName: mule-app
+    PathtoPublish: $(Build.ArtifactStagingDirectory)

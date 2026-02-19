@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="one-error-processor" doc:id="2f206e63-b521-4f05-b457-6ba72651ccb6" doc:description="flow is documented" maxConcurrency="1">
+<!-- [STUDIO:"Listening for Purchase Requisition Files"]		<sftp:listener doc:name="Listening for Purchase Requisition Files" doc:id="f17a4050-1d2e-484e-9895-7fec001dc5bf" config-ref="SFTP_Config" directory="${onenetwork.errorresultsdirectorypath}" outputMimeType="application/csv" watermarkEnabled="true" timeBetweenSizeCheck="1" timeBetweenSizeCheckUnit="SECONDS" recursive="false">
+			<scheduling-strategy >
+				<fixed-frequency frequency="5" timeUnit="MINUTES" startDelay="3"/>
+			</scheduling-strategy>
+			<sftp:matcher filenamePattern='${sftp.listener.onoff}error' regularFiles="REQUIRE"/>
+		</sftp:listener> [STUDIO] -->
+		<logger level="INFO" doc:name="Start One Event" doc:id="5e9458c0-35b5-4fb6-8a57-c2c8c158b49b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start One Event on error: File detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.errorresultsdirectorypath}, file is &quot; ++ (attributes.fileName default &quot;&quot;) &#10;}]" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="85e581c0-05f1-4ea8-ba58-93d4e9356f8c">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[attributes.fileName]" doc:name="fileName" doc:id="c7ba3995-3eaa-426e-b0d4-b2d6991f65f9" variableName="fileName" />
+		<set-variable value="#[Mule::p('onenetwork.errorresultsdirectorypath') ++ vars.fileName]" doc:name="fileNamePath" doc:id="94609f14-c837-401d-b021-b6a247fd79fa" variableName="fileNamePath" />
+		<ee:transform doc:name="getRunId" doc:id="c1dab635-b5f8-4ad0-b6e1-e24e14d835be" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="runId" ><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Arrays
+import isNumeric from dw::core::Strings
+var values = (attributes.fileName splitBy  ("__"))
+---
+values[1]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="E" doc:name="fileStatus" doc:id="127dfdb2-d7f8-42c8-9997-b82bdd6b0949" variableName="fileStatus" />
+		<ee:transform doc:name="is it an item file?" doc:id="cea631d5-c646-4abf-867c-06e349cdc68d">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="isitanitemfile"><![CDATA[%dw 2.0
+output application/java
+---
+if ((attributes.fileName startsWith(Mule::p("filenamePattern.itemmanagement_SCCItem")))==true)
+	"yes"
+else if ((attributes.fileName startsWith(Mule::p("filenamePattern.itemmanagement_SCCTiemAttr")))==true)
+	"yes"
+else if ((attributes.fileName startsWith(Mule::p("filenamePattern.itemmanagement_OMS")))==true)
+	"yes"
+else if ((attributes.fileName startsWith(Mule::p("filenamePattern.itemmanagement_SCCItemReg")))==true)
+	"yes"
+else if ((attributes.fileName startsWith(Mule::p("filenamePattern.itemmanagement_WMS")))==true)
+	"yes"
+else if ((attributes.fileName startsWith(Mule::p("filenamePattern.itemmanagement_SCCBuffer")))==true)
+	"yes"
+else
+	"no"]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="1679a923-d09f-4302-94ec-e8633635b6d3" >
+			<when expression='#[(vars.isitanitemfile)=="yes"]'>
+				<ee:transform doc:name="Build info to be loged in Azure Table INT2000" doc:id="638831c7-7e21-4ee5-ba51-a2d67a3f3796">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT2000",
+	"action": "Item Data Management Azure Factory to ONE",
+	"status": "Error file detected on sFTP",
+	"logpayload": false,
+	"file": "API\System-API\src\sapi-one-core-hq\implementation\src\main\mule\one\eventprocessing\one-error-processor.xml",
+	"message": "File detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.errorresultsdirectorypath}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="8ec2494e-edd2-4a13-beae-38e21d06bc8e" name="azurestorageFlow" />
+				<flow-ref doc:name="Flow Reference" doc:id="6189aff5-d01f-43b2-9f70-aabe5aa02682" name="implementation-itemmanagement-getresults"/>
+				<flow-ref doc:name="File Rename" doc:id="65e5f8b6-8ee9-4c91-80a6-c941bc71cf6a" name="file-rename-processed" />
+			</when>
+			<when expression='#[(attributes.fileName contains(Mule::p("filenamePattern.createrevisePo")))==true and (attributes.fileName contains(Mule::p("filenamePattern.cancelPoVerb")))==false]' >
+				<ee:transform doc:name="Build info to be loged in Azure Table INT161" doc:id="1f89d469-01f3-4fc9-92f8-1e58dd752856">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT161",
+	"action": "Create PO (GMS - phase 1)",
+	"status": "Error file detected on sFTP",
+	"logpayload": false,
+	"file": "API\System-API\src\sapi-one-core-hq\implementation\src\main\mule\one\eventprocessing\one-error-processor.xml",
+	"message": "File detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.errorresultsdirectorypath}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="00661ef4-560a-446b-90cf-02b38463632c" name="azurestorageFlow" />
+				<flow-ref doc:name="implementation-createpo" doc:id="e814d94c-b511-41ed-9a86-eeaca4719e6f" name="implementation-createpo" />
+				<flow-ref doc:name="File Rename" doc:id="a21720e0-bfd7-4b84-be43-b4fa3b7e22dc" name="file-rename-processed" />
+			</when>
+			<when expression='#[(attributes.fileName contains(Mule::p("filenamePattern.cancelPrLine")))==true and (attributes.fileName contains(Mule::p("filenamePattern.cancelPrLineVerb")))==true]' >
+				<ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="da8bb8c3-f183-488f-bef7-45aeca69f5e4">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT165",
+	"action": "Cancel PR line (GMS - phase 1)",
+	"status": "Error file detected on sFTP",
+	"logpayload": false,
+	"file": "API\System-API\src\sapi-one-core-hq\implementation\src\main\mule\one\eventprocessing\one-error-processor.xml",
+	"message": "File detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.errorresultsdirectorypath}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="c5e23956-82c9-498c-bfe8-831ba90ac3cf" name="azurestorageFlow" />
+				<flow-ref doc:name="implementation-cancelprline" doc:id="3156367d-e57a-4184-ae70-d640d877b05a" name="implementation-cancelprline" />
+				<flow-ref doc:name="File Rename" doc:id="a6764fcc-963d-4107-b6bf-085a442469c0" name="file-rename-processed" />
+			</when>
+			<when expression='#[(attributes.fileName contains(Mule::p("filenamePattern.revisePr")))==true and (attributes.fileName contains(Mule::p("filenamePattern.revisePrVerb")))==true]' >
+				<ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="7f6aec08-b7fb-4dc6-883c-1c44b38b3fe7">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT165",
+	"action": "Revise PR (GMS - phase 1)",
+	"status": "Error file detected on sFTP",
+	"logpayload": false,
+	"file": "API\System-API\src\sapi-one-core-hq\implementation\src\main\mule\one\eventprocessing\one-error-processor.xml",
+	"message": "File detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.errorresultsdirectorypath}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="fa3f95b3-7f73-4e04-b477-2196ff95277d" name="azurestorageFlow" />
+				<flow-ref doc:name="implementation-revisepr" doc:id="a2a4e43f-d40e-45b2-9b09-a9e8e0eb3e18" name="implementation-revisepr" />
+				<flow-ref doc:name="File Rename" doc:id="2fe73991-23cc-49df-833a-226fb79e10c8" name="file-rename-processed" />
+			</when>
+			<when expression='#[(attributes.fileName contains(Mule::p("filenamePattern.approvePr")))==true]' >
+				<ee:transform doc:name="Build info to be loged in Azure Table INT165" doc:id="96089ff8-090e-42ff-8cd7-32df355815e0">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT165",
+	"action": "Approve PR (GMS - phase 1)",
+	"status": "Error file detected on sFTP",
+	"logpayload": false,
+	"file": "API\System-API\src\sapi-one-core-hq\implementation\src\main\mule\one\eventprocessing\one-error-processor.xml",
+	"message": "File detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.errorresultsdirectorypath}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="53999667-7ef9-4907-b64b-c9c403a7782c" name="azurestorageFlow" />
+				<flow-ref doc:name="implementation-approvepr" doc:id="c73d64c6-bd0c-4db7-aecf-fd4a093f4010" name="implementation-approvepr" />
+				<flow-ref doc:name="File Rename" doc:id="76171e2a-73bb-48a3-a6aa-ea00656dad1c" name="file-rename-processed" />
+			</when>
+			<when expression='#[(attributes.fileName contains(Mule::p("filenamePattern.cancelPo")))==true and (attributes.fileName contains(Mule::p("filenamePattern.cancelPoVerb")))==true]'>
+				<ee:transform doc:name="Build info to be loged in Azure Table INT161" doc:id="334c2ec8-22e0-4602-b469-4e848e3f3b4d">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT161",
+	"action": "Cancel PO (GMS - phase 1)",
+	"status": "Error file detected on sFTP",
+	"logpayload": false,
+	"file": "API\System-API\src\sapi-one-core-hq\implementation\src\main\mule\one\eventprocessing\one-error-processor.xml",
+	"message": "File detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.errorresultsdirectorypath}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="85045679-ad87-4e1c-bd2c-33ec148a8251" name="azurestorageFlow" />
+				<flow-ref doc:name="implementation-cancelpo" doc:id="90593d00-4e1c-49ff-88d1-fb2bba480761" name="implementation-cancelpo" />
+				<flow-ref doc:name="File Rename" doc:id="ef626208-292c-4fd4-929d-8e2442f1275b" name="file-rename-processed" />
+			</when>
+			<when expression='#[(attributes.fileName contains(Mule::p("filenamePattern.exchangeRates")))==true]'>
+				<ee:transform doc:name="Build info to be loged in Azure Table INT90" doc:id="60a1efe9-55e1-47ba-ba23-8b38c0a57010">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT90",
+	"action": " Exchange Rates GSM to ONE",
+	"status": "Error file detected on sFTP",
+	"logpayload": false,
+	"file": "API\System-API\src\sapi-one-core-hq\implementation\src\main\mule\one\eventprocessing\one-error-processor.xml",
+	"message": "File detected on sftp://${onenetwork.sftp.hostname}:${onenetwork.sftp.port}/${onenetwork.errorresultsdirectorypath}, file is " ++ (attributes.fileName default "")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="Add record in Azure Table" doc:id="f83456c2-e85b-42d5-8917-409e74814d2c" name="azurestorageFlow" />
+				<flow-ref doc:name="exchange-rates-file-processing" doc:id="58712729-cd28-4d59-88bc-ca8d2ecaf4dc" name="exchange-rates-file-processing"/>
+				<flow-ref doc:name="File Rename" doc:id="c8cd84b4-77af-49e0-985b-8eab8bf928a5" name="file-rename-processed" />
+			</when>			
+			<otherwise >
+				<logger level="ERROR" doc:name="Document name is not included in any implementation" doc:id="7ada7e9a-144c-4ff8-b5b2-9e301badafc3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;File name &quot; ++ vars.fileName ++ &quot; does not contain neither &quot; ++ Mule::p(&quot;filenamePattern.createrevisePo&quot;) ++ &quot; nor &quot; ++ Mule::p(&quot;filenamePattern.cancelPrLine&quot;) ++ &quot; nor &quot; ++ Mule::p(&quot;filenamePattern.revisePr&quot;) ++ &quot; nor &quot; ++ Mule::p(&quot;filenamePattern.approvePr&quot;) &#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End One Event" doc:id="5859bba8-eab6-474a-9e32-a1d2221ffea3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End One Event on error&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="6a2ebad3-5106-475c-9d00-bea3c0cfa7c1" >
+				<logger level="ERROR" doc:name="Error in flow" doc:id="917f5003-ea10-4962-bf30-5bc5b6e77fe4" message="#[%dw 2.0
+output application/json
+---
+{
+'correlationId': correlationId, 
+'payload': &quot;&quot;, 
+'message': &quot;Error in one-error-processor flow. The file will be renamed&quot; ++ (error.description default &quot;&quot;) 
+}]" />
+				<flow-ref doc:name="File Rename" doc:id="8fc89f78-b0ef-4ff5-a851-c4bc27dc3abe" name="file-rename-error" />
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Processing Error files] [Error]&quot;]" doc:name="emailSubject" doc:id="b704369f-308f-4666-bc4f-fefc2f16d177" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="e5ec749b-f482-4c8f-b26a-75d90801716d" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="d9283adc-347e-439c-bddd-3e17db695685" variableName="toAddress"/>
+				<set-variable value='#[vars.fileName default ""]' doc:name="attachmentName" doc:id="91a82638-96cc-42dd-8352-0368399422d8" variableName="attachmentName" />
+				<set-variable value='#[vars.savepayloadforemailfromdecrypt default ""]' doc:name="emailAttachment" doc:id="deedad5e-45ba-4b69-99bc-8775c6fceec6" variableName="emailAttachment" />
+				<ee:transform doc:name="Prepare email body" doc:id="4a0fdff7-3091-4615-a866-7d4aed9c7a50">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "n/a",
+	IntegrationAction: "Error file detected on the results folder",
+	Messageinfo: "Error",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+File name:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-one-core-hq/implementation/src/main/mule/one/eventprocessing/one-error-processor.xml",
+	MessageUniqueId: "7ffaf78c-8bd6-4f22-b23b-9b837282bf53"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="894e0528-1047-468d-be2c-9d19c58bf7ee">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="4e7fb4b8-d239-4c52-88e7-4facb4afb7fe" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+</mule>

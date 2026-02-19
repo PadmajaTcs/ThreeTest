@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   ">
+    <apikit:config name="sapi-one-core-hq-config" api="resource::3f50a308-b636-4db8-84be-c62ad0c4dd31:sapi-one-core-hq:1.1.34:raml:zip:sapi-one-core-hq.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <flow name="sapi-one-core-hq-main">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="${api.path}">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="00bd0742-d02c-4bd1-a0c9-9a703ddfdf05" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': payload default &quot;&quot;, &#xA;'message': &quot;ENTRY POINT: sapi-one-core main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (4c7896dc-f0ec-4821-bfd8-7450cb7f42f3)&quot; &#xA;}]" />
+        <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="e7889238-eda5-4f55-918a-12f4d5b430fb" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="bd266968-df26-42e7-aa8e-621e223584bb" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="e5ca1866-beb1-4186-9126-b1b00dec3385">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <apikit:router config-ref="sapi-one-core-hq-config" />
+    </flow>
+    <flow name="sapi-one-core-hq-console">
+        <http:listener config-ref="HTTPS_Listener_config_standard" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="sapi-one-core-hq-config" />
+    </flow>
+    <flow name="get:\bmscheck:sapi-one-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="1e4e8bed-7dde-469a-a94f-911b5abe83b3" name="bmscheckFlow" />
+    </flow>
+    <flow name="post:\documentupload:application\json:sapi-one-core-hq-config">
+        <flow-ref doc:name="Document Upload" doc:id="0b98de95-7613-4ff7-ad3f-5ce819336f14" name="documentupload" />
+    </flow>
+    <flow name="post:\picklist:application\json:sapi-one-core-hq-config">
+        <flow-ref doc:name="Get picklist" doc:id="2eb6722d-6ad5-40be-974c-34753ce3d27f" name="picklist-get" />
+    </flow>
+    <flow name="post:\putawaylist:application\json:sapi-one-core-hq-config" doc:id="f35786cc-d172-433d-afd7-318260156636">
+        <flow-ref doc:name="Get putawaylist" doc:id="c7e6b402-7731-4783-b872-388f02e0010e" name="putawaylist-get" />
+    </flow>
+    <flow name="post:\picklistWrite:application\json:sapi-one-core-hq-config" doc:id="79c07665-33fe-478e-91fc-714849e8f341">
+        <flow-ref doc:name="picklistWrite" doc:id="3863db8b-946a-4df1-b0fe-b61a7cecf5b7" name="picklistWrite" />
+    </flow>
+    <flow name="post:\packinglist:application\json:sapi-one-core-hq-config" doc:id="9c78bde4-efea-42b0-b4a3-3b3c80ddec3e">
+        <flow-ref doc:name="Get packinglist" doc:id="a6e8d92e-06f3-4caf-a1ee-953242e8f5da" name="packinglist-get" />
+    </flow>
+    <flow name="post:\receipt:application\json:sapi-one-core-hq-config" doc:id="276b7580-030d-4fbf-8ccb-77cf59a8167d">
+        <flow-ref doc:name="Get receipt" doc:id="2aa59b1f-63a3-41d4-9d8c-72c9328206ab" name="receipt-get" />
+    </flow>
+    <flow name="post:\asn:application\json:sapi-one-core-hq-config" doc:id="d3cdbdf0-10a4-4791-86c4-b7f2a9f583c3">
+        <flow-ref doc:name="Get asn" doc:id="6c56ac9a-6e56-41d3-81c1-075a4979e212" name="asn-get" />
+    </flow>
+    <flow name="post:\packinglisttransfer:application\json:sapi-one-core-hq-config" doc:id="06791f8c-e6f8-457a-b81a-12c076e82a47">
+        <flow-ref doc:name="Packinglist Transfer" doc:id="fdd8659a-4d66-465e-a659-3c261a58ec7d" name="packinglist-transfer" />
+    </flow>
+    <flow name="post:\putawaytransfer:application\json:sapi-one-core-hq-config" doc:id="74f88134-11eb-4e3a-8141-9e5b32aec05f">
+        <flow-ref doc:name="Putaway Transfer" doc:id="708aa5ff-2ecf-4401-9a60-7db1ae407a88" name="putaway-transfer" />
+    </flow>
+    <flow name="post:\lpn:application\json:sapi-one-core-hq-config" doc:id="c6e97ef1-48ab-41f8-9e0c-0eea13f14eb5">
+        <flow-ref doc:name="LPN generate" doc:id="d54a7ab5-0adf-4d8b-a48c-c3ee775a094c" name="lpn-generate" />
+    </flow>
+    <flow name="post:\validatelpn:application\json:sapi-one-core-hq-config" doc:id="f2d298da-fa33-4887-b1c0-15f1a0c95d0b">
+        <flow-ref doc:name="LPN validate" doc:id="13cbb46c-b69d-4cbf-a8cc-d4c9ac405a68" name="lpn-validate" />
+    </flow>
+    <flow name="post:\putawaywrite:application\json:sapi-one-core-hq-config" doc:id="c3c3109e-eeb7-47b1-8681-9e504d3fc809">
+        <flow-ref doc:name="Putaway write" doc:id="7c47fc8b-1aa2-4fe1-8ab2-ecb77412d49c" name="putaway-write" />
+    </flow>
+    <flow name="post:\packlistwrite:application\json:sapi-one-core-hq-config" doc:id="a58fab1b-9779-4686-8b93-581dc2cbb115">
+        <flow-ref doc:name="Packlist write" doc:id="2bbfe329-953c-4e2b-9287-9813fbfc228b" name="packlist-write" />
+    </flow>
+    <flow name="post:\receiptwrite:application\json:sapi-one-core-hq-config" doc:id="7559ea49-81cb-4145-bf43-972a9405fe60">
+        <flow-ref doc:name="Receipt write" doc:id="327e8a11-c41f-4587-bfc0-924350178e89" name="receipt-write" />
+    </flow>
+    <flow name="post:\print:application\json:sapi-one-core-hq-config" doc:id="fdcd2cb2-3351-41b2-b389-966e4dde55e5">
+        <flow-ref doc:name="Print Order" doc:id="42b4ec4a-694a-45c6-b644-1035596a648b" name="printOrder" />
+    </flow>
+</mule>

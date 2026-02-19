@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="sync-orgunitshierarchy-cvent" doc:id="49a40ff3-6cfd-4c1e-8c19-b896a9638037" >
+		<logger level="INFO" doc:name="Start Scheduled Send Org Units Hierarchy to CVENT" doc:id="85951d91-1e42-4786-a1fd-2008f6962346" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Send Org Units Hierarchy to Cvent&quot; &#10;}]" />
+		<flow-ref doc:name="Get Cvent Token" doc:id="b7a2468f-9838-436f-b9a4-e321511715e0" name="get-cvent-token" target="cventToken"/>
+		<set-variable value='#[vars.gsmData filter $.active == "Y"]' doc:name="gsmDate" doc:id="2885e88e-0003-4e26-8346-d0dd5e789c31" variableName="gsmData"/>
+		<foreach doc:name="For Each" doc:id="01521297-687f-4acb-80b9-9163970d0ad9" collection="#[vars.globalconfigvariable.OrgUnitsHierarchy.CventCategory]">
+			<logger level="INFO" doc:name="Start inserting" doc:id="497bf85f-68f1-491b-b039-91a19b9b0c4b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start &quot; ++ (payload as String default &quot;&quot;) ++ &quot; category inserting&quot;&#10;}]"/>
+			<set-variable value='#[payload as String default ""]' doc:name="category" doc:id="e4639acb-1771-45fe-b0a7-ac230561e88c" variableName="category"/>
+			<set-variable value="#[&quot;category eq '&quot; ++ vars.category ++ &quot;' and code eq 'Cost Center'&quot;]" doc:name="Cost Center filter" doc:id="c848e550-dc2f-4b3b-92bd-e9c4dbb69087" variableName="filter" />
+			<flow-ref doc:name="Get Cost Center Cvent" doc:id="2350307d-8ec0-42af-b069-ac0722978ab0" name="get-custom-field-cvent" target="id" targetValue="#[payload.data.id[0]]" />
+			<set-variable value="#[vars.id]" doc:name="Cost Center Id" doc:id="c4abf85b-f921-406f-baec-733ec447d60b" variableName="costCenterId" />
+			<ee:transform doc:name="L3 Cost Center mapping" doc:id="6b9caf54-c489-426b-ab83-0041b3c2dda8">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/gsm2cvent/orgunitshierarchy/level3Mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+			<logger level="INFO" doc:name="Start Insert Level 3" doc:id="66ac2fd5-d18d-43e3-bd8e-fc6bd034acb9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start inserting Level 3 for &quot; ++ vars.category ++ &quot; category&quot;&#10;}]" />
+			<flow-ref doc:name="Put Cost Center Cvent" doc:id="d148bb8a-092c-42a4-9f0a-df1843f718e3" name="put-custom-field-cvent" target="costCenters" />
+			<logger level="INFO" doc:name="End Insert Level 3" doc:id="776644b6-078a-4159-a86b-c38befa22aee" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End inserting Level 3 for &quot; ++ vars.category ++ &quot; category&quot;&#10;}]" />
+			<set-variable value="#[&quot;category eq '&quot; ++ vars.category ++ &quot;' and code eq 'Region'&quot;]" doc:name="Region Filter" doc:id="902cf6bc-f75f-47ce-8c3e-bd6c7263b43a" variableName="filter" />
+			<flow-ref doc:name="Get Region Cvent" doc:id="83ce1e0b-a445-4377-a3cd-f36033d0b645" name="get-custom-field-cvent" />
+			<set-variable value="#[payload.data.id[0]]" doc:name="Region Id" doc:id="b7a29085-d9d6-4f13-a316-4ce2576b7f63" variableName="regionId" />
+			<ee:transform doc:name="L3 advanced Region Cost Center mapping" doc:id="6e084348-d577-4541-8d55-f4b3ac95b29c">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/gsm2cvent/orgunitshierarchy/level3AdvancedMapping.dwl" />
+			</ee:message>
+		</ee:transform>
+			<set-variable value="#[vars.costCenterId]" doc:name="Custom Field Id" doc:id="5973785e-ad0b-45e9-a605-6fd5d1459a1e" variableName="customFieldId" />
+			<logger level="INFO" doc:name="Start Level 3 Advanced Logic" doc:id="90735a6e-77ec-4ad4-9b1f-a24cbe781579" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start inserting Level 3 Advanced Logic for &quot; ++ vars.category ++ &quot; category&quot;&#10;}]" />
+			<flow-ref doc:name="Put Region Cost Center Advanced Logic Cvent" doc:id="8b477ef6-6c5d-40f9-ae61-cb62d7202b5d" name="put-advanced-logic-cvent" />
+			<logger level="INFO" doc:name="End Level 3 Advanced Logic" doc:id="30376a88-15c2-4e89-82a7-d5d6f1fdbacc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End inserting Level 3 Advanced Logic for &quot; ++ vars.category ++ &quot; category&quot;&#10;}]" />
+			<set-variable value="#[&quot;category eq '&quot; ++ vars.category ++ &quot;' and code eq 'Unit Name'&quot;]" doc:name="Unit Name Filter" doc:id="21ce1c54-c916-4abd-b3ea-d3f0a729e1f1" variableName="filter" />
+			<flow-ref doc:name="Get Unit Name Cvent" doc:id="3d09dafa-8897-414d-93ed-4ca7963b270c" name="get-custom-field-cvent" target="id" targetValue="#[payload.data.id[0]]" />
+			<set-variable value="#[vars.id]" doc:name="Unit Name Id" doc:id="076d8187-7b50-4b31-9ec0-77a3b90b0e1b" variableName="unitNameId" />
+			<ee:transform doc:name="L4 Unit Name mapping" doc:id="d63b1f59-7db7-48fb-b051-a040c9bb8c9e">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/gsm2cvent/orgunitshierarchy/level4Mapping.dwl" />
+			</ee:message>
+		</ee:transform>
+			<logger level="INFO" doc:name="Start Insert Level 4" doc:id="c0f0ef7d-f4a3-473e-b6cf-a8e911d2af44" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start inserting Level 4 for &quot; ++ vars.category ++ &quot; category&quot;&#10;}]" />
+			<flow-ref doc:name="Put Unit Name Cvent" doc:id="fcdcaea9-e2f7-4777-a323-b1bd9aa9ebfa" name="put-custom-field-cvent" />
+			<logger level="INFO" doc:name="End Insert Level 4" doc:id="14b7cb13-cc14-4535-8ce4-44aeae30bc61" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End inserting Level 4 for &quot; ++ vars.category ++ &quot; category&quot;&#10;}]" />
+			<ee:transform doc:name="L4 advanced Cost Center Unit Name mapping" doc:id="3d69450d-570d-44c2-9b89-9690b5d26299">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/gsm2cvent/orgunitshierarchy/level4AdvancedMapping.dwl" />
+			</ee:message>
+		</ee:transform>
+			<set-variable value="#[vars.unitNameId]" doc:name="Custom Field Id" doc:id="3b577df1-777b-4a5c-b1fe-d7aacdc54282" variableName="customFieldId" />
+			<logger level="INFO" doc:name="Start Level 4 Advanced Logic" doc:id="10af85d9-2516-4369-a7f4-36cff1886790" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start inserting Level 4 Advanced Logic for &quot; ++ vars.category ++ &quot; category&quot;&#10;}]" />
+			<flow-ref doc:name="Put Cost Center Unit Name Advanced Logic Cvent" doc:id="07527c2c-e927-4ebf-b83e-6caea548a1dd" name="put-advanced-logic-cvent" />
+			<logger level="INFO" doc:name="End Level 4 Advanced Logic" doc:id="7dd927f5-c712-4d79-b1c6-daf0708aed5a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End inserting Level 4 Advanced Logic for &quot; ++ vars.category ++ &quot; category&quot;&#10;}]" />
+		</foreach>
+		<logger level="INFO" doc:name="End Flow" doc:id="93199330-31ea-4b95-bf86-c3441524c8c8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End add org units hierarchy to Cvent flow&quot;&#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="88f2dafb-8ee9-4238-916b-244dc29453af" >
+				<flow-ref doc:name="Send Error Email" doc:id="7bd48a5a-4894-493a-9727-428b7a257258" name="gsm2cvent-send-error-email-orgunitshierarchy"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="get-cvent-token" doc:id="2dfbb082-8469-448e-832d-77a33fc6cb67" >
+		<http:request method="GET" doc:name="Get cvent token from object store" doc:id="e0fe7cf6-4f5c-4965-997f-2ad043ab523c" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'client_id',
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": Mule::p('objecstoretypes.orgUnitHierarchyCvent.cvent.token.action'),
+        "objecttype": Mule::p('objecstoretypes.orgUnitHierarchyCvent.cvent.token.type')
+    }]]]></http:query-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="6f1f63a5-4df9-4329-ac8b-2beab6b5176c" >
+			<when expression='#[(payload.uid default "") == ""]' >
+				<raise-error doc:name="Raise error token" doc:id="5667de43-5e2f-461c-88e3-7e6c90ce677e" type="ANY" description="The token sent back by the object store is empty" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="StoreToken" doc:id="6aa49746-ffc9-4550-9544-ac8b13766bb9" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="authorization" ><![CDATA[%dw 2.0
+output application/java
+---
+payload[0].objectproperties.access_token]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="gsm2cvent-send-error-email-orgunitshierarchy" doc:id="7d5bc4d1-26f0-43bf-b555-d816245a760e" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [GSM2Cvent] [Int# 480] [Error]&quot;]" doc:name="emailSubject" doc:id="385ae9ae-7f62-4e33-ba82-8c67496d9dc6" variableName="emailSubject" />
+		<set-variable value="${email.orgUnitsHierarchyCvent.fromaddress}" doc:name="emailFromAddress" doc:id="32672b8d-ab69-4f67-8ef6-c431b3efca7b" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.OrgUnitsHierarchyToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="5e3b0cd2-0783-4e3d-a577-b94ac07489ee" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="20b0a2e2-4ff3-4c8a-ae16-3de3932880c2" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "480",
+	IntegrationAction: "n/a",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename:  "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2cvent/integrations/orgunitshierarchy/sync-orgunitshierarchy.xml",
+	MessageUniqueId: "20f3d8c0-4dad-4b96-bd66-ef4c22416343"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="9c85573f-ff83-4cb7-b4d7-3eccd36d36ef" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="ad2802c2-0a52-473c-b098-45bc3648a0bd" name="sendEmail" />
+	</sub-flow>
+</mule>

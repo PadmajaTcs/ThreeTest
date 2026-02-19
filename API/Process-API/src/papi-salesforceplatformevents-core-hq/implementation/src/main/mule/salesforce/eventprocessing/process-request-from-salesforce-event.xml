@@ -1,0 +1,287 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule 
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+<!-- [STUDIO:"process-request-from-salesforce-event"]	<flow name="process-request-from-salesforce-event" doc:id="8eeec9a2-423e-490d-9ad1-2c983cbd52e9">
+		<set-variable value="#[payload.data.payload.SPM_EventType__c]" doc:name="eventTypeFromSalesforce" doc:id="7fb2568e-028b-4591-9e1b-20fa7002d375" variableName="eventTypeFromSalesforce"/>
+		<ee:transform doc:name="Get Endpoint from Event type" doc:id="d45a427a-0cde-47cf-8fe6-009b9c53f04a" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/event-to-endpoint.dwl" variableName="endpointFromEvent" />
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[payload.data.payload.SPM_ObjectId__c]" doc:name="salesforceObjectId" doc:id="395dd41b-69e5-4e2f-b613-8f25384f2bb2" variableName="salesforceObjectId"/>
+		<logger level="INFO" doc:name="Matched Endpoint" doc:id="1c43f38a-b354-4480-9bf3-901406690add" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Matched endpoint: &quot; ++ vars.endpointFromEvent &#10;}]" />
+		<choice doc:name="Choice" doc:id="6fa05e7f-8b41-4e66-9f64-c883d3d6e31c" >
+			<when expression="#[!isEmpty(vars.endpointFromEvent) and (vars.endpointFromEvent != p('salesforceEvents.mapping.notImplemented'))]">
+				<logger level="INFO" doc:name="Start REST Call" doc:id="96df4efa-5f1a-48a0-b95e-ca311a104497" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call&quot; &#10;}]" />
+				<http:request method="POST" doc:name="Process Event Request to PAPI BMS Core" doc:id="5844ff41-e2b7-48c4-80ae-1ab8c9fa01b4" config-ref="HTTP_Request_configuration_PAPI_BMS_Core" path="#[vars.endpointFromEvent]">
+			<http:body ><![CDATA[#[payload.data.payload]]]></http:body>
+					<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+					<http:uri-params><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	salesforceObjectId : vars.salesforceObjectId
+}]]]></http:uri-params>
+		</http:request>
+				<logger level="INFO" doc:name="End REST Call" doc:id="723f4306-c493-4624-9dd9-067ed69f414d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call&quot; &#10;}]" />
+				<set-variable value="#[p('salesforceEvents.integrationStatus.success')]" doc:name="statusOfIntegration = success" doc:id="605295b5-ee66-44d5-87cd-622710a5bc3f" variableName="statusOfIntegration"/>
+				<flow-ref doc:name="Inform SF source of Integration Status" doc:id="0904b069-42d6-4950-955a-656d76ab9b37" name="inform-source-of-integration-status"/>				
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Mapping not yet implemented" doc:id="c29e8faa-2aeb-424b-b648-e80ebe3cdb1a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Mapping not yet implemented for event &quot; ++ payload.data.payload.SPM_EventType__c as String &#10;}]" />
+			</otherwise>
+		</choice>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"inform-source-of-integration-status"]	<sub-flow name="inform-source-of-integration-status" doc:id="64c6e6ce-ce55-4bc4-8347-2f234d9ec333" >
+		<logger level="INFO" doc:name="Start REST Call" doc:id="811539f2-709a-4d41-b73d-9f070ea4aa2e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call - Inform Integration Status. vars.statusOfIntegration = &quot; ++ vars.statusOfIntegration as String &#10;}]" />
+		<ee:transform doc:name="Get Success SAPI Endpoint from Event type" doc:id="fa122303-968d-4267-851e-5c8a83d64954" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/event-to-sapi-sf-endpoint.dwl" variableName="sapiSfEndpointFromEvent" />
+			</ee:variables>
+		</ee:transform>
+		<http:request method="PATCH" doc:name="Inform SF source object of Integration Status" doc:id="998a13d4-27d4-431e-9bf3-cd158b5a27cf" config-ref="HTTP_Request_configuration_SAPI_Salesforce" path="#[vars.sapiSfEndpointFromEvent]">
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+    "integrationStatus": vars.statusOfIntegration
+}]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	salesforceObjectId : vars.salesforceObjectId
+}]]]></http:uri-params>
+		</http:request>
+		<logger level="INFO" doc:name="End REST Call" doc:id="95f1f02e-749b-4cd4-a5ff-319c52463af6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call - Inform Integration Status&quot; &#10;}]" />
+	</sub-flow> [STUDIO] -->
+	<flow name="process-request-from-salesforce-event" doc:id="8eeec9a2-423e-490d-9ad1-2c983cbd52e9">
+		<set-variable value="#[payload.data.payload.SPM_EventType__c]" doc:name="eventTypeFromSalesforce" doc:id="7fb2568e-028b-4591-9e1b-20fa7002d375" variableName="eventTypeFromSalesforce"/>
+		<ee:transform doc:name="Get Endpoint from Event type" doc:id="d45a427a-0cde-47cf-8fe6-009b9c53f04a" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/event-to-endpoint.dwl" variableName="endpointFromEvent" />
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Matched Endpoint" doc:id="1c43f38a-b354-4480-9bf3-901406690add" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Matched endpoint: &quot; ++ vars.endpointFromEvent &#10;}]" />
+		<choice doc:name="Choice" doc:id="6fa05e7f-8b41-4e66-9f64-c883d3d6e31c" >
+			<when expression="#[!isEmpty(vars.endpointFromEvent) and (vars.endpointFromEvent != p('salesforceEvents.mapping.notImplemented'))]">
+				<logger level="INFO" doc:name="Start REST Call" doc:id="96df4efa-5f1a-48a0-b95e-ca311a104497" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call&quot; &#10;}]" />
+<!-- 				<http:request method="POST" doc:name="Process Event Request to PAPI BMS Core" doc:id="5844ff41-e2b7-48c4-80ae-1ab8c9fa01b4" config-ref="HTTP_Request_configuration_PAPI_BMS_Core" path="#[vars.endpointFromEvent]"> -->
+<!-- 			<http:body ><![CDATA[#[payload.data.payload]]]></http:body> -->
+<!-- 					<http:headers ><![CDATA[#[output application/java -->
+<!-- -&#45;&#45; -->
+<!-- { -->
+<!-- 	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""), -->
+<!-- 	"X-CORRELATION-ID" : correlationId, -->
+<!-- 	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"), -->
+<!-- 	"x-forwarded-for" : attributes.headers.'x-forwarded-for', -->
+<!-- 	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId") -->
+<!-- }]]]></http:headers> -->
+<!-- 					<http:uri-params><![CDATA[#[output application/java -->
+<!-- -&#45;&#45; -->
+<!-- { -->
+<!-- 	salesforceObjectId : vars.salesforceObjectId -->
+<!-- }]]]></http:uri-params> -->
+<!-- 		</http:request> -->
+				<flow-ref doc:name="Process Event" doc:id="5b64340e-1654-40fe-b8b3-badae828bf14" name="#[vars.endpointFromEvent]" targetValue="#[payload.data.payload]"/>
+				<set-variable value="#[p('salesforceEvents.integrationStatus.success')]" doc:name="statusOfIntegration = success" doc:id="605295b5-ee66-44d5-87cd-622710a5bc3f" variableName="statusOfIntegration"/>
+				<logger level="INFO" doc:name="End REST Call" doc:id="723f4306-c493-4624-9dd9-067ed69f414d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call&quot; &#10;}]" />
+				<!-- <set-variable value="#[p('salesforceEvents.integrationStatus.success')]" doc:name="statusOfIntegration = success" doc:id="605295b5-ee66-44d5-87cd-622710a5bc3f" variableName="statusOfIntegration"/> -->
+				<!-- <ee:transform doc:name="Set upsert entry payload for updating integration status" doc:id="778d7967-11fc-4219-97ef-b09e5f494cc2">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="upsertEntry"><![CDATA[%dw 2.0
+output application/java
+-&#45;&#45;
+{
+	"objectName": vars.originalSalesforceEventPayload.data.payload.SPM_Object_Name__c,//"ampi__Implementation_Plan__c",
+	"objectId": vars.originalSalesforceEventPayload.data.payload.SPM_RecordID__c,
+	"details": [{
+		"SPM_IntegrationStatus__c" : "Successful",
+		"SPM_ExternalID__c": payload..ID[0]//payload.Envelope.Body.Submit_Project_Response.Project_Reference.ID
+	}]
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> -->
+				<!-- <flow-ref doc:name="Inform SF source of Integration Status" doc:id="0904b069-42d6-4950-955a-656d76ab9b37" name="inform-salesforce-of-integration-status"/> -->
+				<flow-ref doc:name="Inform SF source of Integration Status" doc:id="cdebe594-13dc-4ec2-9c16-85040817f65a" name="inform-salesforce-of-integration-status" />
+				<ee:transform doc:name="Response" doc:id="34c448bd-8151-4874-bc79-958f764fa30e" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "success",
+  message: "running " ++ (vars.eventTypeFromSalesforce default "") ++ " with flow " ++ (vars.endpointFromEvent default "")
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>				
+			
+</when>
+			<otherwise >
+<!-- [STUDIO:"Mapping not yet implemented"]				<logger level="INFO" doc:name="Mapping not yet implemented" doc:id="c29e8faa-2aeb-424b-b648-e80ebe3cdb1a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Mapping not yet implemented for event &quot; ++ payload.data.payload.SPM_EventType__c as String &#10;}]" /> [STUDIO] -->
+				<ee:transform doc:name="Response" doc:id="78922890-c452-41f1-9295-8ccb19575dba" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  status: "error",
+  message: "Mapping not yet implemented for event " ++ (vars.eventTypeFromSalesforce default "")
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</flow>
+
+	<sub-flow name="inform-salesforce-of-integration-status" doc:id="abad3ecd-6666-445f-8656-4825ebb1c7fa" >
+		<logger level="INFO" doc:name="Start REST Call2" doc:id="4c4e9963-284e-42ea-9ed6-77779fabb06a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call - Inform Integration Status.&quot; &#10;}]" />
+		<ee:transform doc:name="Set upsert entry for update status" doc:id="f5a0996c-77b2-4566-b318-2f3f3df9c34a" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="upsertEntry" ><![CDATA[%dw 2.0
+/*
+* 20240926 - Marius Paraschiv + Update generic entry upsert
+* 20241015 - Marius Paraschiv + Add condition cem id award
+* 20250407 - Marius Paraschiv + Update the value of external id for sap
+* 20250616 - Marius Paraschiv + Update the value of mapping for gsm
+* 20250717 - Marius Paraschiv + Update the mapping of gsm regarding the details
+* 20250903 - Marius Paraschiv + Update the mapping identifier for gsm records
+* 20250912 - Marius Paraschiv + Update the else case for id mapping data
+* 20250915 - Marius Paraschiv + Update the mapping for position line identifier
+* 20250929 - Marius Paraschiv + Update the case for id regarding target system
+*/
+output application/json skipNullOn="everywhere"
+fun entryStatusObj(statusInt: Object, requestRef: Any) = (
+    do {
+        if (statusInt != null) {
+        	target: statusInt.targetId,
+            objectName: statusInt.objectName,
+            objectId: statusInt.objectId,
+            details: [statusInt.details update {    
+            	case value at .SPM_ExternalID__c -> statusInt.targetId match {
+                    case 'sap' -> requestRef.id
+                    case 'wd' ->  requestRef..ID[0]
+                    case 'gsm' -> if (!isBlank(requestRef.projectPartyId[0])) (requestRef.projectPartyId reduce $$ default '') as String
+                        else if (!isBlank(requestRef.projectId[0])) (requestRef.projectId reduce $$ default '') as String
+                        else if (!isBlank(requestRef.pcLineId[0])) (requestRef.pcLineId reduce $$ default '') as String
+                        else if (!isBlank(requestRef.fsLineId[0])) (requestRef.fsLineId reduce $$ default '') as String
+                        else if (vars.referenceOfIntegration != null and (requestRef.taskId? or requestRef.positionPlanLineId?)) (vars.referenceOfIntegration match {
+                                case 'task' -> (requestRef.taskId reduce $$ default '') as String
+                                case 'position' -> (requestRef.positionPlanLineId reduce $$ default '') as String
+                                else -> null
+                        })
+                        else null
+                    else -> null 
+                }
+                case value at .Id -> statusInt.targetId match {
+                    case 'gsm' -> if (!isBlank(requestRef.spmProjRecordId[0])) (requestRef.spmProjRecordId reduce $$ default '')
+                        else if (!isBlank(requestRef.spmProjFinRecordId[0])) (requestRef.spmProjFinRecordId reduce $$ default '')
+                        else if (!isBlank(requestRef.spmRecordId[0])) (requestRef.spmRecordId reduce $$ default '')
+                        else if (!isBlank(requestRef.spmTaskRecordId[0])) (requestRef.spmTaskRecordId reduce $$ default '')
+                        else if (!isBlank(requestRef.spmPcRecordId[0])) (requestRef.spmPcRecordId reduce $$ default '')
+                        else if (!isBlank(requestRef.spmFsRecordId[0])) (requestRef.spmFsRecordId reduce $$ default '')
+                        else statusInt.details.Id
+                    case 'sap' -> statusInt.details.Id
+                    case 'wd' -> statusInt.details.Id
+                    else -> null 
+                }
+                case value at .CEM_Award_External_ID__c -> requestRef..ID[0]
+                case value at .SPM_IntegrationStatus__c -> if(error != null or vars.errorStatus == true) "Error" else "Successful"
+                case value at .CEM_GSMIntegrationStatus__c -> if(error != null) "Error" else "Successful"
+                case value at .SPM_Travel_Request_Number__c -> if(statusInt.targetId == 'sap') requestRef.requestId else null
+                case value at .SPM_WD_WorkplanTask_ID__C -> if(statusInt.targetId == 'gsm') (requestRef filter ((task) -> !isBlank(task.taskId)) map $.taskId joinBy ",") default null else null       
+                case value at .SPM_WD_WorkplanTopTask_ID__C -> if(statusInt.targetId == 'gsm') (requestRef filter ((task) -> !isBlank(task.topTaskId)) map $.topTaskId joinBy ",") default null else null 
+            }]
+        }
+        else 
+            null
+    })
+---
+entryStatusObj(vars.salesforceOfIntegrationStatus, payload)
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="PATCH" doc:name="Patch SAPI SALESFORCE" doc:id="1f799b7d-756c-4965-a926-4f6484d6c4cb" config-ref="HTTP_Request_configuration_SAPI_SALESFORCE" path="${sapi.salesforce.resources.patchGenericObject.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.upsertEntry]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	"systemName": vars.systemNameIntegration,
+	"intId": vars.integrationId
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End REST Call" doc:id="aa4e28f9-e6db-49d1-a032-8ac443169d21" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call - Inform Integration Status&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="generic-execute-salesforce-querySub_Flow" doc:id="27f2dba7-f2c3-420d-bc9b-77fe1d7936d1" >
+		<logger level="INFO" doc:name="Start REST Call" doc:id="225bbf73-55e2-48eb-97a9-823f0f98b9e7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start REST Call - Query SAPI Salesforce.&quot; &#10;}]" />
+		<http:request method="POST" doc:name="Post SAPI SALESFORCE" doc:id="7818a29c-fea8-44cb-9ea8-f8ad0f71b05f" config-ref="HTTP_Request_configuration_SAPI_SALESFORCE" path="${sapi.salesforce.resources.genericObject.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[%dw 2.0
+output application/json
+---
+{
+	"query": vars.salesforceQuery
+}]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	"systemName": vars.systemNameIntegration,
+	"intId": vars.integrationId
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End REST Call" doc:id="295a2189-8dee-4e3d-9cf4-dec559c1538f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End REST Call - Query SAPI Salesforce&quot; &#10;}]" />
+	</sub-flow>
+	
+</mule>

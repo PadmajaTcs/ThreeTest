@@ -1,0 +1,357 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd  ">
+  <flow name="travellerProfile-flow" doc:id="ebe6154c-6d96-4572-9b3f-e20431cd5d37" maxConcurrency="1">
+    <scheduler doc:name="Scheduler" doc:id="404f7583-b8ca-4aa3-aa9a-2086d099cfc4">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.workday2sap.orgUnitsHierarchy}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="0928fc16-3423-4975-b980-9b0924989442">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="443d535f-ddd8-43bd-b157-c9a567550795">
+      <when expression="#[vars.globalconfigvariable.Schedulers.WD.travellerProfile as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduled workday to sap concur" doc:id="3e1a983c-5670-46b2-b919-4724aba75fd8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start scheduled workday to sap concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT327" doc:id="45b12e6f-1b46-418e-9c21-ef16983b2dc3">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT327",
+	"action": "Sync traveler profile from WD to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/travellerProfile/travellerProfile.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="13022086-b670-4d86-a585-a1969616c26e" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="78a32b56-3ba6-47eb-baac-8c9738ab2ed7" name="azurestorageFlow"/>
+        <flow-ref doc:name="Flow ref to traveller profile" doc:id="63add3e1-ee05-4e88-8079-ad113757ec26" name="createTravellerProfile-flow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled workday to sap concur" doc:id="f64aef98-e49d-47c1-80c2-62ac139d1c0b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;scheduled workday to sap concur&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="createTravellerProfile-flow" doc:id="5c660121-0c9a-44ba-aa2e-dee7718de63c">
+    <ee:transform doc:name="read global property and set a variable" doc:id="0075a01f-085f-4707-bc28-b9a865275fa0">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="Get last run time" doc:id="7f364692-7105-41bd-a8ea-79b8a08f8308" name="retrieveLastRuntimeTravellerProfileFlow" targetValue="#[payload.objectproperties.lastdatetimerun[0]]" target="lastruntime"/>
+    <set-variable value="#[vars.globalconfigvariable.Travel.int327.supplierCategoryId default &quot;&quot; as String splitBy(',')]" doc:name="Set Supplier Category Id Variable" doc:id="27e9c869-f385-4c15-9785-f23b1c9595ff" variableName="supplierCategoryId"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;now() as DateTime]" doc:name="WD execution time" doc:id="1e2dca23-b91f-4fe3-a25f-d4207133dd76" variableName="WD_execution_time"/>
+    <parallel-foreach doc:name="Parallel For Each" doc:id="a97ea8bb-e22f-43ff-b701-65a310ec23c8" collection="#[vars.supplierCategoryId]">
+      <set-variable value="#[payload]" doc:name="Set Supplier Category Variable" doc:id="bf054fa0-01c8-498d-ab83-8b424014c59b" variableName="supplierCategoryId"/>
+      <ee:transform doc:name="Set QueryParams" doc:id="135d4d22-b3a4-40d7-b9ae-9f8662a38c05">
+        <ee:message>
+					</ee:message>
+        <ee:variables>
+          <ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"lastFunctionallyUpdated": vars.lastruntime default now() as DateTime,
+	"supplierCategoryId": vars.supplierCategoryId	
+}]]></ee:set-variable>
+        </ee:variables>
+      </ee:transform>
+      <logger level="INFO" doc:name="start of fetch supplier from I-140" doc:id="40d04fc5-be2a-4685-960e-207fee2a74c4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of fetch supplier from I-140 @queryParams supplierCategoryId-&quot; ++ vars.queryParams.supplierCategoryId default &quot;&quot; ++ &quot; lastFunctionallyUpdatedTime-&quot; ++ vars.queryParams.lastFunctionallyUpdated default &quot;&quot; &#10;}]"/>
+      <try doc:name="Try" doc:id="0bf84585-9f75-42af-969a-2e6355ce8d4b">
+        <http:request method="GET" doc:name="Request workday to fetch supplier" doc:id="725a403b-c3e6-48dc-aa49-4fea9217c413" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.genericSupplier.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          <http:query-params><![CDATA[#[vars.queryParams]]]></http:query-params>
+        </http:request>
+        <error-handler>
+          <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="cd40578a-2c19-468c-bd6b-f86f27f02327" type="ANY">
+            <logger level="ERROR" doc:name="Error Logger" doc:id="babce23d-d38c-4710-893e-3b58fec83e63" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.errorMessage.payload.message default error.description &#10;}]"/>
+            <flow-ref doc:name="Flow Ref to email flow" doc:id="7555ebad-ab50-47df-8c1e-f7fcc1606a1f" name="travellerProfile-error-email-flow"/>
+            <ee:transform doc:name="Transform Message" doc:id="db04b446-96f5-47ad-8376-e565ba9bcb2b">
+              <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-payload>
+              </ee:message>
+            </ee:transform>
+          </on-error-continue>
+        </error-handler>
+      </try>
+      <logger level="INFO" doc:name="End of fetch supplier from I-140" doc:id="1b4cf372-10ff-425f-bbc1-ad51a3165c82" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieve paymentTypes from workday @ Number of records-&quot; ++ (sizeOf(payload.data) default 0) &#10;}]"/>
+      <foreach doc:name="For Each" doc:id="1cb9c840-d830-4b5d-b1c0-b7b489e2d818" collection="#[payload.data default []]">
+        <ee:transform doc:name="Set Suplier Variable" doc:id="05e07314-2f14-467d-9dc9-9f5081ca3cb4">
+          <ee:message>
+				</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="emailAddress"><![CDATA[%dw 2.0
+output application/java
+---
+payload.address.allEmailAddressesGroup.emailAddress[0]]]></ee:set-variable>
+            <ee:set-variable variableName="employeeNumber"><![CDATA[%dw 2.0
+output application/java
+---
+payload.supplier.supplierId]]></ee:set-variable>
+            <ee:set-variable variableName="supplierData"><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <logger level="INFO" doc:name="Before fetching the wroker data from I-126c" doc:id="e85a971c-7066-411d-a5f9-f995599239fa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before fetching the wroker data from I-126c @queryParam-&quot; ++ vars.emailAddress default &quot;&quot; &#10;}]"/>
+        <try doc:name="Try" doc:id="4f5f5134-b975-41c5-adfa-b8554e3c9e09">
+          <http:request method="GET" doc:name="Request workday to fetch worker data" doc:id="b93a46da-620b-40ea-b658-df800d2a6f04" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.workerData.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="workerData">
+            <reconnect count="3"/>
+            <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : p("secure::papi.bmsScheduler.config.clientId") default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+            <http:query-params><![CDATA[#[output application/java
+---
+{
+	emailAddress: vars.emailAddress,
+	workerData: "fullData",
+	page: "1",
+	pageSize: "100",
+	workerType: "workers"
+}]]]></http:query-params>
+          </http:request>
+          <error-handler>
+            <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="6344487b-81b9-47c6-9d4d-20f3edc17712" type="ANY">
+              <logger level="ERROR" doc:name="Error Logger" doc:id="d3502db1-8178-4bd4-a6a4-fd8e6d43162c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.errorMessage.payload.message default error.description &#10;}]"/>
+            </on-error-continue>
+          </error-handler>
+        </try>
+        <logger level="INFO" doc:name="After fetching the wroker data from I-126c" doc:id="8de716d2-3170-46cf-8e17-04ea28551f8e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After fetching the wroker data from I-126c&quot; &#10;}]"/>
+        <flow-ref doc:name="Flow ref sap concur flow" doc:id="9e007081-63a9-4cb8-a021-29bf6f6092fe" name="postDataTosapConcur-flow"/>
+      </foreach>
+    </parallel-foreach>
+    <flow-ref doc:name="Flow ref to update time in obj " doc:id="9991f6bc-ee5b-46e8-8b25-098839c79648" name="insertLastRuntimeTravellerProfileFlow"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="3a277d69-8aa0-4f6c-8ffc-3409978dff2d">
+        <flow-ref doc:name="Flow Ref to email flow" doc:id="96b57d0f-b74b-42e0-8202-7be1cc4c2d12" name="travellerProfile-error-email-flow"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="postDataTosapConcur-flow" doc:id="74cb4af2-d1af-4922-8f18-4881de0c75fa">
+    <logger level="INFO" doc:name="Before check the supplierId exist in SAP Concur" doc:id="43fa5102-a894-4986-8857-3d2dd00f3d04" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before check the supplierId exist in SAP Concur @EmployeeNumber-&quot; ++ vars.supplierId default &quot;&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Request SAP Concur to check employeeNumber exist" doc:id="c58d5eb0-7fc8-4c92-9bf6-979d68d4d2a7" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.travellerProfile.getPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"employeeNumber": vars.employeeNumber
+	
+}]]]></http:query-params>
+    </http:request>
+    <choice doc:name="Choice" doc:id="a0e9ec07-7025-46ee-8c70-017db6daee50">
+      <when expression="#[vars.supplierData.supplier.supplierCategoryId == &quot;Individuals&quot;]">
+        <logger level="INFO" doc:name="Before get manager deatils from SAP Concur" doc:id="d930e740-5312-4d7a-9265-98e2c5b4a0a2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before get manager deatils from SAP Concur. managerEmail-&quot; ++ vars.workerData.data.worker.managerEmail[0] default &quot;&quot; &#10;}]"/>
+        <http:request method="GET" doc:name="Request to get manager details from sap concur" doc:id="38cdf25a-aa40-40e1-93bb-c6057eafb9ce" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.travellerProfile.getPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="managerData">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          <http:query-params><![CDATA[#[output application/java
+---
+{
+	"employeeNumber": vars.workerData.data.worker.managerEmail[0]	
+}]]]></http:query-params>
+        </http:request>
+      </when>
+    </choice>
+    <ee:transform doc:name="Set Variables" doc:id="2d51b30b-a6d4-4cdb-a2b1-e0e78fb5c49d">
+      <ee:message>
+        <ee:set-payload resource="dwl/mapping/travellerProfile/travellerProfileRequest.dwl"/>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="totalResults"><![CDATA[%dw 2.0
+output application/java
+---
+payload.totalResults]]></ee:set-variable>
+        <ee:set-variable variableName="uuid"><![CDATA[%dw 2.0
+output application/java
+---
+payload.Resources.id[0]]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="9f3417ac-4f33-4dfc-88a9-6345fbe75e59">
+      <when expression="#[vars.totalResults == 0]">
+        <logger level="INFO" doc:name="Before creating the traveller profile in sap concur" doc:id="bd004a7a-b4b9-4a7f-92bf-32a83edb2d6c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before creating the traveller profile in sap concur&quot; &#10;}]"/>
+        <http:request method="POST" doc:name="Request SAP Concur to create traveller profile" doc:id="994969de-9e99-4db3-ada5-38806539dd4c" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.travellerProfile.getPath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          <http:query-params><![CDATA[#[output application/java
+---
+{
+	"employeeNumber": vars.employeeNumber
+	
+}]]]></http:query-params>
+        </http:request>
+        <logger level="INFO" doc:name="After creating the traveller profile in sap concur" doc:id="0cb07df1-e881-4b39-84a9-9fcfbd919772" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After creating the traveller profile in sap concur&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Before Updateing the traveller profile in sap concur" doc:id="aa52859b-4fad-4c6f-95dc-facd77e04b78" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Updateing the traveller profile in sap concur @uuid-&quot; ++ vars.uuid default &quot;&quot; &#10;}]"/>
+        <http:request method="PUT" doc:name="Request SAP Concur to Update traveller profile" doc:id="3af98f9e-6f12-49b0-b022-98b1d11feb77" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.travellerProfile.updatePath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+          <http:uri-params><![CDATA[#[{
+	uuid: vars.uuid
+}]]]></http:uri-params>
+        </http:request>
+        <logger level="INFO" doc:name="After Updateing the traveller profile in sap concur" doc:id="fe21b31d-b061-4bf9-aec4-778a87a20270" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Updateing the traveller profile in sap concur&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </sub-flow>
+  <sub-flow name="retrieveLastRuntimeTravellerProfileFlow" doc:id="c9d9f6c7-be7c-4dbc-b23a-33ee15547220">
+    <logger level="INFO" doc:name="start of retrieve last execution time from object store" doc:id="0fa14baf-5f71-416f-90f3-d1ada9710a7c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of retrieve last execution time from object store&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Request to object store to retrieve last run time" doc:id="17ea8061-62d7-438a-945a-8eb86fc84872" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.travellerProfile.getTime.action'),
+	"objecttype": p('objecstoretypes.travellerProfile.getTime.type')
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end of retrieving last execution time" doc:id="c825cf2c-6142-446c-97b6-54f9fdf75fb5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end of retrieving last execution time&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="insertLastRuntimeTravellerProfileFlow" doc:id="1d3f581e-2659-4b14-8dba-b89c977eae07">
+    <logger level="INFO" doc:name="start of inserting last runtime in object store" doc:id="edf584f8-e899-48c5-8cd0-51d239a1c119" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of inserting last runtime in object store&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Request to object store to update the last runtime" doc:id="6afbe596-78d9-40c1-a135-3a544a584c83" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[output application/json
+---
+{
+    "typeobject": p('objecstoretypes.travellerProfile.postTime.typeobject'),
+    "uniquekey":  p('objecstoretypes.travellerProfile.postTime.uniquekey'),
+    "objectproperties":
+    {
+        "integrationid":  p('objecstoretypes.travellerProfile.postTime.integrationid'),
+        "lastdatetimerun": vars.'WD_execution_time'
+    } 
+}]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End of inserting last runtime in object store" doc:id="ed868698-fd14-4441-a2bb-532eb070a072" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of inserting last runtime in object store&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="travellerProfile-error-email-flow" doc:id="bb11e479-84ea-4ed3-9797-f83a6f76f632">
+    <set-variable value="&quot;payload&quot;" doc:name="attchmentName" doc:id="281824b7-98ae-4794-80e8-159b56868b07" variableName="attachmentName"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;error.errorMessage.payload default error.description]" doc:name="emailAttachment" doc:id="ade5510b-40a1-4062-85d5-5a375e33be1a" variableName="emailAttachment"/>
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [INT-327 (Traveller Profile)]  [Error]&quot;]" doc:name="emailSubject" doc:id="d2eb2f53-b721-4a6c-9856-681c068d8bb7" variableName="emailSubject"/>
+    <set-variable value="${email.travellerProfile.fromaddress}" doc:name="emailFromAddress" doc:id="680f1f3b-62ce-4463-8ce0-b69049e38ea3" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.WD.travellerProfileNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="cd991a84-cc96-4318-a4fd-490f1a825188" variableName="toAddress"/>
+    <ee:transform doc:name="Prepare email body" doc:id="3697a48d-f5b0-4e8e-a295-103850e214ce">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "I-327(Traveller Profile)",
+	IntegrationAction: "n/a",
+	Messageinfo: "Error from scheduler",
+	MessageDetails: error.errorMessage.payload.message default error.description,
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/travellerProfile/travellerProfile.xml",
+	MessageUniqueId: "9ff38ba5-b6a3-409d-a48c-c32fbbab3068"
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <ee:transform doc:name="Create email body" doc:id="e6a81c30-a2ee-4b47-af13-1e8e4ec1f16a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="sendEmail" doc:id="e655eb05-ba21-4ae1-ba74-4703480d8568" name="sendEmail"/>
+  </sub-flow>
+</mule>

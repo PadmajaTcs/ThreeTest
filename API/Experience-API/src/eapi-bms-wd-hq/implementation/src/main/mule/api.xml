@@ -1,0 +1,601 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd ">
+  <flow name="eapi-bms-wd-hq-main">
+    <http:listener config-ref="HTTPS_Listener_config_standard" path="${api.path}">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+				<http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body><![CDATA[#[payload]]]></http:body>
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:error-response>
+    </http:listener>
+    <logger level="INFO" doc:name="Logger" doc:id="01e0c392-b69a-4b97-b9be-0cef36caf71e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ENTRY POINT: eapi-bms-wd main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (5827274c-0ec9-4f39-b84b-5c69b26fad11)&quot; &#10;}]"/>
+    <flow-ref doc:name="Decode Jwt Token" doc:id="233ab972-376a-49dd-8521-6fbf167b1591" name="jwtFlow" />
+		<set-variable value='#[%dw 2.0&#10;import * from dw::util::Values&#10;output application/java&#10;---&#10;if(attributes.headers."client_id"? and isEmpty(attributes.headers."client_id")) (attributes.headers update "client_id" with vars.jwtappid) else if (isEmpty(attributes.headers."client_id")) (attributes.headers ++ {"client_id": vars.jwtappid}) else attributes.headers]' doc:name="Save event Headers" doc:id="8d38fded-bc6e-4d53-a903-b3aae8b3a90d" variableName="eventHeaders"/>
+    <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="0027a194-430c-42c2-83c7-dee42868712c" variableName="eventQueryParams"/>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="3cae6526-0102-4e97-8f7c-6057cf9dc0d2">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+		<set-variable value="#[attributes.requestPath]" doc:name="Set vars.endpointnametobecheckedforjwt" doc:id="2a50c183-b8cb-4402-b12e-078838c52463" variableName="endpointnametobecheckedforjwt"/>
+    <flow-ref doc:name="call jwtFlow_checkauthorization" doc:id="fdef6dc6-2ce8-4ff1-9570-92d34a5405ac" name="jwtFlow_checkauthorization"/>
+    <choice doc:name="Choice" doc:id="464895e0-bf88-437b-80f6-e93e64fdeb18">
+			<when expression='#[(vars.automationRequest default false) and &#10;(vars.globalconfigvariable.AutomationRequest.enabledFunctionalTests default "Off") != "On" and &#10;!contains((vars.globalconfigvariable.AutomationRequest.exceptions default []), vars.endpointnametobecheckedforjwt)]'>
+				<ee:transform doc:name="automation test response" doc:id="1fca2dc8-771a-4e22-b3ff-d3062d40f113">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+if (isEmpty(attributes.headers.'x-correlation-id'))
+{
+    "code": 400,
+    "errorType": "APIKIT:BAD_REQUEST",
+    "message": "The request couldn’t be understood, usually because the JSON body contains an error.",
+    "correlationId": correlationId,
+    "timestamp": now(),
+    "detail": "Required header 'x-correlation-id' not specified"
+}
+else
+if (!isEmpty(vars.globalconfigvariable.AutomationRequest.response))
+vars.globalconfigvariable.AutomationRequest.response 
+else null]]></ee:set-payload>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="httpStatus"><![CDATA[%dw 2.0
+output application/java
+---
+if (isEmpty(attributes.headers.'x-correlation-id'))
+400
+else
+if (!isEmpty(vars.globalconfigvariable.AutomationRequest.response))
+200 else 204]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<apikit:router config-ref="eapi-bms-wd-hq-config" />
+			</otherwise>
+		</choice>
+  </flow>
+  <flow name="eapi-bms-wd-hq-console">
+    <http:listener path="/console/*" config-ref="HTTPS_Listener_config_standard">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body><![CDATA[#[payload]]]></http:body>
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:error-response>
+    </http:listener>
+    <apikit:console config-ref="eapi-bms-wd-hq-config"/>
+  </flow>
+  <flow name="get:\org:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="c579f9cd-5442-412c-8373-9de67330a20b"/>
+    <!-- [STUDIO:"Get Org"]<flow-ref doc:name="Get Org" doc:id="7a52ed9b-77a4-46cc-8839-7cb9fa8d89d9" name="implementation-bms-org-get" /> [STUDIO] -->
+  </flow>
+  <flow name="get:\person:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="bb733173-ae9c-46f1-8788-05d456f5894a"/>
+    <!-- [STUDIO:"Get Person"]<flow-ref doc:name="Get Person" doc:id="accc8b7c-334e-4c09-bffe-0fdba9018f54" name="bms-person-get" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersynchistoricalpurchasedata:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="0561a2ad-6d0a-4a7d-a51d-dd81b4cc28c7"/>
+    <!-- [STUDIO:"Trigger Sync Historical Purchase Data"]        <flow-ref doc:name="Trigger Sync Historical Purchase Data" doc:id="80cfe3fd-bb5c-42fd-915d-5aae42bbccb4" name="implementation-bms-triggersynchistoricalpurchasedata-post" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersyncfinancialapprovers:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="d6de49e5-a40a-4bca-bf6d-958cdf15dad5"/>
+    <!-- [STUDIO:"Trigger Sync Financial Approvers"]        <flow-ref doc:name="Trigger Sync Financial Approvers" doc:id="5194f5f4-1552-4b38-b38e-7af011ff0b41" name="implementation-bms-triggersyncfinancialapprovers-post" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersyncgoodandservicescatalog:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="6a626177-11f3-4d89-822d-943b93c41765"/>
+    <!-- [STUDIO:"Trigger Sync Good And Services Catalog"]        <flow-ref doc:name="Trigger Sync Good And Services Catalog" doc:id="fc506d80-ccfd-4538-b65e-1527e608843c" name="implementation-bms-triggersyncgoodandservicescatalog" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersyncreferencedata:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="e238542b-ea21-4e94-bd79-175058f8392a"/>
+    <!-- [STUDIO:"Trigger Sync Reference Data"]        <flow-ref doc:name="Trigger Sync Reference Data" doc:id="9133e7ac-5036-4e49-9c1d-84e4d45cfc68" name="implementation-bms-triggersyncreferencedata-post" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersyncactualcosts:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="ca961de8-b9ac-4483-be08-59865022a282"/>
+    <!-- [STUDIO:"Trigger Sync Actual Cost"]        <flow-ref doc:name="Trigger Sync Actual Cost" doc:id="d39c01f8-f86a-4320-af27-7356d0deee1e" name="implementation-bms-triggersyncactualcosts-post" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersynccontacts:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="6f6f969d-af88-47b9-8d08-ef311a20649e"/>
+    <!-- [STUDIO:"Trigger Sync Budget Contacts"]        <flow-ref doc:name="Trigger Sync Budget Contacts" doc:id="7817b99f-1f3a-4593-b8d6-cda2557f693c" name="implementation-bms-triggersynccontacts-post" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersyncnotifyencumbered:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="861e367a-51bb-483c-ba4e-ee3334ed74d1"/>
+    <!-- [STUDIO:"Trigger Sync Notify Encumbered"]        <flow-ref doc:name="Trigger Sync Notify Encumbered" doc:id="34621458-fad1-4d4d-a4e4-b8c3f9feed30" name="implementation-bms-triggersyncnotifyencumbered-post" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersyncunexchangerates:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="ba400f86-a370-4bf2-9c59-9c85664b7c5a"/>
+    <!-- [STUDIO:"Trigger Sync Unexchange Rates Data"]        <flow-ref doc:name="Trigger Sync Unexchange Rates Data" doc:id="a628382c-f80b-47e8-910b-a5b52e7cb198" name="implementation-bms-triggersyncunexchangerates-post" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersyncregisteredexpenditure:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="39a79891-c8b2-4f8d-91fe-e9ea4ee90973"/>
+    <!-- [STUDIO:"Trigger Sync Registered Expenditure Data"]        <flow-ref doc:name="Trigger Sync Registered Expenditure Data" doc:id="2612506d-340a-4490-a4a9-501151f97366" name="implementation-bms-triggersyncregisteredexpenditure-post" /> [STUDIO] -->
+  </flow>
+  <flow name="get:\bmscheck:eapi-bms-wd-hq-config">
+    <flow-ref doc:name="Flow Reference" doc:id="dacf2b32-d5eb-4d5a-82ba-d19e6f80f463" name="bmscheckFlow"/>
+  </flow>
+  <flow name="post:\triggersyncpurchaseorder:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="59bfd2fa-1122-4488-ac2a-e7054d49022f"/>
+    <!-- [STUDIO:"Trigger Sync Purchase Order"]<flow-ref doc:name="Trigger Sync Purchase Order" doc:id="34a26124-2e8c-4391-b945-4653055a6a53" name="implementation-bms-triggerpurchaseorder-post" /> [STUDIO] -->
+  </flow>
+  <flow name="post:\triggersyncpurchaserequisition:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="2e1ef804-dec9-47c1-9286-c36da0e42cb8"/>
+    <!-- [STUDIO:"Trigger Sync Purchase Requisition"]<flow-ref doc:name="Trigger Sync Purchase Requisition" doc:id="2ae6e1c3-b174-4170-b32c-4f80b9efa70b" name="implementation-bms-triggerpurchaserequisition-post" /> [STUDIO] -->
+  </flow>
+  <flow name="get:\UNexchangerates:eapi-bms-wd-hq-config">
+    <set-payload value="#[{}]" doc:name="Set Payload" doc:id="99e1e1cd-0841-425c-be44-3b64a2be1f75"/>
+    <!-- [STUDIO:"Flow Reference"]<flow-ref doc:name="Flow Reference" doc:id="fa9979c8-fab5-4507-b834-9f260465eed5" name="unexchangeratesFlow" /> [STUDIO] -->
+  </flow>
+  <!-- [STUDIO:"post:\wrapper:application\json:eapi-bms-wd-hq-config"]<flow name="post:\wrapper:application\json:eapi-bms-wd-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="4df5d2a9-84db-46f5-827d-3cc6fb64a62c" name="wrapperFlow" />
+    </flow> [STUDIO] -->
+  <flow name="post:\AssessmentResults:application\xml:eapi-bms-wd-hq-config">
+    <!-- [STUDIO:"EAPI-PROXY INT60-128"]				<logger level="INFO" doc:name="EAPI-PROXY INT60-128" doc:id="42efa422-5837-403b-b9d1-3b4401962c43" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+    <ee:transform doc:name="Build info to be loged in Azure Table INT60" doc:id="89c9a61c-e768-43a7-98e1-a98375cfe8ac">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT60",
+	"action": "eskill - Receive results from eskill",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+	"message": "This should come from eskill. The payload should be in XML"
+}]]></ee:set-variable>
+        <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value='${defaultApplicationId.eskill}' doc:name="Set defaultapplicationid with eskill" doc:id="312cfaf5-d37b-41e8-abe9-5790590bf5c3" variableName="defaultapplicationid"/>
+		<choice doc:name="Choice" doc:id="6f764c1e-2519-4f12-930f-a32d5567fb05" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."60" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="de42813d-43b7-46f8-a074-b4eb8060bb58" name="azurestorageFlow" />
+				<flow-ref doc:name="Assessment results flow reference" doc:id="86a8e6d1-b6b9-4124-a9c0-af675244126d" name="assessmentResultsSub_Flow" />
+				<ee:transform xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240119 - jerome carton - updated payload output
+ */
+output application/json
+---
+{
+  clientOrderId: payload.clientOrderId,
+  jobRequisitionId: payload.jobRequisitionId,
+  WDIRecruitingAssessmentID: payload.WDIRecruitingAssessmentID,
+  tenant: payload.tenant,
+  uniquekeyObjectStore: payload.uniquekeyObjectStore
+}
+/*{
+	Applicant: "",
+	AssessmentName: payload.AssessmentName,
+	ElapsedTime: "",
+	SessionEnd: "",
+	OverallScore: "",
+	KnowledgeLevel: "",
+}*/]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT60 disabled" doc:id="05d26c10-89c9-4b4b-badb-68334d5f6285" type="ANY" description="INT60 disabled" />
+			</otherwise>
+		</choice>
+  </flow>
+  <flow name="put:\sapconcurtest:eapi-bms-wd-hq-config">
+    <set-variable value="#[&quot;${defaultApplicationId.sapconcur}&quot;]" doc:name="Set defaultapplicationid with SAP Concurr" doc:id="9abd650c-5212-4e2b-9f7d-198c6da9c3ec" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="call sapwebhookFlow" doc:id="e923cbab-ae74-4b81-b3e8-3887d8b81f73" name="sapwebhookFlow"/>
+  </flow>
+  <flow name="get:\sapconcurtest:eapi-bms-wd-hq-config">
+    <set-variable value="#[&quot;${defaultApplicationId.sapconcur}&quot;]" doc:name="Set defaultapplicationid with SAP Concurr" doc:id="dc681e5b-10c5-47dd-ab78-e9879bd6a2c2" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="call sapwebhookFlow" doc:id="25e98686-8450-47e1-8fd5-f49d6149ad2c" name="sapwebhookFlow"/>
+  </flow>
+  <flow name="post:\sapconcurpoevent:application\json:eapi-bms-wd-hq-config">
+    <choice doc:name="Choice" doc:id="5d3f383c-055e-4e9e-9d06-80a399e48f65">
+      <when expression="#[((vars.globalconfigvariable.EventsListener.'301aa' == 'On') and &#10;	((['PEXV1', 'PEXV2'] contains payload.facts.stepCode) or (payload.eventType == 'statusChange.CANCELED'))&#10;) or &#10;((vars.globalconfigvariable.EventsListener.'346' == 'On') and (payload.facts.stepCode == 'PEXV3'))]">
+        <ee:transform doc:name="build info to be logged in azure table int301aa &amp; int346" doc:id="2bb102ba-3a03-48ff-830a-586d46028f0c">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+/*
+* 20250827 - Marius Paraschiv + Update the mapping regarding the int id
+*/
+output application/json
+---
+{
+	"intid": if(payload.facts.stepCode == 'PEXV3') 'INT346' else "INT301AA",
+	"action": "Purchase Order Event from SAP Concur to GSM",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value='${defaultApplicationId.sapconcur}' doc:name="set defaultapplicationid with sap concur" doc:id="c3849f37-85e1-4281-b79f-aae135b09856" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="d490b680-f19e-42af-8d32-5f02d8eae270" name="azurestorageFlow"/>
+        <!-- [STUDIO:"Purchase Orders"]<flow-ref doc:name="Purchase Orders" doc:id="bc40ad7f-ac69-46bb-8c42-e064474c0334" name="purchase-orders" /> [STUDIO] -->
+        <flow-ref doc:name="purchase order implementation flow reference" doc:id="47579821-a72f-4019-b491-28e4cf8d60a7" name="purchase-order-implementation"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="end process sap concur po event" doc:id="dd688d88-3901-469b-a904-2cc86a446d7d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;The event listener is not On or step code has not the right pex version&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <!-- 20250704 - Thanees Ahmed - Commented the existing flow reference which connects to WD instead of GSM  -->
+  </flow>
+  <flow name="post:\sapconcurtest:eapi-bms-wd-hq-config">
+    <set-variable value="#[&quot;${defaultApplicationId.sapconcur}&quot;]" doc:name="Set defaultapplicationid with SAP Concurr" doc:id="321c3821-a459-4174-9268-890abdf6b6ec" variableName="defaultapplicationid"/>
+    <flow-ref doc:name="call sapwebhookFlow" doc:id="97be3e7a-5580-47c8-9f66-0340d81cc581" name="sapwebhookFlow"/>
+  </flow>
+  <flow name="get:\test:eapi-bms-wd-hq-config" doc:id="a7e7ebcd-5e1e-42ba-995f-e9abe7a95d89">
+    <flow-ref doc:name="call testapiFlow_GET" doc:id="1ac79c94-703a-4025-a818-e97b94c4434e" name="testapiFlow_GET"/>
+  </flow>
+  <flow name="post:\test:application\json:eapi-bms-wd-hq-config" doc:id="3ca582c1-20a6-4e4b-9157-9721db3db10f">
+    <flow-ref doc:name="call testapiFlow_POST" doc:id="77dc456c-c4da-4bfe-9cd3-526f60d10e43" name="testapiFlow_POST"/>
+  </flow>
+  <flow name="get:\testOAuth:eapi-bms-wd-hq-config" doc:id="0689b3a6-1815-4204-8e1e-bf0e6389a097">
+    <flow-ref doc:name="call testapiFlow_GET" doc:id="78eb25ab-9b76-491e-bde8-e1084e0951b1" name="testapiFlow_GET"/>
+  </flow>
+  <flow name="post:\testOAuth:application\json:eapi-bms-wd-hq-config" doc:id="9a01bda0-0fb4-455f-8dd9-fd0a8baf6831">
+    <flow-ref doc:name="call testapiFlow_POST" doc:id="ad084545-c0bb-4440-a249-e83281ed80c0" name="testapiFlow_POST"/>
+  </flow>
+  <flow name="get:\testOAuthcc:eapi-bms-wd-hq-config" doc:id="ecc88e92-10ec-41ff-acc9-7f9a5b259464">
+    <flow-ref doc:name="call testapiFlow_GET" doc:id="d65a7d01-3b89-45ef-892b-a238bfca787a" name="testapiFlow_GET"/>
+  </flow>
+  <flow name="post:\testOAuthcc:application\json:eapi-bms-wd-hq-config" doc:id="69f24bdd-080f-4c92-bb04-28910f7a30ff">
+    <flow-ref doc:name="call testapiFlow_POST" doc:id="d9934f7c-3463-46a0-895f-d6f18ea36f99" name="testapiFlow_POST"/>
+  </flow>
+  <flow name="post:\zetesproxy:application\json:eapi-bms-wd-hq-config" doc:id="1eeb1ebb-9fe6-4354-8b5a-40b26aa8abb2">
+    <choice doc:name="Choice" doc:id="e14f47c3-90d5-439b-b09e-00439d118871">
+      <when expression="#[(vars.globalconfigvariable.EventsListener.zetes default &quot;&quot;) == &quot;On&quot;]">
+        <ee:transform doc:name="build info to be logged in azure table Zetes" doc:id="42101095-1c12-411a-8dc6-42ec33d6154f">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+var intId = p("papi.bmsCore.resources.$(attributes.queryParams.action).intId")
+---
+{
+	"intid": intId,
+	"action": attributes.queryParams.action,
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="add record in azure table" doc:id="a3daffd4-372a-4baf-82ab-010efb265475" name="azurestorageFlow"/>
+        <flow-ref doc:name="zetesproxy" doc:id="263dcafe-7df9-4023-9b10-6a3ab8c40778" name="zetesproxy"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="deprecated, this was for GSM" doc:id="71ab6039-77c0-4184-bd23-e798d13fd9cc">
+          <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error",
+  description: "It has been disabled from that environment",
+}]]></ee:set-payload>
+          </ee:message>
+        </ee:transform>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="post:\fundcheck:application\json:eapi-bms-wd-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table int169" doc:id="22f2ad21-5c61-4c0c-8ba5-6384e6bf21b0">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT169AA",
+	"action": "Generic Fund Check",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="ec88a9a8-113f-46d0-b2f0-84288685f46d" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."INT169AA" == "On"]'>
+				<flow-ref doc:name="add record in azure table" doc:id="9e3992e8-aa20-466e-abb9-b0f35a4eb71f" name="azurestorageFlow" />
+				<flow-ref doc:name="gsm fund check and retrieve allocation" doc:id="19fab3a8-9b1a-46c6-9c6f-73aed47ac7e2" name="gsm-fund-check-retrieve-allocation" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT169AA disabled" doc:id="6dc3ddd0-67e5-4f67-bb55-daf0f7856aea" type="ANY" description="INT169AA disabled"/>
+			</otherwise>
+		</choice>
+  </flow>
+  <!-- [STUDIO:"post:\printlabel:application\json:eapi-bms-wd-hq-config"]<flow name="post:\printlabel:application\json:eapi-bms-wd-hq-config" doc:id="2a7f3d14-d9a9-4dfe-af56-6ebe89fc7576">
+    <flow-ref doc:name="pritnLabel" doc:id="6c3d9aeb-6bd0-4ab0-a22d-17b384571666" name="printLabel"/>
+  </flow> [STUDIO] -->
+  <flow name="post:\syncrequisition:text\xml:eapi-bms-wd-hq-config" doc:id="40bb626c-6e3f-4a2f-93d6-39e030f4db44">
+    <choice doc:name="Choice" doc:id="b63eec30-b631-48cf-ae92-4866d87361a8" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."1030" as String == "On"]'>
+				<ee:transform doc:name="build info to be logged in azure table INT1030, INT1031" doc:id="492cb897-85a2-4c20-bb09-a343c1a32a73">
+      <ee:message />
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+"intid": vars.eventQueryParams.intId,
+"action": "Sync requisition from WD to GSM",
+"status": "Call from client application",
+"logpayload": false,
+"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+				<flow-ref doc:name="add record in azure table" doc:id="6940268f-3a8d-41b9-bc63-b758f2e61f36" name="azurestorageFlow" />
+				<flow-ref doc:name="requisiton flow" doc:id="0742d01c-35de-4ca3-8caa-499b154e3966" name="requisitionFlow" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT1030 disabled" doc:id="9cdc017f-5aaa-4a88-afb1-62c6bf564cbc" type="ANY" description="INT1030 disabled" />
+			</otherwise>
+		</choice>
+  </flow>
+  <flow name="post:\syncpurchaseorders:text\xml:eapi-bms-wd-hq-config" doc:id="2e46a277-c85c-41c2-a0f5-37ea917fef77">
+    <choice doc:name="Choice" doc:id="3f129ecc-c736-4747-aa5f-a840f92cc1f8" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."1033" as String == "On"]'>
+				<ee:transform doc:name="build info to be logged in azure table int1033" doc:id="7ab85c02-bf26-4cf1-bada-172738c6012c">
+      <ee:message />
+      <ee:variables>
+        <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1033",
+	"action": "Synchronization of Workday Purchase Orders to GSM",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+				<flow-ref doc:name="add record in azure table" doc:id="f28b9721-0342-424f-af92-f2eeb657ba7a" name="azurestorageFlow" />
+				<flow-ref doc:name="flow reference to sync purchaseorders flow" doc:id="eea1c62f-8cb2-4845-b8d0-572f502e5099" name="sync-purchaseorders-flow" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT1033 disabled" doc:id="541bc88e-9bad-4090-bf73-439280545d75" type="ANY" description="INT1033 disabled" />
+			</otherwise>
+		</choice>
+  </flow>
+  <flow name="post:\wdfundcheck:text\xml:eapi-bms-wd-hq-config">
+    <choice doc:name="Choice" doc:id="faddc0b0-6bff-4ebf-bf00-81d6a37436bc" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."525-2" as String == "On"]'>
+				<ee:transform doc:name="build info to be logged in azure table int525-2" doc:id="6e0d78e0-fb63-40b8-b398-334dccdbf56d">
+      <ee:message />
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT525-2",
+	"action": "Workday Fund Check Relevent Objects Outbound",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+				<flow-ref doc:name="add record in azure table" doc:id="244958e7-0f82-4eb7-a4f2-de552e127c5a" name="azurestorageFlow" />
+				<flow-ref doc:name="workday fund check relevent objects outbound" doc:id="abdc5ca5-e529-40b0-bcb8-9104e0e97ec4" name="workday-fund-check-relevent-objects-outbound" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT525-2 disabled" doc:id="67cbc9e5-b13c-48c6-881c-e4cc39d9ec95" type="ANY" description="INT525-2 disabled" />
+			</otherwise>
+		</choice>
+  </flow>
+  <flow name="post:\webhooks\(systemName):eapi-bms-wd-hq-config">
+    <ee:transform doc:name="build info to be logged in azure table" doc:id="29febf37-c18b-4703-903c-0ee595bab2d8">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+var intIdPayload = payload.intId
+var intId = p('integrationId.$(intIdPayload)')
+var intName = p('integrationAction.$(intIdPayload)')
+---
+{
+	"intid": ("INT" ++ intId),
+	"action": intName,
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="add record in azure table" doc:id="90b44cbb-b986-4b53-ac7e-0b0cf46fa73e" name="azurestorageFlow"/>
+    <flow-ref doc:name="webook flow" doc:id="88adcd1b-008a-4021-b756-10c67c473efb" name="webhook-flow"/>
+  </flow>
+  <flow name="post:\sapconcurexpenseevent:application\json:eapi-bms-wd-hq-config">
+    <choice doc:name="Choice" doc:id="557cb942-1946-476f-a5a1-39112078cd8b">
+      <when expression="#[vars.globalconfigvariable.EventsListener.'338' == 'Off']">
+        <logger level="INFO" doc:name="end processor abolish position" doc:id="0d0f39b8-25f8-4ada-acc5-669829a63f55" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;ignore event from concur for INT338&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <ee:transform doc:name="build info to be logged in azure table int338aa" doc:id="0de1a2ae-ba8c-412a-8092-4764d6e878a3">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT338AA",
+	"action": "Expense Report Event from SAP Concur to GSM",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.sapconcur}" doc:name="set defaultapplicationid with sap concur" doc:id="1c24df17-346a-4072-bb67-dfcde3aa225b" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="adfafdb4-b929-4daf-8dd8-699f9329427f" name="azurestorageFlow"/>
+        <flow-ref doc:name="expense reports implementation" doc:id="64f63c1b-06fe-4ba6-aa41-b6667957e764" name="expense-reports-implementation"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="post:\attachmenttopo:text\xml:eapi-bms-wd-hq-config" doc:id="5bf1acd2-beac-429a-98b2-9e90ec50ba85">
+    <ee:transform doc:name="build info to be logged in azure table int490-1" doc:id="fb205d70-1e23-4b04-b5a4-55542d428cb2">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT490-1",
+	"action": "Shipping Instructions to Goods PO attachments",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="671b2272-0357-447d-9279-0c82c1e823d3" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."INT490-1" == "On"]'>
+				<flow-ref doc:name="add record in azure table" doc:id="49634970-0752-402a-b9d5-406aceb79332" name="azurestorageFlow" />
+				<flow-ref doc:name="workday attachment to PO" doc:id="50bb2afe-77a5-483b-8582-46941c826fbf" name="attachmenttopo" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT490-1 disabled" doc:id="478a8cab-7b6b-4746-b705-810763f76106" type="ANY" description="INT490-1 disabled"/>
+			</otherwise>
+		</choice>
+  </flow>
+  <flow name="post:\clearcheck:application\json:eapi-bms-wd-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT182" doc:id="a12d4490-6c66-464a-b178-174b68fd9d4a">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT182",
+	"action": "Clearcheck Request",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<choice doc:name="Choice" doc:id="590824cf-d4e8-47d2-af8e-84601cbd9cc9" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."182" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="23c3a250-393d-475c-b12e-51901751fd4a" name="azurestorageFlow" />
+				<flow-ref doc:name="call clearcheckFlow" doc:id="8d40c8a2-c479-40bd-bbdb-3f5b34688bbb" name="clearcheckFlow" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT182 disabled" doc:id="1f9e8c3e-0fe0-4ae4-b8af-85e8dba78bdf" type="ANY" description="INT182 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="post:\eskill:application\xml:eapi-bms-wd-hq-config">
+       <ee:transform doc:name="Build info to be loged in Azure Table INT128" doc:id="bf7df79c-a3f1-4a5a-8148-a3093ee27b35">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT128",
+	"action": "eskill - Request an assessment",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": "This should come from WD. The payload should be in XML"
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<choice doc:name="Choice" doc:id="ab9ff538-23bf-4090-a2a5-76ee1c0f208a" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."128" == "On"]' >
+				<flow-ref doc:name="Add record in Azure Table" doc:id="58da8443-716e-4fa8-a6b8-2586c7c3b2d4" name="azurestorageFlow" />
+				<flow-ref doc:name="Request assessment flow reference" doc:id="75584cdb-3430-4e04-8816-2f42b8945114" name="requestAssessmentSub_Flow.eSkill" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT128 disabled" doc:id="1f90a500-5ed6-4e1a-b47a-04396729edc2" type="ANY" description="INT128 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="post:\onehr:application\xml:eapi-bms-wd-hq-config">
+        <ee:transform doc:name="Build info to be loged in Azure Table INT22,182" doc:id="94407556-aeb5-44c6-93ee-2192cef2f82b">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT22,182",
+	"action": "Workday Applicant Background Check (OneHR, clearCheck)",
+	"status": "Call from client application",
+	"logpayload": true,
+	"file": "API\Experience-API\src\eapi-bms-proxy-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+                <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="f922deba-5cae-4b76-9bcb-e6947a183cfb" name="azurestorageFlow" />
+		<flow-ref doc:name="call backgroundIdentifycheckstoperformed" doc:id="f14daadd-035d-4b44-83e9-7d7bde58b137" name="backgroundIdentifycheckstoperformed" />
+    </flow>
+    <flow name="post:\wdfundcheck\changeorder:text\xml:eapi-bms-wd-hq-config">
+        <choice doc:name="Choice" doc:id="c3f65fee-23dd-4c41-b1e0-3a65db5c1a6f" >
+			<when expression='#[vars.globalconfigvariable.IntegrationStatus."525c-2" as String == "On"]'>
+				<ee:transform doc:name="build info to be logged in azure table int525c-2" doc:id="373166db-760b-48c3-9a3c-c2e7261e7073">
+      <ee:message />
+      <ee:variables>
+        <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT525c-2",
+	"action": "Workday Change Order Fund Check Relevent Objects Outbound",
+	"status": "Call from client application",
+	"logpayload": false,
+	"file": "API\Experience-API\src\eapi-bms-wd-hq\implementation\src\main\mule\api.xml",
+	"message": ""
+}]]></ee:set-variable>
+        <ee:set-variable variableName="sentEmail"><![CDATA["true"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+				<flow-ref doc:name="add record in azure table" doc:id="b734d0e6-afb0-4a72-8c34-b766e9f44066" name="azurestorageFlow" />
+				<flow-ref doc:name="workday co fund check relevent objects outbound" doc:id="cc5f6bf7-839d-4709-900a-d56fc1048290" name="workday-co-fund-check-relevent-objects-outbound" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="INT525c-2 disabled" doc:id="3d474c8a-7a86-46f6-9efd-24b90457e373" type="ANY" description="INT525c-2 disabled" />
+			</otherwise>
+		</choice>
+    </flow>
+</mule>

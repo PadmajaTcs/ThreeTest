@@ -1,0 +1,62 @@
+parameters:
+  MAVEN_CACHE_FOLDER: '$(Pipeline.Workspace)/$(system.defaultworkingdirectory)/API/Integration/src/.m2/repository'
+  MAVEN_OPTS: '-Dmaven.repo.local=$(Pipeline.Workspace)/$(system.defaultworkingdirectory)/API/Integration/src/.m2/repository'
+  MAVEN_POM_FILE: '$(system.defaultworkingdirectory)/API/Integration/src/parent/pom.xml'
+  MAVEN_IMPLEMENTATION_POM_FILE: '$(system.defaultworkingdirectory)/API/Integration/src/implementation/pom.xml'
+  MAVEN_OPTIONS: '-Xmx3072m -Dmaven.repo.local=$(Pipeline.Workspace)/$(system.defaultworkingdirectory)/API/Integration/src/.m2/repository'
+  GOAL_SETTINGS: '$(system.defaultworkingdirectory)/API/Integration/public/settings.xml'
+  mulesoftuse: ''
+  mulesoftpassword: ''
+  artifactpassword: ''
+  artifactusername: ''
+  mulerepositorypassword: ''
+  mulerepositoryusername: ''
+  PROPERTIES_SETTINGS: '-Dpom.mulesoftuse=$(mulesoftuse) -Dpom.mulesoftpassword=$(mulesoftpassword) -Dpom.artifactpassword=$(artifactpassword) -Dpom.artifactusername=$(artifactusername) -Dpom.mulerepositorypassword=$(mulerepositorypassword) -Dpom.mulerepositoryusername=$(mulerepositoryusername)'
+  
+steps:
+- task: Cache@2
+  inputs:
+    key: 'maven | "$(Agent.OS)" | **/pom.xml'
+    restoreKeys: |
+      maven | "$(Agent.OS)"
+      maven
+    path: ${{ parameters.MAVEN_CACHE_FOLDER }}
+  displayName: Cache Maven local repo
+
+- task: Maven@3
+  displayName: 'Maven parent pom'
+  inputs:
+    mavenPomFile: '${{ parameters.MAVEN_POM_FILE }}'
+    mavenOptions: '${{ parameters.MAVEN_OPTIONS }}'
+    goals: 'clean install -X --settings ${{ parameters.GOAL_SETTINGS }} ${{ parameters.PROPERTIES_SETTINGS }}'
+
+# - task: Maven@3
+#   displayName: 'Maven implmentation pom'
+#   inputs:
+#     mavenPomFile: '${{ parameters.MAVEN_IMPLEMENTATION_POM_FILE }}'
+#     mavenOptions: '${{ parameters.MAVEN_OPTIONS }}'
+#     goals: 'clean install -settings ${{ parameters.GOAL_SETTINGS }} ${{ parameters.PROPERTIES_SETTINGS }}'
+
+- task: Maven@3
+  displayName: 'Maven compile'
+  inputs:
+    mavenPomFile: '${{ parameters.MAVEN_POM_FILE }}'
+    mavenOptions: '${{ parameters.MAVEN_OPTIONS }}'
+    goals: 'clean compile -X --settings ${{ parameters.GOAL_SETTINGS }}  ${{ parameters.PROPERTIES_SETTINGS }}'
+
+- task: Maven@3
+  displayName: 'Maven package'
+  inputs:
+    mavenPomFile: '${{ parameters.MAVEN_POM_FILE }}'
+    mavenOptions: '${{ parameters.MAVEN_OPTIONS }}'
+    goals: 'clean package -X --settings ${{ parameters.GOAL_SETTINGS }}  ${{ parameters.PROPERTIES_SETTINGS }}'
+
+- task: Maven@3
+  displayName: 'Maven Test'
+  inputs:
+    mavenPomFile: '${{ parameters.MAVEN_POM_FILE }}'
+    mavenOptions: '${{ parameters.MAVEN_OPTIONS }}'
+    goals: 'clean test -X --settings ${{ parameters.GOAL_SETTINGS }}  ${{ parameters.PROPERTIES_SETTINGS }}'
+    publishJUnitResults: true 
+    testResultsFiles: '**/surefire-reports/TEST-*.xml'
+

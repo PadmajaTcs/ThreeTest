@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2024.11">
+        <cc:send-error id="global-error-handler" rethrow-error="false" routes-to="Note-Error"/>
+        <cc:local-out id="Note-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:workday-in id="StartHere" routes-to="InitialParam">
+            <cc:integration-system name="INT284 Reduce Deferred Revenue from Invoice Boomerang">
+        <cloud:param name="Company">
+          <cloud:type>
+            <cloud:class-report-field description="Company for Journal Entry" type="WID" singular="true">e54ea72ce00210000f1e7f6cb2300033</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:param name="Customer Invoice Document">
+          <cloud:type>
+            <cloud:class-report-field description="Customer Invoice Document" type="WID" singular="true">1a1870ab8f7647d9ab754f554c75f5f3</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT284-Attribute">
+          <cloud:attribute name="Cost Center">
+            <cloud:type>
+              <cloud:class-report-field description="Cost Center (as of Calculation Entry Moment)" type="WID" singular="true">6d5695e2d6954bee8c7b56e9742879aa</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Fund">
+            <cloud:type>
+              <cloud:class-report-field description="Active Funds" type="WID" singular="false">556f88fcb1ac10000209d0c620e80008</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Output Tag">
+            <cloud:type>
+              <cloud:class-report-field description="Document Tag" type="WID" singular="false">5242ed284a574130affb6653f3e0d93b</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Journal Source">
+            <cloud:type>
+              <cloud:class-report-field description="Journal Source" type="WID" singular="true">d323fd210e371000228b0fee7eda0000</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger Account for Deferred Revenue Short Term">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Ledger Account for Current Unbilled AR">
+            <cloud:type>
+              <cloud:class-report-field description="Ledger Account" type="WID" singular="true">c846c9c12b31441d8ef4b93c2f467fca</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT284-Report-Service">
+          <cloud:report-alias name="INT284-Raas"/>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:async-mediation id="InitialParam" routes-to="WorkdayOutRest">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.deferred.rev.st'] = intsys.getAttributeReferenceData('Ledger Account for Deferred Revenue Short Term', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['p.current.unbilled.ar'] = intsys.getAttributeReferenceData('Ledger Account for Current Unbilled AR', 'Ledger_Account_ID')</cc:expression>
+                    <cc:expression>props['p.cost.center'] = intsys.getAttributeReferenceData('Cost Center', 'Cost_Center_Reference_ID')</cc:expression>
+                    <cc:expression>props['p.fund'] = intsys.getAttributeReferenceData('Fund', 'Fund_ID')</cc:expression>
+                    <cc:expression>props['pDocumentTag'] = intsys.getAttribute('Output Tag')</cc:expression>
+                    <cc:expression>props['p.Company'] = lp.getReferenceData('Company','Organization_Reference_ID')</cc:expression>
+                    <cc:expression>props['p.Customer.Invoice'] = lp.getReferenceData('Customer Invoice Document','WID')</cc:expression>
+                    <cc:expression>props['p.JournalSource'] = intsys.getAttributeReferenceData('Journal Source','Journal_Source_ID')</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="info" message="Integration attributes and launch parameters initialized." output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PIM-Raas" routes-response-to="Transformation" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Report output created'"/><cc:set name="is.document.variable.name" value="'vReportOutput'"/><cc:set name="is.document.file.name" value="'INT284_RaaS_Output.xml'"/></cc:local-out>
+        <cc:async-mediation id="CallRaas" routes-to="PIM-Raas">
+            <cc:steps>
+                <cc:write id="Write" output="variable" output-mimetype="text/plain" output-variable="vXSLTinput">
+                    <cc:message>
+                        <cc:message-content/>
+                    </cc:message>
+                </cc:write>
+                <cc:store id="Store" output="variable" output-variable="vReportOutput" createDocumentReference="false" title="INT284_RaaS_Output.xml"/>
+                <cc:cloud-log id="CloudLog" level="info" message="RaaS call successful and response stored." output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="WorkdayOutRest" routes-response-to="CallRaas" extra-path="@{intsys.reportService.getExtrapath('INT284-Raas')}?Company!Organization_Reference_ID=@{props['p.Company']}&amp;Customer_Invoice_Document!WID=@{props['p.Customer.Invoice']}"/>
+        <cc:async-mediation id="Transformation" routes-to="PIM-Done">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" input="variable" input-variable="vXSLTinput" url="INT284.xsl"/>
+                <cc:store id="Store" output="variable" output-variable="vConnectorInput" createDocumentReference="false" title="INT284_Connector_Input.xml"/>
+                <cc:cloud-log id="CloudLog" level="info" message="Transformed and stored as deliverable." output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PIM-Done" routes-response-to="StoreLog" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Deliverable created.'"/><cc:set name="is.document.variable.name" value="'vConnectorInput'"/><cc:set name="is.document.file.name" value="'INT284_Connector_Input.xml'"/><cc:set name="is.document.labels" value="props['pDocumentTag']"/><cc:set name="is.document.deliverable" value="'true'"/></cc:local-out>
+        <cc:async-mediation id="StoreLog">
+            <cc:steps>
+                <cc:store id="Store" input="variable" input-variable="cloud-log-content" expiresIn="P30D" summary="'Log file created.'" title="INT284_Log.html"/>
+            </cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

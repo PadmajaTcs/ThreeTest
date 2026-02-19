@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<flow name="uploadfileFlow" doc:id="68e5d72f-5a12-431e-a3c8-ae0201626884" >
+		<set-variable value="#[%dw 2.0&#10;var intId = lower(vars.eventQueryParams.intId)&#10;output application/json&#10;---&#10;p(&quot;$(intId).filePrefix&quot;) ++ (vars.eventQueryParams.batchId default &quot;&quot;) ++ &quot;__&quot; ++ (now() as String {format: &quot;YYYYMMdd'T'hhmmss'Z'&quot;}) ++ &quot;__IntegrationMessages.json&quot;]" doc:name="filename" doc:id="3c07a2d7-9311-4b54-abf7-9db4a5e2e04e" variableName="filename"/>
+				<flow-ref doc:name="write integration message file to sftp" doc:id="a6e79a04-7065-4beb-82a5-90fa539c4393" name="uploadfile-sftp-connector"/>
+				<ee:transform doc:name="workday payload" doc:id="d7fff994-f061-4611-a1ee-bb9deaa9f975">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="wdPayload"><![CDATA[%dw 2.0
+var intId = lower(vars.eventQueryParams.intId)
+output application/json
+---
+{
+	"transactionName": p("$(intId).transactionName"),
+    "intId": p("$(intId).integrationId"),
+    "wdInstanceId": vars.eventQueryParams.wid,
+    "action": "documents",
+    "page": 1,
+    "count": 100
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<until-successful maxRetries="5" doc:name="Until Successful" doc:id="62a83f6b-c7b5-4bb6-95f9-06d3a91f9dbe" millisBetweenRetries="1000">
+			<flow-ref doc:name="Get WD Event Documents" doc:id="bc320094-d31e-4f62-b18d-6661a5a0418e" name="request-sapi-workday-eib-integrations" />
+		</until-successful>
+				<ee:transform doc:name="Search Documents Ids" doc:id="a74398d8-e8a3-4949-b5dc-cb3b6abb2124" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="errorsDocumentId" ><![CDATA[%dw 2.0
+var intId = lower(vars.eventQueryParams.intId)
+output application/java
+---
+(payload.payload filter ($.file startsWith(p("$(intId).errorsFilename"))))[0].documentId]]></ee:set-variable>
+						<ee:set-variable variableName="totalPages" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.totalPages]]></ee:set-variable>
+						<ee:set-variable variableName="page" ><![CDATA[%dw 2.0
+output application/java
+---
+2]]></ee:set-variable>
+				<ee:set-variable variableName="activityAuditDocumentIds" ><![CDATA[%dw 2.0
+var intId = lower(vars.eventQueryParams.intId)
+output application/java
+---
+(payload.payload filter ($.file startsWith(p("$(intId).auditFilename")))).*documentId]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<choice doc:name="Choice" doc:id="c79d82ec-1e65-45bd-8477-a32f495d1fc1" >
+					<when expression="#[(sizeOf(vars.activityAuditDocumentIds) default 0) &lt; 3 or isEmpty(vars.errorsDocumentId)]" >
+				<try doc:name="Try" doc:id="7d5d6558-3961-4fa7-801a-68e1caa09e02" >
+					<foreach doc:name="For Each" doc:id="935fa212-8c02-4ba8-abba-aabe6e310666" collection="#[1 to (vars.totalPages - 1)]">
+								<ee:transform doc:name="workday payload" doc:id="890f0d59-3c0f-451c-b543-8d79362b6724">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="wdPayload"><![CDATA[%dw 2.0
+var intId = lower(vars.eventQueryParams.intId)
+output application/json
+---
+{
+	"transactionName": p("$(intId).transactionName"),
+    "intId": p("$(intId).integrationId"),
+    "wdInstanceId": vars.eventQueryParams.wid,
+    "action": "documents",
+    "page": vars.page,
+    "count": 100
+}]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<until-successful maxRetries="5" doc:name="Until Successful" doc:id="9385557d-f371-4bc4-acfb-e846f14d9830" millisBetweenRetries="1000">
+							<flow-ref doc:name="Get WD Event Documents" doc:id="991f8172-20ed-43d7-8dad-2820d4e4664b" name="request-sapi-workday-eib-integrations" />
+						</until-successful>
+								<ee:transform doc:name="Search Documents Ids" doc:id="6bb6767d-e3df-42c3-b3d6-54de945eb292">
+									<ee:message />
+									<ee:variables>
+										<ee:set-variable variableName="page"><![CDATA[%dw 2.0
+output application/java
+---
+(vars.page as Number) + 1]]></ee:set-variable>
+										<ee:set-variable variableName="errorsDocumentId"><![CDATA[%dw 2.0
+var intId = lower(vars.eventQueryParams.intId)
+output application/java
+---
+if(isEmpty(vars.errorsDocumentId)) (payload.payload filter ($.file startsWith(p("$(intId).errorsFilename"))))[0].documentId else vars.errorsDocumentId]]></ee:set-variable>
+								<ee:set-variable variableName="activityAuditDocumentIds"><![CDATA[%dw 2.0
+var intId = lower(vars.eventQueryParams.intId)
+output application/java
+---
+(vars.activityAuditDocumentIds default []) ++ ((payload.payload filter ($.file startsWith(p("$(intId).auditFilename")))).*documentId default [])]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+								<validation:is-true doc:name="All files are found" doc:id="2613e4e8-5478-4907-b3df-67395abc8e75" expression="#[!((sizeOf(vars.activityAuditDocumentIds) default 0) &gt;= 3 and !isEmpty(vars.errorsDocumentId))]" message="Both files are found">
+									<error-mapping sourceType="VALIDATION:INVALID_BOOLEAN" targetType="APP:EXIT_FOR_EACH" />
+								</validation:is-true>
+							</foreach>
+					<error-handler >
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="047dc4dc-1bde-429e-a4ab-73d9b6421575" type="APP:EXIT_FOR_EACH" >
+							<logger level="INFO" doc:name="Exit For Each" doc:id="1f370607-3130-4274-ac96-f54cc99f9835" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;All files are found&quot; &#10;}]" />
+						</on-error-continue>					
+					</error-handler>
+				</try>
+					</when>
+				</choice>
+				<choice doc:name="Choice" doc:id="63b17489-4371-4a86-9cb4-845cfba4fa50" >
+			<when expression="#[!isEmpty(vars.activityAuditDocumentIds)]">
+				<set-variable value="#[[]]" doc:name="initialize auditFileIds" doc:id="10bf17c4-7f68-4ebf-b3c1-741ce68c5a6c" variableName="auditFileIds"/>
+				<set-variable value="#[1]" doc:name="fileNumber" doc:id="fff805d7-1c33-4b14-b9e3-0cb4f896caf5" variableName="fileNumber"/>
+				<foreach doc:name="For Each" doc:id="4076a7f4-5a02-4bc0-8b1b-8b731f37f47c" collection="#[vars.activityAuditDocumentIds]">
+					<set-variable value="#[{&#10;	documentId: payload&#10;}]" doc:name="wdQueryParams" doc:id="51a47a7d-681c-48e1-89d7-b4998ced1b37" variableName="wdQueryParams" />
+					<until-successful maxRetries="5" doc:name="Until Successful" doc:id="7be0d8d5-811e-4db1-8276-d27510e7ed57" millisBetweenRetries="1000">
+						<flow-ref doc:name="Download Audit WD File" doc:id="4de15905-5f25-48b0-8d44-2ce2f06a6eea" name="request-sapi-workday-blobitory" />
+					</until-successful>
+					<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.auditFileIds ++ (payload.File.Activities.*Activity.Import_WID default [])]" doc:name="auditFileIds" doc:id="3946fa30-629d-46ac-bb32-e620d33c9148" variableName="auditFileIds" />
+					<set-variable value="#[%dw 2.0&#10;var intId = lower(vars.eventQueryParams.intId)&#10;output application/json&#10;---&#10;p(&quot;$(intId).filePrefix&quot;) ++ (vars.eventQueryParams.batchId default &quot;&quot;) ++ &quot;__&quot; ++ (now() as String {format: &quot;YYYYMMdd'T'hhmmss'Z'&quot;}) ++ &quot;__AUDIT__&quot; ++ (vars.fileNumber as String) ++ &quot;.xml&quot;]" doc:name="filename" doc:id="8be0832d-5613-4c00-8941-9760835f7714" variableName="filename" />
+					<flow-ref doc:name="write audit file to sftp" doc:id="fac76430-d823-41bb-805c-69399a24f762" name="uploadfile-sftp-connector" />
+					<set-variable value="#[(vars.fileNumber as Number) + 1]" doc:name="fileNumber" doc:id="aa6ba7c6-d5c6-43db-9b81-1b8e6c36701e" variableName="fileNumber"/>
+				</foreach>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Audit files not found" doc:id="20926d6f-7a90-4f45-85b1-6303fb8be696" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Audit files not found&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+				<choice doc:name="Choice" doc:id="8f2db942-83db-4568-af19-8e49fc48a72d" >
+			<when expression="#[!isEmpty(vars.errorsDocumentId)]">
+				<set-variable value="#[{&#10;	documentId: vars.errorsDocumentId&#10;}]" doc:name="wdQueryParams" doc:id="9863b030-1a9c-4475-8bf0-25faf88f126b" variableName="wdQueryParams" />
+				<until-successful maxRetries="5" doc:name="Until Successful" doc:id="40bd6a50-d8c2-4ac1-9d9c-aaa4117d0d34" millisBetweenRetries="1000">
+					<flow-ref doc:name="Download Errors WD File" doc:id="ea083374-6618-4dae-852e-2563450eb632" name="request-sapi-workday-blobitory" />
+				</until-successful>
+				<set-variable value="#[%dw 2.0&#10;var intId = lower(vars.eventQueryParams.intId)&#10;output application/json&#10;---&#10;p(&quot;$(intId).filePrefix&quot;) ++ (vars.eventQueryParams.batchId default &quot;&quot;) ++ &quot;__&quot; ++ (now() as String {format: &quot;YYYYMMdd'T'hhmmss'Z'&quot;}) ++ &quot;__ERROR.xml&quot;]" doc:name="filename" doc:id="6760d650-0c5a-454b-b8fc-412daad41b1b" variableName="filename" />
+				<flow-ref doc:name="write error file to sftp" doc:id="7305d8ad-88cf-4cba-9192-c3d579dd2d8d" name="uploadfile-sftp-connector" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Error file not found" doc:id="6824a1cc-c84c-418b-a111-825463508b6d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error file was not found&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+				<choice doc:name="Choice" doc:id="12e741aa-2c14-46dd-8a38-0405f8c384e0" >
+			<when expression="#[!isEmpty(vars.auditFileIds)]">
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[]]" doc:name="initilize processMessages" doc:id="dcccf650-c68d-4af4-aa47-1e02363a8d99" variableName="processMessages"/>
+				<foreach doc:name="For Each" doc:id="b40846a3-a4f7-4630-b304-a9f0a1a39049" collection="#[vars.auditFileIds]">
+					<ee:transform doc:name="workday payload" doc:id="2620038f-faf8-44ae-a69a-ae21e1e33d42">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="wdPayload"><![CDATA[%dw 2.0
+var intId = lower(vars.eventQueryParams.intId)
+output application/json
+---
+{
+	"transactionName": p("$(intId).transactionName"),
+    "intId": p("$(intId).integrationId"),
+    "wdInstanceId": payload,
+    "action": "messages"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+					<until-successful maxRetries="5" doc:name="Until Successful" doc:id="dab45202-cdab-431a-a9aa-3584e2498317" millisBetweenRetries="1000">
+						<flow-ref doc:name="Get WD Process Messages" doc:id="e16d8c60-7937-41d5-b2f1-ae156702a692" name="request-sapi-workday-eib-integrations" target="processMessagesResponse"/>
+					</until-successful>
+					<ee:transform doc:name="workday payload" doc:id="b612ffbc-b32c-478e-b86f-e5bfbaf9f67d">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="wdPayload"><![CDATA[%dw 2.0
+var intId = lower(vars.eventQueryParams.intId)
+output application/json
+---
+{
+	"transactionName": p("$(intId).transactionName"),
+    "intId": p("$(intId).integrationId"),
+    "wdInstanceId": vars.processMessagesResponse.backgroundProcessWid,
+    "action": "processes"
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<until-successful maxRetries="5" doc:name="Until Successful1" doc:id="c8bf80e8-0b59-4d8e-84d2-98621b16651f" millisBetweenRetries="1000">
+						<flow-ref doc:name="Get WD Processes" doc:id="17a80b53-d759-49d3-b275-f746a2ed92a4" name="request-sapi-workday-eib-integrations"/>
+					</until-successful>
+					<ee:transform doc:name="processMessages" doc:id="66c93dca-6d21-428f-bf7d-415d6702bb56" >
+						<ee:message >
+						</ee:message>
+						<ee:variables >
+							<ee:set-variable variableName="processMessages" ><![CDATA[%dw 2.0
+output application/json
+---
+(vars.processMessages default []) ++ ((vars.processMessagesResponse.payload map ($ ++ {
+	backgroundProcess: (payload.processDescription default "") ++ " (" ++ (payload.hireEmployeeId default "") ++ ")"
+})) default [])]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</foreach>
+				<set-variable value="#[%dw 2.0&#10;var intId = lower(vars.eventQueryParams.intId)&#10;output application/json&#10;---&#10;p(&quot;$(intId).filePrefix&quot;) ++ (vars.eventQueryParams.batchId default &quot;&quot;) ++ &quot;__&quot; ++ (now() as String {format: &quot;YYYYMMdd'T'hhmmss'Z'&quot;}) ++ &quot;__ImportProcessMessages.json&quot;]" doc:name="filename" doc:id="0143bb57-0e71-4e66-9dca-fa5f5a66cf56" variableName="filename" />
+				<set-payload value="#[vars.processMessages]" doc:name="Add processMessages to payload" doc:id="715795a0-cb50-4d07-abaa-c7136ce8c7b3" />
+				<flow-ref doc:name="write process messages file to sftp" doc:id="a5e1cd76-cfaa-47b0-b959-008399adb477" name="uploadfile-sftp-connector" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Process messages file not fetched" doc:id="1b4e86ac-1e76-4850-84b5-40be78c076ef" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Process messages file was not fetch because audit file was not found.&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+	</flow>
+	<sub-flow name="uploadfile-sftp-connector" doc:id="10415769-3a13-4441-b067-6d621cdb23bd" >
+		<choice doc:name="Choice" doc:id="b0b1d030-f44e-43ab-a100-df39904eb353" >
+			<when expression='#[vars.eventQueryParams.intId == "1106-2"]'>
+				<sftp:write doc:name="1106 sftp connector" doc:id="8c4654bc-ec7e-4b98-b21f-f6245a73c2d5" config-ref="Workday_SFTP_1106-2_Employee_Data" path='#[p("$(vars.eventQueryParams.intId).sftp.directory") ++ "/" ++ vars.filename]' />
+			</when>
+		</choice>
+	</sub-flow>
+</mule>

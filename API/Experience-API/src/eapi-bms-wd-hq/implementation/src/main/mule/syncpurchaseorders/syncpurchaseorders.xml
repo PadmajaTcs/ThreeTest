@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="sync-purchaseorders-flow" doc:id="41f750f6-22c1-4d11-8ecb-339ab5bb4637" >
+		<logger level="INFO" doc:name="start sync purchase orders flow" doc:id="d3dd7f02-214b-462b-89b0-a0b519b84fa3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of Workday to GSM Goods and Services Purchase Orders Sync Flow&quot; &#10;}]" />
+		<ee:transform doc:name="set payload and query params for papi request" doc:id="44fa0523-47c4-46db-9afd-b5f71dd5cdcf" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+---
+read(payload.^raw, "application/xml")]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="queryParams" ><![CDATA[output application/java
+---
+{
+	"intId" : vars.eventQueryParams.intId
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="send request to papi-bms-core" doc:id="48064c39-a614-4e85-b110-e785ac68e5b1" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.purchaseorders.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[vars.queryParams]]]></http:query-params>
+		</http:request>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;payload]' doc:name="set response" doc:id="79d2513e-9bbb-40af-a5d4-2bf1a2fb943f" />
+		<logger level="INFO" doc:name="end sync purchase orders flow" doc:id="2d6a9015-19e6-46f9-a846-7cc280100cbe" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of Workday to GSM Goods and Services Purchase Orders Sync Flow&quot; &#10;}]" />
+	</sub-flow>
+</mule>

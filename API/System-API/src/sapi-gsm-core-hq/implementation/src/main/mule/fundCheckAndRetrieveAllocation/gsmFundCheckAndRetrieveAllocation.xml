@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	<flow name="gsm-fund-check-retrieve-allocation" doc:id="bbab5482-44c9-44bd-8294-f4096a90c28f" >
+		<logger level="INFO" doc:name="info logger" doc:id="c0e481a7-3bbd-4b40-ac67-11dfc36b53a8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start gsm generic fund check process&quot; &#10;}]"/>
+		<set-variable value="#[payload[0].batchId]" doc:name="batch id" doc:id="a72feea2-a35e-41af-8538-d30a66dab474" variableName="batchId"/>
+		<ee:transform doc:name="transform to gsm staging format" doc:id="c4942bd5-4e70-41c6-a78b-28f91c3ed566" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/fundcheck/169aa/169aa_insert_input.dwl" />
+			</ee:message>
+		</ee:transform>
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;readUrl("classpath://queries/fundcheck/169aa/169aa_insert_query.sql", "text/plain")]' doc:name="staging insert query" doc:id="1639bef1-feb9-443a-afd7-b7d682e93283" variableName="stagingInsertQuery"/>
+		<db:bulk-insert doc:name="bulk insert to gsm" doc:id="d779f78f-1b21-4a22-9f8c-f85482ab0491" config-ref="Database_Config_oracle">
+			<db:sql ><![CDATA[#[vars.stagingInsertQuery]]]></db:sql>
+		</db:bulk-insert>
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;readUrl("classpath://queries/fundcheck/169aa/169aa_process_query.sql", "text/plain")]' doc:name="storedproc query" doc:id="e626c3b4-571b-4154-8fe1-44009153a1db" variableName="storedProcQuery" />
+		<db:stored-procedure doc:name="stored procedure" doc:id="2469ae7d-38b1-49b2-a41e-80c5b08fc488" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" queryTimeout="#[p('dbOracle.fundcheckExecuteQueryTimeout')]">
+			<db:sql><![CDATA[#[vars.storedProcQuery]]]></db:sql>
+			<db:input-parameters><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+	"P_BATCH_ID": vars.batchID
+}]]]></db:input-parameters>
+			<db:in-out-parameters />
+			<db:output-parameters >
+				<db:output-parameter key="P_PACKET_ID" type="INTEGER" />
+				<db:output-parameter key="P_FUND_CHECK_STATUS" type="VARCHAR" />
+				<db:output-parameter key="P_ENCUMBRANCE_STATUS" type="VARCHAR" />
+				<db:output-parameter key="P_STATUS" type="VARCHAR" />
+				<db:output-parameter key="P_ERR_MESG" type="VARCHAR" />
+			</db:output-parameters>
+		</db:stored-procedure>
+		<choice doc:name="stored proc success ?" doc:id="f99b034c-287e-4ffa-9186-5540256763f6">
+			<when expression='#[payload.P_STATUS == "SUCCESS" and payload.P_FUND_CHECK_STATUS == "PASS"]' >
+				<logger level="INFO" doc:name="fund check status is pass" doc:id="4a663bb9-cdca-4f32-b3af-17035ca76173" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;fund check status is success&quot; &#10;}]" />
+				<ee:transform doc:name="to camelize" doc:id="070f60fb-ff68-4d71-88c3-a1a568fce0ea" >
+					<ee:message >
+						<ee:set-payload resource="dwl/mapping/fundcheck/169aa/169aa_to_camelize.dwl" />
+					</ee:message>
+				</ee:transform>
+			
+</when>
+				
+			<when expression='#[payload.P_STATUS == "SUCCESS" and payload.P_FUND_CHECK_STATUS == "FAIL"]' >
+				<logger level="INFO" doc:name="fund check status is fail" doc:id="f7d67631-66ed-41f6-9a62-04e81c32aba1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;fund check status is failure&quot; &#10;}]" />
+				<ee:transform doc:name="to camelize" doc:id="0bb5c5a8-3568-404f-b636-2cf9c00d60e2" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable resource="dwl/mapping/fundcheck/169aa/169aa_to_camelize.dwl" variableName="fundCheckResponse" />
+					</ee:variables>
+				</ee:transform>
+				<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;readUrl("classpath://queries/fundcheck/169aa/" ++ "169aa_error_query.sql", "text/plain")]' doc:name="retreive error reason query" doc:id="119d948d-f92d-4c15-9e0f-1e1b8d2dc625" variableName="retrieveErrorReasonQuery"/>
+				<db:select doc:name="fetch error reason" doc:id="93016d8a-a455-40ee-ac6a-72f5eeea8988" config-ref="Database_Config_oracle">
+					<db:sql ><![CDATA[#[vars.retrieveErrorReasonQuery]]]></db:sql>
+					<db:input-parameters ><![CDATA[#[{
+	"packetId": vars.fundCheckResponse.packetId
+}]]]></db:input-parameters>
+				</db:select>
+				<ee:transform doc:name="append error reason to fund check response" doc:id="dd68440a-8480-48e4-8d73-84d799a77dc2" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.fundCheckResponse ++ {"errorReason": payload[0].TRANSACTION_ERROR}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			
+</when>
+			<otherwise>
+				<logger level="INFO" doc:name="error from gsm package" doc:id="13ba024b-ff3b-4fd9-b006-fd508ee13ebc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': payload.P_ERR_MESG default &quot;Error in GSM package execution&quot; &#10;}]" />
+				<set-variable value='#[""]' doc:name="set variable error message from sp" doc:id="82e96cbc-9904-4f8e-ab58-5e0116cbde45" variableName="errorMessageFromSP" />
+				<raise-error doc:name="stored proc custom error" doc:id="7d7cd222-6243-43ec-a535-11a6bf24fce4" type="ANY" description='#[payload.P_ERR_MESG default "Error in GSM package execution"]' /></otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true"
+				logException="true" doc:name="On Error Propagate"
+				doc:id="58ee954a-201d-490c-9ebc-2df4f45e7327">
+				<set-variable doc:name="email subject" doc:id="6cc1cef2-c094-453e-8e35-bfaff4614576" variableName="emailSubject" value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [169AA++] [Generic GSM Fund Check And Retrieve Allocation] [Error]&quot;]" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.fundcheckGeneric.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="c2c64066-cb6c-49e1-859a-58d3f928353d" variableName="toAddress" />
+				<set-variable value='${email.genericFundCheck.fromaddress}' doc:name="email from address" doc:id="7ecde133-c1e1-4838-b9c3-47b3c9194042" variableName="fromAddress" />
+				<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "169aa",&#10;	integrationAction: "Generic Fundcheck request to GSM",&#10;	messageInfo: (error.description default ""),&#10;	messageDetails: "Failure occurred during the process.",&#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: " ++ vars.batchId,&#10;	fileName:  "/sapi-gsm-core-hq/implementation/src/main/mule/fundCheckAndRetrieveAllocation/gsmFundCheckAndRetrieveAllocation.xml"&#10;}]' doc:name="email content details" doc:id="1678b241-0cdb-4cd5-8942-8663bac13bbd" variableName="emailContentDetails" />
+		<ee:transform doc:name="email body" doc:id="5923b43e-e027-48d7-9f89-96843c576679">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					
+</ee:variables>
+				</ee:transform>
+		<flow-ref doc:name="send email" doc:id="edecb64b-d6a8-4bcb-a5b7-58c7f3406173" name="sendEmail" target="emailResponse" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+</mule>

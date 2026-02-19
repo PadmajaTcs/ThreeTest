@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ ">
+	<sub-flow name="attachmenttopo" doc:id="37e92a97-55f3-456f-86aa-b382cb719807" >
+		<logger level="INFO" doc:name="Start Request Attachment to PO" doc:id="51e482ae-9f52-4409-9c62-ef8038040f14" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Attachment to PO HTTPS://${workday.host}:${workday.port}${workday.basePath}${workday.attachmenttopo.path}&quot; &#10;}]" />
+		<ee:transform doc:name="request" doc:id="f538cd4a-cf96-4a30-82c2-8242a25b88cf" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+import * from dw::util::Coercions
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns xsd http://www.w3.org/2001/XMLSchema
+ns wd urn:com.workday/bsvc
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+
+---
+    {
+        env#Envelope @(
+                'xmlns:xsd': 'http://www.w3.org/2001/XMLSchema'
+                ): 
+        {
+        env#Header: {
+            wsse#Security @("env:mustUnderstand":"1"): {
+                "wsse:UsernameToken": {
+                    "wsse:Username": p("workday.attachmenttopo.username"),
+                    "wsse:Password": p("secure::workday.attachmenttopo.password")
+                }
+            }
+        },
+        env#Body: {
+            wd#Put_Procurement_Document_Attachment_Request @(
+                'wd:version': 'v44.2'
+                ): {
+	                wd#Document_Reference: {
+	                	wd#ID @(
+			                wd#'type': 'Document_Number'): payload.purchaseOrder
+	                	},
+	                wd#Document_Attachment_Data @(
+		                wd#Content_Type: 'application/pdf',
+		                wd#Filename: payload.fileName,
+		                wd#Encoding: 'base64Binary',
+		                wd#Compressed: 'true'
+		                ): {
+	                	wd#File_Content: payload.content,
+	                	wd#Comment: payload.comment,
+	                	wd#External: toBoolean(payload.external),
+	                	wd#Attachment_Category_Reference: {
+	                		wd#ID @(
+			                wd#'type': 'Attachment_Category_ID'
+			                ): payload.attachmentCategory
+	                	} 
+	                }
+                }
+        	}
+		}	
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="Request Workday Attachment to PO" doc:id="316fa55b-27c5-47d9-972f-ab99c7fee6c7" config-ref="Dutystation_Workday_HTTP_Request_configuration" path="${workday.attachmenttopo.path}">
+			<reconnect count="3" />
+		</http:request>
+		<logger level="INFO" doc:name="End Request Attachment to PO" doc:id="c9c60bdb-dd52-4804-96a1-b48323bcb880" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Attachment to PO HTTPS://${workday.host}:${workday.port}${workday.basePath}${workday.attachmenttopo.path}&quot; &#10;}]" />
+	</sub-flow>
+</mule>

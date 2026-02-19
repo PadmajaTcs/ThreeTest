@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="get-freight-invoices-status-schedular" doc:id="b94b1bed-51a6-4c32-8360-417f439acf4d" maxConcurrency="1">
+    <scheduler doc:name="get freight invoice status schedular" doc:id="88eda7b8-be15-4cab-8916-1505004e01b8">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.one2gsm.getFreightInvoicesStatus}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="78fd7205-5d31-47d8-ae86-397243cadb20">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="9bc6be0c-d9d8-44d7-8c29-2cb6bb1f4776">
+      <when expression="#[vars.globalconfigvariable.Schedulers.ONE.getFreightInvoicesStatus as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler get freight invoices status" doc:id="7b372703-aa5d-4e7d-a635-605ab46dce09" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled get Freight Invoices status&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table INT1039" doc:id="7d784146-a51a-492c-8c01-76ca0714cd17">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1039",
+	"action": "Update Freight Invoices status from GSM to One",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/syncFreightInvoices/syncFreightInvoices.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="e44141e0-e94d-4b96-96d9-4228b7ecf695" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="ce9cdcf9-54cc-4450-9417-8fb867ff9cf0" name="azurestorageFlow"/>
+        <flow-ref doc:name="get freight invoices status" doc:id="76ea0cc9-0ed1-459b-afb5-67008704a267" name="request-get-freight-invoices-status"/>
+        <logger level="INFO" doc:name="end scheduler get freight invoices status" doc:id="bb039f29-1a8b-4f9b-ab57-93155193a2f5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End scheduled get Freight Invoices status&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler get freight invoice status" doc:id="0f8e6db4-868e-4d2b-8e38-735f713db3b7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled get Freight Invoices status because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="request-get-freight-invoices-status" doc:id="7f1b6b99-4bc6-4566-8d2e-07f598dc8144">
+    <set-variable value="${integrationId.1039}" doc:name="integration id" doc:id="f8c955c2-2191-4ea2-a632-5a172c348768" variableName="intId"/>
+    <logger level="INFO" doc:name="call get freight invoices status" doc:id="16e19c1c-288f-4e51-a4e0-a80270247622" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call to get status of freight invoices from PAPI https://&quot; ++ p('papi.connectors.config.host') ++ &quot;:&quot; ++ p('papi.connectors.config.port') ++ p('papi.connectors.config.basePath') ++ p('papi.connectors.resources.freightInvoices.path') &#10;}]"/>
+    <http:request method="GET" doc:name="get freight invoice status" doc:id="a57653ee-702e-48bd-a127-80c656ec73ba" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.freightInvoices.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end call get freight invoices status" doc:id="18cca3a2-9d74-4bb2-9a7b-7d4088e3442e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End call to get status of freight invoices&quot;&#10;}]"/>
+  </sub-flow>
+</mule>

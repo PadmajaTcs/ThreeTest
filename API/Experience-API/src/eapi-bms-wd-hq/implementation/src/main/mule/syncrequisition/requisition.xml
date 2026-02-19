@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" 
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="requisitionFlow" doc:id="99bfcf06-5e1d-4218-86c7-edb970425658" >
+		<set-payload value='#[%dw 2.0&#10;output application/xml&#10;---&#10;read(payload.^raw, "application/xml")]' doc:name="convert payload to application xml" doc:id="8308920a-fb2c-451b-9755-aec2560661d6" />
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId&#10;}]' doc:name="set query params" doc:id="fd516d7d-e0ac-4d8d-bd8b-01a0b2fc44ff" variableName="queryParams" />
+		<set-variable value="#[output application/java&#10;---&#10;if (vars.queryParams.intId == (p('integrationId.1030'))) payload.Report_Data.Report_Entry.Integration_Event_WID default (payload.Report_Data.Report_Entry.Requisition_Number default &quot;&quot;)&#10;else payload.Request_Header.Run_WID&#10;default &quot;&quot;]" doc:name="set integration batch id" doc:id="c00ed728-82bd-423d-b81c-aaa8891832a8" variableName="integrationBatchId"/>
+		<logger level="INFO" doc:name="call requisition invoke - papi bms core" doc:id="b6f74cce-fd87-4394-9d4f-2e3121b8b0bf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.integrationBatchId,&#10;'message': &quot;Start Requisition PAPI BMS CORE Invoke&quot;&#10;}]" />
+		<http:request method="POST" doc:name="call requisition flow papi bms core" doc:id="e7ee9935-4afe-4b6e-acaa-66b199dc3215" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.requisition.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[vars.queryParams]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="end requisition invoke - papi bms core" doc:id="6855d6da-a71b-4d8b-8276-9743a546f67f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Requisition PAPI BMS CORE Invoke&quot;&#10;}]" />
+	</sub-flow>
+</mule>

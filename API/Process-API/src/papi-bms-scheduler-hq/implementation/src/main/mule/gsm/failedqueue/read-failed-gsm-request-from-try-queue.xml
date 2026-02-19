@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:tracing="http://www.mulesoft.org/schema/mule/tracing" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:os="http://www.mulesoft.org/schema/mule/os"  xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/tracing http://www.mulesoft.org/schema/mule/tracing/current/mule-tracing.xsd">
+<!-- [STUDIO:"read-failed-request-from-retry-queue-object-store"]	<flow name="read-failed-request-from-retry-queue-object-store" doc:id="f3ce43f0-659d-4941-96d1-0cb23bf7344f" doc:description="19-Dec-22: JC, commented the Scheduler.">
+		<scheduler doc:name="Scheduler" doc:id="925f87e5-c906-40f5-aa06-77493a40a31e" >
+			<scheduling-strategy >
+				<fixed-frequency frequency="5" timeUnit="MINUTES"/>
+			</scheduling-strategy>
+		</scheduler>
+		<logger level="INFO" doc:name="Start" doc:id="1addef97-8fe3-4e4d-91ed-ed453ea902f0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start processing of Salesforce Failed Queue&quot; &#10;}]" />
+		<os:retrieve-all-keys doc:name="Get all GSM Batch Keys from failed queue" doc:id="a050436e-f871-480b-ac45-8d86051fea14" target="allFailedSfEventKeys" objectStore="GSMFailedRequestsQueue"/>
+		<logger level="INFO" doc:name="Failed Queue Size" doc:id="36b526c2-6ef3-4b29-8145-e82a2f776747" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed Queue Size: &quot; ++ sizeOf(vars.allFailedSfEventKeys) &#10;}]" />
+		<foreach doc:name="Loop through all event keys in the failed queue" doc:id="5eba7e82-9bc1-4b83-a00e-a62ac4085e97" collection="#[vars.allFailedSfEventKeys]">
+			<os:retrieve doc:name="Retrieve Stored Batch Data from Failed Queue" doc:id="589d93dd-4949-4178-bdbc-f22d9e8a14d5" key="#[payload]" objectStore="GSMFailedRequestsQueue" target="originalMessageInFailedQueue"/>
+			<tracing:with-correlation-id doc:name="CorrelationID + retry number" doc:id="49869961-5699-4bf8-960d-696a20b8a65a" correlationId='#[(vars.originalMessageInFailedQueue.retries as String ++ "-r-" ++ vars.originalMessageInFailedQueue.originalPayload.data.event.replayId as String) default vars.originalMessageInFailedQueue.originalPayload.data.event.replayId]'>
+			
+			<logger level="INFO" doc:name="Which event being retried and how many times" doc:id="eff34b38-3d5e-43cf-b9a1-c740fd476fe8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Retrying event: &quot; ++ vars.originalMessageInFailedQueue.originalPayload as String ++ &quot;. Retry #&quot; ++ vars.originalMessageInFailedQueue.retries as String &#10;}]" />
+			<set-payload value="#[vars.originalMessageInFailedQueue.originalPayload]" doc:name="Set Payload to original GSM Batch" doc:id="ec39f3d2-1f08-428c-92d7-c94437ca4206" />
+			<set-variable value="#[false]" doc:name="isErrorOnProcessingEvent = false" doc:id="c68a8120-4d5f-4bb6-aaf7-068243060be1" variableName="isErrorOnProcessingEvent" />
+			<try doc:name="Try" doc:id="034d34a2-e30b-4b44-9976-c89a805979a7" >
+				<flow-ref doc:name="Process request from event" doc:id="08b052f8-4a08-43d7-8718-b34a9b346509" name="process-request-from-gsm" />
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="75276e63-f8b1-48ca-ac0b-3d17edc9ff80" >
+						<logger level="INFO" doc:name="Error processing event from Failed Queue" doc:id="ad4fa31e-9a60-4281-8fbd-d171f69dd93c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error processing an event from Failed Queue&quot; &#10;}]" />
+						<ee:transform doc:name="Update number of retries" doc:id="94200f9f-ebbe-4deb-b4b4-2d406f57ddf2">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable variableName="originalMessageInFailedQueue"><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+{
+	retries: vars.originalMessageInFailedQueue.retries + 1,
+	originalPayload: vars.originalMessageInFailedQueue.originalPayload
+}]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value="#[true]" doc:name="isErrorOnProcessingEvent = true" doc:id="33b15923-16c9-4720-8510-61dd989713c7" variableName="isErrorOnProcessingEvent"/>
+					</on-error-continue>
+				</error-handler>
+			</try>
+			<choice doc:name="Process success and failure cases" doc:id="c02105d8-15f8-48a4-8d3e-517f12f89058" >
+				<when expression="#[vars.isErrorOnProcessingEvent and (vars.originalMessageInFailedQueue.retries &gt; p('gsmBatch.maxRetriesPerEventFailure') as Number)]">
+					<logger level="INFO" doc:name="Failed batch processing. Retry max reached. Removing from queue" doc:id="f6dadb74-4abd-4087-91b4-b344122b151c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Event processing failed on retry. Reached max retry attempts (&quot; ++ p(&quot;gsmBatch.maxRetriesPerEventFailure&quot;) ++ &quot;). Informing source system of error.&quot; &#10;}]" />
+					<flow-ref doc:name="Remove GSM Batch from Failed Queue" doc:id="77c09ff7-dc7b-4e45-96c3-cd22f5bf8ec6" name="remove-GSM-batch-from-failed-queue" />
+					<set-variable value="#[p('gsmBatch.integrationStatus.error')]" doc:name="statusOfIntegration = error" doc:id="049348a6-0aff-45c2-ba91-b7639b2b74a1" variableName="statusOfIntegration" />
+				</when>
+				<when expression="#[vars.isErrorOnProcessingEvent and (vars.originalMessageInFailedQueue.retries &lt;= p('gsmBatch.maxRetriesPerEventFailure') as Number)]">
+					<logger level="INFO" doc:name="Failed batch processing. Adding again to Failed Queue" doc:id="532f99cb-12bb-4a36-8495-91783741b4bd" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Batch processing failed on retry. Adding again to Failed Queue. Retries: &quot; ++ vars.originalMessageInFailedQueue.retries as String &#10;}]" />
+					<set-variable value="#[vars.originalMessageInFailedQueue.retries]" doc:name="numberOfRetries" doc:id="8c6183b4-0bf1-4e42-b7a8-44e1da659884" variableName="numberOfRetries" />
+					<set-variable value="#[vars.originalMessageInFailedQueue.originalPayload]" doc:name="originalMappedGSMPayload" doc:id="c99af2d8-791d-4a9f-8774-b0413734f43b" variableName="originalMappedGSMPayload"/>
+					<flow-ref doc:name="Update event on Failed Batchqueue" doc:id="7a685d63-f5aa-4012-a6b4-a03a3f0ad22c" name="add-failed-request-to-retry-queue" />
+				<set-variable value="#[p('gsmBatch.integrationStatus.inProgress')]" doc:name="statusOfIntegration = In Progress" doc:id="77dccf67-e38b-4784-88e4-7c97e0de9374" variableName="statusOfIntegration"/>
+				</when>
+				<otherwise >
+					<logger level="INFO" doc:name="GSM Batch successfully recovered and processed from Failed Queue" doc:id="0335b402-47b0-4278-a14c-969eb442db2e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM Batch successfully recovered and processed from Failed Queue. Removing from Failed Queue&quot; &#10;}]" />
+					<flow-ref doc:name="Remove GSM Batch from Failed Queue" doc:id="4bc0a759-b10c-480e-b65f-fb2e5a3b2cb9" name="remove-GSM-batch-from-failed-queue"/>
+				</otherwise>
+			</choice>
+			</tracing:with-correlation-id>
+		</foreach>
+		<logger level="INFO" doc:name="End" doc:id="4cada667-d091-4dd3-9977-4f951b00a63c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End processing of Salesforce Failed Queue&quot; &#10;}]" />
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"remove-GSM-batch-from-failed-queue"]	<sub-flow name="remove-GSM-batch-from-failed-queue" doc:id="11907e5f-615b-4241-b28f-bedf428f4c73" >
+		<os:remove doc:name="Remove SF event from Failed Queue" doc:id="1a53c2cb-56e1-43a2-9132-7fb572bced0d" objectStore="GSMFailedRequestsQueue" key="#[vars.originalMessageInFailedQueue.originalPayload.data.event.EventUuid]" />
+	</sub-flow> [STUDIO] -->
+</mule>

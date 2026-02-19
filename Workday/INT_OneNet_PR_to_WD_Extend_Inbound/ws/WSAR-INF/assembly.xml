@@ -1,0 +1,609 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2024.11">
+        <cc:local-out id="PutIntegrationMessage1" execute-when="props['xsltstep.messages_Reg'].size() > 0" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Check the Error Log for more details on the rejected rows'"/>
+        </cc:local-out>
+        <cc:async-mediation id="ErrorLogGeneration" routes-to="PutIntegrationMessage1" execute-steps-when="props['xsltstep.messages_Reg'].size() > 0">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>Employee ID,  Error Message&#xD;
+@{props['xsltstep.messages_Reg'].toString()}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:text-excel id="TextExcel" output-mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="text2excel"/>
+                <cc:store id="Store" output="variable" output-variable="ErrorOutput" expiresIn="P180D" title="INT_OneNet_PR_to_WD_Extend_Inbound_Error_Log.xlsx"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallDataLoad" store-message="none" routes-response-to="ErrorLogGeneration" endpoint="vm://INT_OneNet_PR_to_WD_Extend_Inbound/DataLoad"/>
+        <cc:local-out id="CallObtainWEXAccessToken" store-message="none" routes-response-to="CallDataLoad" endpoint="vm://INT_OneNet_PR_to_WD_Extend_Inbound/ObtainWEXAccessToken"/>
+        <cc:local-out id="CallDataSegregator" store-message="none" routes-response-to="CallObtainWEXAccessToken" endpoint="vm://INT_OneNet_PR_to_WD_Extend_Inbound/DataSegregator"/>
+        <cc:local-out id="PIM-Initiate" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Triggered from Initiate Async'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="Initiate" routes-to="CallGetDocuments" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="SetInitProps">
+                    <cc:expression>props['ia.wcp.token.endpoint'] = intsys.getAttribute('Token Endpoint')</cc:expression>
+                    <cc:expression>props['ia.wcp.client.id'] = intsys.getAttribute('Client ID')</cc:expression>
+                    <cc:expression>props['ia.wcp.client.secret'] = intsys.getAttribute('Client Secret')</cc:expression>
+                    <cc:expression>props['tenant.alias.ia'] = intsys.getAttribute('Tenant Alias');</cc:expression>
+                    <cc:expression>props['ia.wcp.custom.endpoint'] = intsys.getAttribute('Apps Endpoint')</cc:expression>
+                    <cc:expression>props['Integration_Run_Date'] = util.currentDateTimeAsString()</cc:expression>
+                    <cc:expression>props['ia.wcp.tenant.alias'] = ( (props['tenant.alias.ia'] != null) ?  props['tenant.alias.ia'] : context.customerId );</cc:expression>
+                    <cc:expression>props['has.data']=false</cc:expression>
+                    <cc:expression>props['input.batch']=false</cc:expression>
+                    <cc:expression>props['Filecount']=0</cc:expression></cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-Initiate"/>
+        </cc:async-mediation>
+        <cc:local-out id="GetEventDocuments" routes-response-to="SyncMediation" endpoint="vm://wcc/GetEventDocuments">
+            <cc:set name="ie.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/>
+        </cc:local-out>
+        <cc:workday-in id="StartHere" routes-to="Initiate">
+            <cc:integration-system name="INT_OneNet_PR_to_WD_Extend_Inbound">
+        <cloud:attribute-map-service name="INT_AS_OneNetPR_Extend">
+          <cloud:attribute name="Client ID">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Client Secret">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+            <cloud:display-option>display-as-password</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Token Endpoint">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Apps Endpoint">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Tenant Alias">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT_RS_OneNetPR_Extend">
+          <cloud:report-alias description="INT001_RPT_XTND_Get_PurchaseItem_Inbound" name="Purchase_Item_Rpt">
+            <cloud:report-reference description="INT001_RPT_XTND_Get_PurchaseItem_Inbound" type="WID">3afbd6de297f101cec8631ec1d740000</cloud:report-reference>
+          </cloud:report-alias>
+          <cloud:report-alias description="INT002_RPT_XTND_Get_EmergencyEvent_Inbound" name="Emergency_Rpt">
+            <cloud:report-reference description="INT002_RPT_XTND_Get_EmergencyEvent_Inbound" type="WID">7d71c725cd241014c4b302b9e9740000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:route id="Route">
+            <cc:doc-iterator/>
+            <cc:sub-route name="SubRoute" routes-to="CopyToMessage"/>
+        </cc:route>
+        <cc:async-mediation id="CopyToMessage" routes-to="Aggregator">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="wd.retrieve.variable"/>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="No file retrieved">da.size() > 0 </cc:expression>
+                    <cc:expression failure-message="No data found in the file ">vars['wd.retrieve.variable'].length != 0</cc:expression>
+                </cc:validate-exp>
+                <cc:csv-to-xml id="CsvToXml" format="rfc4180" useFirstLineAsHeader="true"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="Aggregator" routes-to="AsyncMediation" collate-when="props['collate']" force-batch-on-last-message="false" force-batch-when="props['batch']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;root></cc:header-text>
+        <cc:footer-text>&lt;/root></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="DataSegregation">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="Master" title="Master.xml"/>
+                <cc:xslt-plus id="XsltPlus" url="INT_SegregatePR_XSLT_Inbound.xsl"/>
+                <cc:copy id="Copy" output="variable" output-variable="SegregatedData"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['xsltstep.messages_Reg']=props['xsltstep.messages']</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="MergeMaster" routes-to="DataSegregation" collate-when="true" force-batch-when="props['input.batch']">
+            <cc:size-batch-strategy batch-size="-1"/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;MasterAggregated></cc:header-text>
+        <cc:footer-text>&lt;/MasterAggregated></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:async-mediation id="GetInputFile" routes-to="MergeMaster">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="AggInput"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['input.batch']=true</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="Route0">
+            <cc:all-strategy/>
+            <cc:sub-route name="Company" routes-to="CompanyReq"/>
+            <cc:sub-route name="Sponsor" routes-to="SponsorReq"/>
+            <cc:sub-route name="PIReport" routes-to="WorkdayOutRestPI"/>
+            <cc:sub-route name="Emergency" routes-to="WorkdayOutRestEmergency"/>
+            <cc:sub-route name="PurposeCd" routes-to="PurposeCdReq"/>
+            <cc:sub-route name="Location" routes-to="LocationReq"/>
+            <cc:sub-route name="ShipTerm" routes-to="ShipTermReq"/>
+            <cc:sub-route name="InputFile" routes-to="GetInputFile"/>
+        </cc:route>
+        <cc:local-in id="DataSegregator" routes-to="Route0"/>
+        <cc:local-out id="PIM-ParseTokenEndpointResponse" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Triggered from ParseTokenEndpointResponse Async'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="ParseTokenEndpointResponse">
+            <cc:steps>
+                <cc:json-to-xml id="ConvertResponse"/>
+                <cc:validate-exp id="ValidateToken">
+                    <cc:expression failure-message="No access token was returned from the WCP token endpoint!">parts[0].xpathB('root/data/access_token')</cc:expression>
+                </cc:validate-exp>
+                <cc:eval id="SetToken">
+                    <cc:expression>props['p.wcp.access.token'] = parts[0].xpath('root/data/access_token')</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-ParseTokenEndpointResponse"/>
+        </cc:async-mediation>
+        <cc:http-out id="RequestAccessToken" routes-response-to="ParseTokenEndpointResponse" endpoint="@{props['ia.wcp.token.endpoint']}" http-method="POST"/>
+        <cc:local-out id="PIM-ConstructTokenRequest" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Triggered from ConstructTokenRequest Async'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="ConstructTokenRequest" routes-to="RequestAccessToken" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="WriteTokenMessageBody" output-mimetype="application/x-www-form-urlencoded">
+                    <cc:message>
+                        <cc:text>grant_type=client_credentials&amp;tenant_alias=@{props['ia.wcp.tenant.alias']}</cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-ConstructTokenRequest"/>
+        </cc:async-mediation>
+        <cc:local-out id="PIM-SetTokenRequestHeaders" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Triggered from SetTokenRequestHeaders Async'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="SetTokenRequestHeaders" routes-to="ConstructTokenRequest">
+            <cc:steps>
+                <cc:write id="WritePreEncodedAuthHeader">
+                    <cc:message>
+                        <cc:text>@{props['ia.wcp.client.id'] + ':' + props['ia.wcp.client.secret']}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:base64-encode id="EncodeAuthHeader" output="message" input="message"/>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="ID @{parts[0].text}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-SetTokenRequestHeaders"/>
+        </cc:async-mediation>
+        <cc:local-in id="ObtainWEXAccessToken" routes-to="SetTokenRequestHeaders"/>
+        <cc:async-mediation id="PrepLine1Req" routes-to="MakeWCPLine1Request" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:json-to-xml id="JsonToXml"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Header.id']=parts[0].xpath('root/data/id')</cc:expression>
+                </cc:eval>
+                <cc:copy id="Copy" input="variable" input-variable="SplitData"/>
+                <cc:xslt-plus id="XsltPlus" url="INT_PRLine1Load_XSLT_Inbound.xsl"/>
+                <cc:xslt-plus id="HeaderToJson" url="XMLToJson.xsl"/>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="Bearer @{props['p.wcp.access.token']}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse00101"/>
+        </cc:async-mediation>
+        <cc:http-out id="MakeWCPHeaderRequest" routes-response-to="PrepLine1Req" endpoint="@{props['ia.wcp.custom.endpoint']}allGoodsRequisitionRequestDetails" http-method="POST"/>
+        <cc:local-out id="PIM-HandleResponse0010" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Loading BO'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="PrepHeaderRequest" routes-to="MakeWCPHeaderRequest" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['RequestId']=parts[0].xpath('/env:Envelope/env:Body/wd:Increment_Sequence_Generator_Response/wd:Sequenced_Value')</cc:expression>
+                </cc:eval>
+                <cc:copy id="Copy" input="variable" input-variable="SplitData"/>
+                <cc:xslt-plus id="XsltPlus" url="INT_PRHeaderLoad_XSLT_Inbound.xsl"/>
+                <cc:xslt-plus id="HeaderToJson" url="XMLToJson.xsl"/>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="Bearer @{props['p.wcp.access.token']}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse0010"/>
+        </cc:async-mediation>
+        <cc:local-out id="PIM-HandleResponse00100" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Transforming JSON'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="IncrementCounter" routes-to="IncrementCounterSoap">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="SplitData" input="message"/>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Increment_Sequence_Generator_Request&#xD;
+            xmlns:wd=&quot;urn:com.workday/bsvc&quot;&#xD;
+            wd:version=&quot;v42.2&quot;>&#xD;
+            &lt;wd:Sequence_Generator_Reference>&#xD;
+                &lt;wd:ID wd:type=&quot;Sequence_Generator_ID&quot;>XTND_GOODS_REQUEST_NUMBER&lt;/wd:ID>&#xD;
+            &lt;/wd:Sequence_Generator_Reference>&#xD;
+        &lt;/wd:Increment_Sequence_Generator_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse00100"/>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter" no-split-message-error="false">
+            <cc:sub-route name="SubRoute" routes-to="IncrementCounter"/>
+            <cc:xml-stream-splitter xpath="Request/MLC"/>
+        </cc:splitter>
+        <cc:local-out id="PIM-SplitError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error Occured in Data Load Trigger'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="LoadPrep" routes-to="Splitter" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="SegregatedData"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-SplitError"/>
+        </cc:async-mediation>
+        <cc:local-in id="DataLoad" routes-to="LoadPrep"/>
+        <cc:async-mediation id="AsyncMediation">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="AggInput"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PagedGetCompany" routes-response-to="MergeMaster" endpoint="vm://wcc/PagedGet"><cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/><cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/><cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/><cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/><cc:set name="is.paged.get.aggregate.xpath" value="'/*'"/><cc:set name="is.paged.get.aggregate.header" value="'&lt;Company>'"/><cc:set name="is.paged.get.aggregate.footer" value="'&lt;/Company>'"/><cc:set name="is.paged.get.application" value="'Integrations'"/><cc:set name="is.paged.get.version" value="'v42.2'"/><cc:set name="is.paged.get.page.zero" value="false"/><cc:set name="is.paged.get.store.requests" value="true"/></cc:local-out>
+        <cc:async-mediation id="CompanyReq" routes-to="PagedGetCompany">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;bsvc:Get_References_Request xmlns:bsvc=&quot;urn:com.workday/bsvc&quot; bsvc:version=&quot;v42.2&quot;>&#xD;
+            &lt;bsvc:Request_Criteria>&#xD;
+                &lt;bsvc:Reference_ID_Type>Company_Reference_ID&lt;/bsvc:Reference_ID_Type>&#xD;
+            &lt;/bsvc:Request_Criteria>&#xD;
+            &lt;bsvc:Response_Filter>&#xD;
+                &lt;bsvc:Count>999&lt;/bsvc:Count>&#xD;
+            &lt;/bsvc:Response_Filter>&#xD;
+        &lt;/bsvc:Get_References_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PagedGetSponsor" routes-response-to="MergeMaster" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/*'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;Sponsor>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/Sponsor>'"/>
+            <cc:set name="is.paged.get.application" value="'Integrations'"/>
+            <cc:set name="is.paged.get.version" value="'v42.2'"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+        </cc:local-out>
+        <cc:async-mediation id="SponsorReq" routes-to="PagedGetSponsor">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;bsvc:Get_References_Request xmlns:bsvc=&quot;urn:com.workday/bsvc&quot; bsvc:version=&quot;v42.2&quot;>&#xD;
+            &lt;bsvc:Request_Criteria>&#xD;
+                &lt;bsvc:Reference_ID_Type>Sponsor_ID&lt;/bsvc:Reference_ID_Type>&#xD;
+            &lt;/bsvc:Request_Criteria>&#xD;
+            &lt;bsvc:Response_Filter>&#xD;
+                &lt;bsvc:Count>999&lt;/bsvc:Count>&#xD;
+            &lt;/bsvc:Response_Filter>&#xD;
+        &lt;/bsvc:Get_References_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PagedGetPC" routes-response-to="MergeMaster" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/*'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;Purposecd>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/Purposecd>'"/>
+            <cc:set name="is.paged.get.application" value="'Integrations'"/>
+            <cc:set name="is.paged.get.version" value="'v42.2'"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+        </cc:local-out>
+        <cc:async-mediation id="PurposeCdReq" routes-to="PagedGetPC">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;bsvc:Get_References_Request xmlns:bsvc=&quot;urn:com.workday/bsvc&quot; bsvc:version=&quot;v42.2&quot;>&#xD;
+            &lt;bsvc:Request_Criteria>&#xD;
+                &lt;bsvc:Reference_ID_Type>Custom_Worktag_3_ID&lt;/bsvc:Reference_ID_Type>&#xD;
+            &lt;/bsvc:Request_Criteria>&#xD;
+            &lt;bsvc:Response_Filter>&#xD;
+                &lt;bsvc:Count>999&lt;/bsvc:Count>&#xD;
+            &lt;/bsvc:Response_Filter>&#xD;
+        &lt;/bsvc:Get_References_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PagedGetLocation" routes-response-to="MergeMaster" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/*'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;Location>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/Location>'"/>
+            <cc:set name="is.paged.get.application" value="'Integrations'"/>
+            <cc:set name="is.paged.get.version" value="'v42.2'"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+        </cc:local-out>
+        <cc:async-mediation id="LocationReq" routes-to="PagedGetLocation">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;bsvc:Get_References_Request xmlns:bsvc=&quot;urn:com.workday/bsvc&quot; bsvc:version=&quot;v42.2&quot;>&#xD;
+            &lt;bsvc:Request_Criteria>&#xD;
+                &lt;bsvc:Reference_ID_Type>Location_ID&lt;/bsvc:Reference_ID_Type>&#xD;
+            &lt;/bsvc:Request_Criteria>&#xD;
+            &lt;bsvc:Response_Filter>&#xD;
+                &lt;bsvc:Count>999&lt;/bsvc:Count>&#xD;
+            &lt;/bsvc:Response_Filter>&#xD;
+        &lt;/bsvc:Get_References_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="WorkdayOutRestPI" routes-response-to="MergeMaster" extra-path="@{intsys.reportService.getExtrapath('Purchase_Item_Rpt')}?format=simplexml"/>
+        <cc:local-out id="PagedGetShipTerm" routes-response-to="MergeMaster" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/*'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;Shipping>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/Shipping>'"/>
+            <cc:set name="is.paged.get.application" value="'Integrations'"/>
+            <cc:set name="is.paged.get.version" value="'v42.2'"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+        </cc:local-out>
+        <cc:async-mediation id="ShipTermReq" routes-to="PagedGetShipTerm">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;bsvc:Get_References_Request xmlns:bsvc=&quot;urn:com.workday/bsvc&quot; bsvc:version=&quot;v42.2&quot;>&#xD;
+            &lt;bsvc:Request_Criteria>&#xD;
+                &lt;bsvc:Reference_ID_Type>Shipping_Terms_ID&lt;/bsvc:Reference_ID_Type>&#xD;
+            &lt;/bsvc:Request_Criteria>&#xD;
+            &lt;bsvc:Response_Filter>&#xD;
+                &lt;bsvc:Count>999&lt;/bsvc:Count>&#xD;
+            &lt;/bsvc:Response_Filter>&#xD;
+        &lt;/bsvc:Get_References_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="WorkdayOutRestEmergency" routes-response-to="MergeMaster" extra-path="@{intsys.reportService.getExtrapath('Emergency_Rpt')}?format=simplexml"/>
+        <cc:sync-mediation id="SyncMediation" routes-to="Route" routes-response-to="Aggregator">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['collate']=true</cc:expression>
+                    <cc:expression>props['batch']=false</cc:expression>
+                </cc:eval>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:eval id="Eval0">
+                    <cc:expression>props['collate']=false</cc:expression>
+                    <cc:expression>props['batch']=true</cc:expression>
+                </cc:eval>
+            </cc:response-steps>
+        </cc:sync-mediation>
+        <cc:local-out id="CallGetDocuments" store-message="none" routes-response-to="CallDataSegregator" endpoint="vm://INT_OneNet_PR_to_WD_Extend_Inbound/GetDocuments"/>
+        <cc:local-in id="GetDocuments" routes-to="GetEventDocuments"/>
+        <cc:workday-out-soap id="IncrementCounterSoap" routes-response-to="PrepHeaderRequest" application="Integrations" version="v42.2"/>
+        <cc:http-out id="MakeWCPLine1Request" routes-response-to="PrepLine2Req" endpoint="@{props['ia.wcp.custom.endpoint']}allGoodsRequisitionRequestLineDetails1" http-method="POST"/>
+        <cc:async-mediation id="PrepLine2Req" routes-to="MakeWCPLine2Request" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:json-to-xml id="JsonToXml"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Line1.id']=parts[0].xpath('root/data/id')</cc:expression>
+                </cc:eval>
+                <cc:copy id="Copy" input="variable" input-variable="SplitData"/>
+                <cc:xslt-plus id="XsltPlus" url="INT_PRLine2Load_XSLT_Inbound.xsl"/>
+                <cc:xslt-plus id="HeaderToJson" url="XMLToJson.xsl"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="Bearer @{props['p.wcp.access.token']}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse001010"/>
+        </cc:async-mediation>
+        <cc:http-out id="MakeWCPLine2Request" routes-response-to="PrepLine1PatchReq" endpoint="@{props['ia.wcp.custom.endpoint']}allGoodsRequisitionRequestLineDetails2" http-method="POST"/>
+        <cc:local-out id="PIM-HandleResponse00101" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Loading BO'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:local-out id="PIM-HandleResponse001010" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Loading BO'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:local-out id="PIM-HandleResponse0010100" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Loading BO'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="PrepLine1PatchReq" routes-to="MakeWCPLine1Patch" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:json-to-xml id="JsonToXml"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['Line2.id']=parts[0].xpath('root/data/id')</cc:expression>
+                </cc:eval>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>{&#xD;
+    &quot;additionalLineDetails2&quot;: {&quot;id&quot;: &quot;@{props['Line2.id']}&quot;}&#xD;
+}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="Bearer @{props['p.wcp.access.token']}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse0010100"/>
+        </cc:async-mediation>
+        <cc:http-out id="MakeWCPLine1Patch" routes-response-to="PrepHeaderPatchReq" endpoint="@{props['ia.wcp.custom.endpoint']}allGoodsRequisitionRequestLineDetails1/@{props['Line1.id']}" http-method="PATCH"/>
+        <cc:local-out id="PIM-HandleResponse00101000" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error Occurred while Loading BO'"/>
+            <cc:set name="is.message.detail" value="context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="PrepHeaderPatchReq" routes-to="MakeWCPHeaderPatch" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>{&#xD;
+    &quot;requestLines&quot;: [{&quot;id&quot;: &quot;@{props['Line1.id']}&quot;}]&#xD;
+}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                        <cc:line-separator/>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:set-headers id="SetHeaders" output="message" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="Authorization" value="Bearer @{props['p.wcp.access.token']}"/>
+                        <cc:add-header name="Accept" value="application/json"/>
+                    </cc:add-headers>
+                </cc:set-headers>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PIM-HandleResponse00101000"/>
+        </cc:async-mediation>
+        <cc:http-out id="MakeWCPHeaderPatch" endpoint="@{props['ia.wcp.custom.endpoint']}allGoodsRequisitionRequestDetails/@{props['Header.id']}" http-method="PATCH"/>
+	</cc:assembly>
+
+</beans>

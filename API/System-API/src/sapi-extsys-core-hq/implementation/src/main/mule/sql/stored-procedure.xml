@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<flow name="stored-procedure" doc:id="6bd2ee66-0f24-4adf-9300-6e37f0415e8a" >
+		<logger level="INFO" doc:name="start invoking stored procedure" doc:id="943b25a6-ff4c-47b4-95c7-e9d142bb2b88" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start invoking stored procedure for &quot; ++ vars.eventQueryParams.transactionName&#10;}]" />
+		<ee:transform doc:name="set event variables" doc:id="15804947-b523-4bf5-853c-3b2bc79221e1" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.batchId default ""]]></ee:set-variable>
+				<ee:set-variable variableName="propertyName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyName default ""]]></ee:set-variable>
+				<ee:set-variable variableName="propertyValue" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyValue default ""]]></ee:set-variable>
+				<ee:set-variable variableName="transactionName" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default ""]]></ee:set-variable>
+				<ee:set-variable variableName="intId" ><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.intId default ""]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="config details" doc:id="5b3e8993-ac16-4f21-bb32-6ceb41a34485" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="azureUsername" ><![CDATA[%dw 2.0
+output application/json
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.username')) ) Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.username')
+		else 
+		Mule::p('azure.config.' ++ vars.intId ++ '.username')]]></ee:set-variable>
+				<ee:set-variable variableName="azureDatabase" ><![CDATA[%dw 2.0
+output application/java
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.database')) ) Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.database')
+		else 
+		Mule::p('azure.config.' ++ vars.intId ++ '.database')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://queries/azurestoredprocedure/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_execute_query.sql", "text/plain") &#10;else readUrl("classpath://queries/azurestoredprocedure/" ++ vars.intId ++ "/" ++ vars.intId ++ "_execute_query.sql", "text/plain")]' doc:name="storedproc query" doc:id="5df73346-86e5-4a10-b47a-549098e4682c" variableName="storedProcQuery" />
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(vars.transactionName != null) readUrl("classpath://dwl/mapping/azurestoredprocedure/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_execute_input.dwl", "text/plain") &#10;else readUrl("classpath://dwl/mapping/azurestoredprocedure/" ++ vars.intId ++ "/" ++ vars.intId ++ "_execute_input.dwl", "text/plain")]' doc:name="storedproc inputparams path" doc:id="c6b9eefb-3cae-4d59-99d2-59e9613838fd" variableName="storedProcInputParamsPath" />
+		<ee:dynamic-evaluate doc:name="dynamic evaluate storedproc inputparams" doc:id="5a62f31e-2d67-4bba-b83d-6969edb4dc55" expression="#[vars.storedProcInputParamsPath]" target="storedProcInputParams" />
+		<db:stored-procedure doc:name="invoke stored procedure" doc:id="a8eef06e-24ae-469f-960c-5f07fab91b33" config-ref="AzureDB_Generic_Config" >
+			<db:sql ><![CDATA[#[vars.storedProcQuery]]]></db:sql>
+			<db:input-parameters ><![CDATA[#[vars.storedProcInputParams]]]></db:input-parameters>
+		</db:stored-procedure>
+		<ee:transform doc:name="Json response" doc:id="ce676d58-f24b-4067-8eba-6f6567a6c9ac" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end invoking stored procedure" doc:id="b8b4f5a6-e144-49fa-a89a-d6bf60708ebf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End invoking stored procedure for &quot; ++ vars.eventQueryParams.transactionName&#10;}]" />
+	</flow>
+</mule>

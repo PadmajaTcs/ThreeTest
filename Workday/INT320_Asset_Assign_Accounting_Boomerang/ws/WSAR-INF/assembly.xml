@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.37">
+        <cc:sync-mediation id="InitVariables" routes-to="CallGetAccountingData">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['currentDate']= util.currentDateAsString('Europe/Paris').substring(0, 10)</cc:expression>
+                    <cc:expression>props['Company'] = lp.getReferenceData('Company', 'WID')</cc:expression>
+                    <cc:expression>props['Event Target'] = lp.getReferenceData('Event Target', 'WID')</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>******************* Initialize Attributes ******************&#xD;
+props['Company']: @{props['Company']}&#xD;
+props['Event Target']: @{props['Event Target']}&#xD;
+***********************************************************</cc:text>
+                    </cc:log-message>
+                </cc:log>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:store id="Store" input="variable" input-variable="cloud-log-content" createDocumentReference="true" title="CloudLog.html"/>
+                <cc:cloud-log id="Closing" level="info" message="Process Completed. "/>
+            </cc:response-steps>
+        </cc:sync-mediation>
+        <cc:workday-in id="StartHere" routes-to="InitVariables">
+            <cc:integration-system name="INT320_Asset_Assign_Accounting_Boomerang">
+        <cloud:param name="Company">
+          <cloud:type>
+            <cloud:class-report-field description="Company" type="WID" singular="false">651b33adfd961000049ca346be1500c7</cloud:class-report-field>
+          </cloud:type>
+          <cloud:default>
+            <cloud:reference description="WHO World Health Organization" type="WID">71ae72ac86e91001ebdb5e27bb2b0001</cloud:reference>
+          </cloud:default>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:param name="Event Target">
+          <cloud:type>
+            <cloud:class-report-field description="Business Asset" type="WID" singular="true">dbb33e9a56c945d2882288957940e1c9</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:report-service name="INT320_Asset_Assign_Accounting_Boomerang_RS">
+          <cloud:report-alias description="INT320 Journal Generation Business Assets Assign Accounting" name="INT320_Report">
+            <cloud:report-reference description="INT320 Journal Generation Business Assets Assign Accounting" type="WID">aa10ba222d0310002c7d8b4fbe560000</cloud:report-reference>
+          </cloud:report-alias>
+          <cloud:report-alias description="INT320 Journal Generation Business Assets Assign Accounting" name="INT320Report">
+            <cloud:report-reference description="INT320 Journal Generation Business Assets Assign Accounting" type="WID">aa10ba222d0310002c7d8b4fbe560000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:local-in id="GetAccountingData" routes-to="RaaS_INT320"/>
+        <cc:workday-out-rest id="RaaS_INT320" routes-response-to="StoreRaaS" extra-path="@{intsys.reportService.getExtrapath('INT320Report')}?Company!WID=@{props['Company']}&amp;Business_Asset_Event_Target!WID=@{props['Event Target']}"/>
+        <cc:local-out id="CallGetAccountingData" routes-response-to="CallCreateJournal" endpoint="vm://INT320_Asset_Assign_Accounting_Boomerang/GetAccountingData"/>
+        <cc:async-mediation id="StoreRaaS">
+            <cc:steps>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="AssetAccountingData.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="WorkdayOutSoap" routes-response-to="LogResponse00" application="Financial_Management" version="v41.2"/>
+        <cc:local-out id="PutIntegrationMessage0" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="' error occured while posting Journals: ' + context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="AsyncMediation" routes-to="WorkdayOutSoap" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="JournalPair.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage0"/>
+        </cc:async-mediation>
+        <cc:splitter id="SplitByJournal">
+            <cc:sub-route name="JournalPairs" routes-to="AsyncMediation"/>
+            <cc:xml-stream-splitter xpath="/File/ProcessJournals/wd:Submit_Accounting_Journal_Request"/>
+        </cc:splitter>
+        <cc:local-out id="PutIntegrationMessage" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="' error occured while processing Journals: ' + context.getErrorMessage()"/>
+        </cc:local-out>
+        <cc:async-mediation id="ProcessJournals" routes-to="SplitByJournal" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="INT320_Journals.xsl"/>
+                <cc:store execute-when="false" id="Store" output="variable" output-variable="v.stored" title="Journals.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="PutIntegrationMessage"/>
+        </cc:async-mediation>
+        <cc:local-in id="CreateJournal" routes-to="ProcessJournals"/>
+        <cc:local-out id="CallCreateJournal" endpoint="vm://INT320_Asset_Assign_Accounting_Boomerang/CreateJournal"/>
+        <cc:async-mediation id="LogResponse00">
+            <cc:steps>
+                <cc:log id="Log0">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>xxxxxxxxx Web Service RESPONSE xxxxxxxxxx</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['WID']= parts[0].xpath('/env:Envelope/env:Body/wd:Submit_Accounting_Journal_Response/wd:Accounting_Journal_Reference/wd:ID[@wd:type=&quot;WID&quot;]');</cc:expression>
+                    <cc:expression>props['JournalID']= parts[0].xpath('/env:Envelope/env:Body/wd:Submit_Accounting_Journal_Response/wd:Accounting_Journal_Reference/wd:ID[@wd:type=&quot;Accounting_Journal_ID&quot;]');</cc:expression>
+                </cc:eval>
+                <cc:log id="Log00">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>xxxxxxxxx Web Service VARIABLES xxxxxxxxxx&#xD;
+props['WID']: @{props['WID']}&#xD;
+props['JournalID']: @{props['JournalID']}</cc:text>
+                        <cc:line-separator/>
+                        <cc:message-content/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:cloud-log id="LogWID" header="Journal posted" level="info" message="WID" message-details="@{props['WID']}" output-file-type="HTML"/>
+                <cc:cloud-log id="LogJournalID" header="Journal posted" level="info" message="Journal ID" message-details="@{props['JournalID']}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

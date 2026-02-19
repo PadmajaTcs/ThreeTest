@@ -1,0 +1,647 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:cloudhub="http://www.mulesoft.org/schema/mule/cloudhub" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd    http://www.mulesoft.org/schema/mule/cloudhub http://www.mulesoft.org/schema/mule/cloudhub/current/mule-cloudhub.xsd">
+    <flow name="papi-bms-core-hq-main">
+        <http:listener path="${api.path}" config-ref="HTTPS_Listener_config_standard">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <logger level="INFO" doc:name="Logger" doc:id="fbad0987-d0f1-4a05-9b91-ba428fa2edae" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;ENTRY POINT: papi-bms-core main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (cd5334c8-30b6-425a-b635-d666cdc8ff76)&quot;&#xA;}]" />
+        <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="f7c08187-39ad-4ebf-86db-91c3fc50cda2" variableName="eventHeaders" />
+        <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="1b9f3125-2076-4c8e-85bd-0196a9bd40de" variableName="eventQueryParams" />
+        <ee:transform doc:name="Read Global property and set a variable" doc:id="47264f33-0d26-4103-9ec0-c9f08a7769e0">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <apikit:router config-ref="papi-bms-core-hq-config" />
+    </flow>
+    <flow name="papi-bms-core-hq-console">
+        <http:listener path="/console/*" config-ref="HTTPS_Listener_config_standard">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body><![CDATA[#[payload]]]></http:body>
+                <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="papi-bms-core-hq-config" />
+    </flow>
+    <flow name="get:\person:papi-bms-core-hq-config" doc:description="flow is documented">
+        <flow-ref doc:name="Get Person" doc:id="7567a9e6-3a57-401a-a17e-308ab0ee4c30" name="bms-person-get" />
+    </flow>
+    <flow name="get:\org:papi-bms-core-hq-config" doc:description="flow is documented">
+        <flow-ref doc:name="Get Org" doc:id="5013c29d-7614-4573-9f28-15b244cd90ec" name="implementation_org_get" />
+    </flow>
+    <!-- [STUDIO:"post:\upsertwpchangeinplannedcost\(changeplanId):papi-bms-core-hq-config"]    <flow name="post:\upsertwpchangeinplannedcost\(changeplanId):papi-bms-core-hq-config" doc:id="208cb874-cd09-4543-8b9e-bbcc3afb3e9f">
+        <ee:transform doc:name="Set changeplanId">
+            <ee:variables>
+                <ee:set-variable variableName="changeplanId">attributes.uriParams.'changeplanId'</ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="upsert wp change in planned cost" doc:id="1d018f62-faf1-4d29-8c8f-bd3e9ee6e7cc" name="upsert-change-in-planned-cost" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\upsertwpapprovers\(workplanId):papi-bms-core-hq-config"]    <flow name="post:\upsertwpapprovers\(workplanId):papi-bms-core-hq-config">
+        <set-variable value="#[attributes.uriParams.'workplanId']" doc:name="workplanId" doc:id="21773850-f7f1-427b-a58c-4cf5b11e4a5d" variableName="workplanId" />
+        <flow-ref doc:name="upsert workplan approvers" doc:id="5aa8c31e-72f0-433b-84de-04496f205d66" name="upsert-approvers" />
+    </flow> [STUDIO] -->
+    <flow name="get:\bmscheck:papi-bms-core-hq-config">
+        <flow-ref doc:name="BmsCheck" doc:id="86c82ff9-539f-4a09-8dd7-e8f9f30f16af" name="bmscheckFlow" />
+    </flow>
+    <!-- [STUDIO:"post:\upsertpurchaserequisition:papi-bms-core-hq-config"]<flow name="post:\upsertpurchaserequisition:papi-bms-core-hq-config" doc:description="flow is documented">
+                <logger level="INFO" doc:name="INT160" doc:id="9da47130-d6d5-42f0-bfec-45ea7ac61b27" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}&#93;" />
+        <flow-ref doc:name="Upsert Purchase Requesitions" doc:id="8570acd5-2b14-47cc-b6fe-2f8c215700fd" name="upsert-purchaserequisition" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\sendemail:papi-bms-core-hq-config"]    <flow name="post:\sendemail:papi-bms-core-hq-config" doc:description="flow is documented">
+		<flow-ref doc:name="Flow Reference" doc:id="4c25e68c-7230-4b96-98f4-65f3fbbd02cc" name="sendemailSub_Flow"/>
+    </flow> [STUDIO] -->
+    <flow name="post:\reportpurchaseorder:papi-bms-core-hq-config" doc:description="flow is documented">
+        <flow-ref doc:name="Upsert Report Purchase Order" doc:id="5b7455cb-76d6-4f13-b558-072662bc523e" name="upsert-report-purchaseorder" />
+    </flow>
+    <flow name="post:\reportpurchaserequisition:papi-bms-core-hq-config" doc:description="flow is documentted">
+        <flow-ref doc:name="Upsert Report Purchase Requisition" doc:id="fab017bf-0a25-4058-ac67-8c3996197684" name="upsert-report-purchaserequisition" />
+    </flow>
+    <flow name="post:\sendemail:papi-bms-core-hq-config">
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  from: "",
+  to: "",
+  subject: "",
+  message: "",
+  cc: "",
+  bcc: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- 2023-02-03 Adri Add receipt post-->
+    <flow name="post:\receipt:papi-bms-core-hq-config">
+        <logger level="INFO" doc:name="NOT USED ANYMORE" doc:id="33d8e33a-97d1-4010-aa7a-e638c883f5dc" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;NOT USED ANYMORE&quot; &#xA;}]" />
+        <raise-error doc:name="Raise error" doc:id="f5e1090a-ff60-40ad-9495-4f1b78aa7aa8" type="ANY" description="DO NOT USED ANYMORE post papi-bms/receipt" />
+        <!-- [STUDIO:"Upsert Receipt"]		<flow-ref doc:name="Upsert Receipt" doc:id="0ece39d2-3752-47f7-a7c3-1cbe00fec7c8" name="upsert-receipt" /> [STUDIO] -->
+    </flow>
+    <!-- [STUDIO:"post:\receipt:application\json:papi-bms-core-hq-config"]<flow name="post:\receipt:application\json:papi-bms-core-hq-config">
+        <logger level="INFO" doc:name="NOT USED ANYMORE" doc:id="11b71d7e-1089-4809-9328-e1877e6f889b" message="#[%dw 2.0&#xA;output application/json&#xA;&#45;&#45;-&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;NOT USED ANYMORE&quot; &#xA;}&#93;" />
+        <raise-error doc:name="Raise error" doc:id="ff00bbca-99af-47ed-9e46-1c4934c36be7" type="ANY" description="DO NOT USED ANYMORE post papi-bms/receipt" />
+        [STUDIO:"Upsert Receipt"&#93;		<flow-ref doc:name="Upsert Receipt" doc:id="db6ea453-9747-4777-93c3-9e09145e2cd6" name="upsert-receipt" /> [STUDIO&#93;
+    </flow> [STUDIO] -->
+    <flow name="post:\inventoryadjust:application\json:papi-bms-core-hq-config">
+        <logger level="INFO" doc:name="NOT USED ANYMORE" doc:id="01f79cb2-6c7b-4909-a283-554d98011043" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;NOT USED ANYMORE&quot; &#xA;}]" />
+        <raise-error doc:name="Raise error" doc:id="1abde331-06bc-48ce-9459-3442851dc763" type="ANY" description="DO NOT USED ANYMORE post papi-bms/inventoryadjust" />
+        <!-- [STUDIO:"Upsert Inventory Adjust"]		<flow-ref doc:name="Upsert Inventory Adjust" doc:id="e4accf5b-1f07-49ae-ac93-2ec832463e6d" name="upsert-inventoryadjust" /> [STUDIO] -->
+    </flow>
+    <flow name="post:\upsertgenericone2gsm:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Upsert Generic One To GSM" doc:id="db8d198e-4bfe-4e3e-a283-b440ab193734" name="upsert-genericone2gsm" />
+    </flow>
+    <flow name="get:\UNexchangerates:papi-bms-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="c8e679e8-5e8c-4177-bafb-83858367b85a" name="unexchangeratesFlow" />
+    </flow>
+    <flow name="get:\worker:papi-bms-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="89cdf1f0-c965-4e06-8815-77655f5aceb2" name="bms-person-get" />
+    </flow>
+    <flow name="post:\clearcheck:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="9d31deaa-788a-4ffe-9f60-65f6b7799cf0" name="clearcheckFlow" />
+    </flow>
+    <flow name="post:\eskill:application\json:papi-bms-core-hq-config">
+        <!-- [STUDIO:"PAPI-BMS-CORE INT60-128"]        <logger level="INFO" doc:name="PAPI-BMS-CORE INT60-128" doc:id="e587beab-36fa-48f9-ab3c-54876afa517f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+        <flow-ref doc:name="Match assessment (list and request) flow reference" doc:id="9724918f-8436-4285-9f4e-40058e220ba5" name="matchAssessmentFlow" />
+        <ee:transform doc:name="Transform Message" doc:id="fb695dbd-5448-4bb2-b951-9beb666e5a8c">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.finalPayload]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\compensationgrades:papi-bms-core-hq-config">
+        <flow-ref doc:name="Compensation Grades" doc:id="cc02a537-eb22-4b02-9fc4-0fffb1a7ca25" name="compensationgradesFlow" />
+    </flow>
+    <flow name="get:\genericworktag:papi-bms-core-hq-config">
+        <flow-ref doc:name="Generic Worktag" doc:id="5cef8402-063f-44f1-ac54-3cc86f789517" name="genericworktagFlow" />
+    </flow>
+    <flow name="get:\leaveevents:papi-bms-core-hq-config">
+        <flow-ref doc:name="Get Leaveevents" doc:id="b7b3a775-2cc6-4827-b4dd-473ff2077d84" name="leaveevents-get" />
+    </flow>
+    <flow name="get:\objstore:papi-bms-core-hq-config">
+        <choice doc:name="Choice" doc:id="df7b0172-e4e2-4213-9f71-0668c501df24" >
+			<when expression='#[vars.globalconfigvariable.useNewOS != "On" or (vars.eventQueryParams.implementation default "new") == "old"]'>
+				<choice doc:name="Choice" doc:id="dff116af-4c00-4b1b-8259-e17b6f36557c">
+            <when expression="#[vars.eventQueryParams.action == &quot;delete&quot;]">
+                <flow-ref doc:name="Flow Reference" doc:id="35321a6f-5b29-4701-a16f-db6028e1ee32" name="objectstore_deleteitemfromqueue" />
+            </when>
+			<otherwise>
+                <flow-ref doc:name="search in queue" doc:id="8271c578-afd9-4463-a6fb-3972a022e9f2" name="objectstore_searchiteminqueue_byparameters" />
+            </otherwise>
+        </choice>
+			</when>
+			<otherwise >
+				<choice doc:name="Choice" doc:id="1f4a3e77-5cf5-4f81-8472-c9fa2a25b707" >
+					<when expression='#[vars.eventQueryParams.action == "delete"]'>
+						<flow-ref doc:name="delete v2" doc:id="f5c2a509-4c0a-4e30-bce3-b85728eea895" name="objectstore-deleteItem" />
+					</when>
+					<otherwise >
+						<flow-ref doc:name="search in queue v2" doc:id="7fb16f57-77b6-4e6b-b41b-a37d37afb4da" name="objectstore-getItem" />
+					</otherwise>
+				</choice>
+				<flow-ref doc:name="remove-vars" doc:id="d0e99d9e-a765-4c85-8117-c9e0ef2ed573" name="remove-vars" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="get:\organization:papi-bms-core-hq-config">
+        <flow-ref doc:name="Organization" doc:id="dec34a54-dfb1-40b1-9675-9e5c99123a18" name="organizationFlow" />
+    </flow>
+    <flow name="post:\AssessmentResults:application\xml:papi-bms-core-hq-config">
+        <flow-ref doc:name="Assessment Results" doc:id="8f9ef960-304c-40d5-b1e1-6f1236a50df3" name="assessmentResultsFlow" />
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20240119 - jerome carton - updated payload output
+ */
+output application/json
+---
+{
+  clientOrderId: vars.clientOrderId,
+  jobRequisitionId: vars.objectstoreobjectforjobRequisitionsId.jobRequisitionId,
+  WDIRecruitingAssessmentID: payload.WDIRecruitingAssessmentID,
+  tenant: payload.tenant,
+  uniquekeyObjectStore: vars.objectstoreobjectforjobRequisitionsId.uniquekey
+}
+/*{
+	Applicant: "",
+	AssessmentName: payload.AssessmentName,
+	ElapsedTime: "",
+	SessionEnd: "",
+	OverallScore: "",
+	KnowledgeLevel: "",
+}*/]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <!-- [STUDIO:"post:\journals:application\json:papi-bms-core-hq-config"]<flow name="post:\journals:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Flow Reference" doc:id="ccfd1a99-0973-43ae-a66d-47af806961de" name="journalsFlow" />
+    </flow> [STUDIO] -->
+    <flow name="post:\objstore:application\json:papi-bms-core-hq-config" doc:id="d9382f18-631f-42e2-93a1-82db21f4a339">
+        <choice doc:name="Choice" doc:id="3045257c-f36f-473f-b199-eae30ba86542" >
+			<when expression='#[vars.globalconfigvariable.useNewOS != "On" or (vars.eventQueryParams.implementation default "new") == "old"]'>
+				<flow-ref doc:name="add item in queue" doc:id="5fe06341-e213-447c-935f-f74e824d5bd4" name="objectstore_additeminqueue" />
+			</when>
+			<otherwise >
+				<flow-ref doc:name="objectstore_addItem" doc:id="79fd7267-2f49-4a80-b274-6716e889b598" name="objectstore-addItem"/>
+				<flow-ref doc:name="remove-vars" doc:id="86ea32b3-6d80-42f0-85cf-2e7f82c0b40a" name="remove-vars" />
+			</otherwise>
+		</choice>
+    </flow>
+    <flow name="post:\upsertwpapprovers\(workplanId):papi-bms-core-hq-config">
+        <ee:transform>
+            <ee:variables>
+                <ee:set-variable variableName="workplanId">attributes.uriParams.'workplanId'</ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "Resquets made incorrectly",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\upsertwpchangeinplannedcost\(changeplanId):papi-bms-core-hq-config">
+        <ee:transform>
+            <ee:variables>
+                <ee:set-variable variableName="changeplanId">attributes.uriParams.'changeplanId'</ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+        <ee:transform>
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  message: "Error 400 Bad Request",
+  description: "Resquets made incorrectly",
+  url: ""
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="get:\locations:papi-bms-core-hq-config">
+        <flow-ref doc:name="Locations" doc:id="976e6f7f-db23-44d3-8b8e-797bec764fb0" name="locations" />
+    </flow>
+    <flow name="get:\genericpositions:papi-bms-core-hq-config">
+        <flow-ref doc:name="Generic Positions" doc:id="30236e1c-54fb-4da6-974e-7d3246aab385" name="genericpositionsFlow" />
+    </flow>
+    <flow name="post:\delete:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="deleteFlow" doc:id="2ae3c188-78e1-4beb-9439-1b586ac53a27" name="deleteFlow" />
+    </flow>
+    <flow name="post:\upsert:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="upsertFlow" doc:id="ac2025ea-e10e-4847-899a-3f38977eacfe" name="upsertFlow" />
+    </flow>
+    <flow name="post:\targetId:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="gettargetidFlow" doc:id="c71f0e2b-d1d6-4210-b4c6-cc656a90ce83" name="gettargetidFlow" />
+    </flow>
+    <flow name="get:\bankbranches:papi-bms-core-hq-config">
+        <flow-ref doc:name="Bank Branches" doc:id="d6aff10c-0865-4d91-9ed2-58f93079d5ea" name="bank-branches-flow" />
+    </flow>
+    <flow name="get:\orghierarchy:papi-bms-core-hq-config">
+        <flow-ref doc:name="Org Hierarchy" doc:id="e2e254a2-2573-4b2b-95e6-618f79f94ef2" name="org-hierarchy-flow" />
+    </flow>
+    <!-- [STUDIO:"get:\miscpayment:papi-bms-core-hq-config"]<flow name="get:\miscpayment:papi-bms-core-hq-config">
+        <flow-ref doc:name="get-payments-processing-result" doc:id="21ed4f51-bdb7-487e-a302-39be20ef7401" name="get-payments-processing-result" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\miscpayment:application\json:papi-bms-core-hq-config"]<flow name="post:\miscpayment:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="post-payments-miscpaymentFlow" doc:id="67e5e37c-6a4d-456e-b8a5-f6a1644d56b9" name="post-payments-miscpaymentFlow" />
+    </flow> [STUDIO] -->
+    <flow name="post:\payee:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Generic Miscellaneous Payee" doc:id="f497bddb-6012-4a3a-b8f3-4c4712850557" name="genericmiscellaneouspayeeFlow" />
+    </flow>
+    <flow name="get:\genericcountrycc:papi-bms-core-hq-config">
+        <flow-ref doc:name="Generic country &amp; country currencies flow reference" doc:id="ad6ff8a1-eb3f-4f17-90a0-7bf348907167" name="genericcountrycurrenciesSub_Flow" />
+        <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d8f129f3-cd74-48fd-9bf6-8c8ed0b2a997">
+                <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [233] [ Generic Reference Data Outbound - Country &amp; Country Currency Outbound] [Error]&quot;]" doc:name="emailSubject" doc:id="99487875-01ab-4668-b473-ea4cb9241f28" variableName="emailSubject" />
+                <set-variable value="${email.genericcountrycurrencies.fromaddress}" doc:name="emailFromAddress" doc:id="ebed963f-1150-4c78-b500-f3582a2aac1a" variableName="fromAddress" />
+                <set-variable value="#[vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="32df9b57-0e9e-41ef-b5df-48b1d5e474b1" variableName="toAddress" />
+                <ee:transform doc:name="Prepare email body" doc:id="954e0e69-2328-41a1-ba54-4064f8cddfc8">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "233",
+	IntegrationAction: "Something went wrong " ++ error.description as String default "",
+	Messageinfo: "Error",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>No additional details to display",
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/api.xml",
+	MessageUniqueId: "93d3a3ee-990e-432a-b2ad-5616f2899614"
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <ee:transform doc:name="Create email body" doc:id="d14a7192-b433-4f64-9c56-9cf6ccceff7e">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="sendEmail" doc:id="1acd0f99-3194-4f39-9e69-e64862ab01d4" name="sendEmail" />
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="get:\payee:papi-bms-core-hq-config">
+        <flow-ref doc:name="Generic Miscellaneous Payee Details" doc:id="645ae1a0-ac02-4679-b16f-45a9d7629b78" name="genericmiscellaneouspayeedetailsFlow" />
+    </flow>
+    <flow name="get:\workerdata:papi-bms-core-hq-config">
+        <flow-ref doc:name="workerdataFlow" doc:id="88d315fd-b393-48de-9df4-4596d3234dd2" name="workerdataFlow" />
+    </flow>
+    <flow name="get:\workerdatabyjobid:papi-bms-core-hq-config">
+        <flow-ref doc:name="workerdataByJobIdFlow" doc:id="f34d2dc9-f905-4bfb-98a5-9c084386c59c" name="workerdataByJobIdFlow" />
+    </flow>
+    <flow name="get:\workerdatajobid:papi-bms-core-hq-config">
+        <flow-ref doc:name="workerdataJobIdFlow" doc:id="76fe632c-3205-4782-ba98-e58cc5ed7b06" name="workerdataJobIdFlow" />
+    </flow>
+    <flow name="post:\onehr:application\xml:papi-bms-core-hq-config">
+        <flow-ref doc:name="Background check flow reference" doc:id="e09306ec-e9ed-450c-b3a0-b31a269e1617" name="backgroundCheckFlow" />
+    </flow>
+    <flow name="get:\miscpayee:papi-bms-core-hq-config">
+        <flow-ref doc:name="Generic Miscellaneous Payee Data" doc:id="1f8d947b-d93c-4c73-a60e-b108feef97c7" name="miscpayee-get" />
+    </flow>
+    <flow name="post:\budgetcheck:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Budget check flow reference" doc:id="1f454215-227f-4924-99d5-8643c994f275" name="budget-check-flow" />
+    </flow>
+    <flow name="get:\dutystation:papi-bms-core-hq-config">
+        <flow-ref doc:name="Get Duty Station" doc:id="753ee43e-3339-44a5-866f-7942b2a898b9" name="dutystation-get" />
+    </flow>
+    <flow name="get:\paymenttypes:papi-bms-core-hq-config" doc:id="87a460ef-38c1-435b-bf59-afe3251f3e01">
+        <flow-ref doc:name="get paymentTypes" doc:id="67c06c76-ceef-4d56-b14c-3c565226ede9" name="paymentTypesFlow" />
+    </flow>
+    <!-- [STUDIO:"get:\financialinstitutions:papi-bms-core-hq-config"]    <flow name="get:\financialinstitutions:papi-bms-core-hq-config">
+        <flow-ref doc:name="Get Financial Institutions" doc:id="6d01dd4e-477e-449e-9a2f-c53cfc15468c" name="financial-institutions-flow" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"get:\miscpayeestatus:papi-bms-core-hq-config"]<flow name="get:\miscpayeestatus:papi-bms-core-hq-config">
+        <flow-ref doc:name="Get MPR Status" doc:id="fa2c8d98-0deb-409e-8ff8-128affd1db29" name="miscpayeestatus-get" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\supplierinvoice:application\json:papi-bms-core-hq-config"]    <flow name="post:\supplierinvoice:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Supplier Invoice flow reference" doc:id="f92769bb-5eb4-4ea9-82e8-ae7d4cb5ae0a" name="supplier-invoice-flow" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"get:\genericsupplier:papi-bms-core-hq-config"]<flow name="get:\genericsupplier:papi-bms-core-hq-config">
+        <flow-ref doc:name="Get Generic Supplier" doc:id="2b66bc4c-dc73-4dba-aa54-6781106bb565" name="genericsupplier-get" />
+    </flow> [STUDIO] -->
+    <!-- [STUDIO:"post:\adhocpayment:papi-bms-core-hq-config"]    <flow name="post:\adhocpayment:papi-bms-core-hq-config" doc:id="af4a3c63-5d95-4333-90dc-a0d016c6d4ec">
+        <flow-ref doc:name="Post Adhoc Payment " doc:id="a7bf22e8-8bc8-4115-87e5-cd775151001f" name="adhocpayment-post" />
+    </flow> [STUDIO] -->
+    <flow name="post:\adhocbanktransaction:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Post Adhoc Bank Transaction" doc:id="ed71500b-f7df-49fb-af4b-e70e358c09ab" name="adhocbanktransaction-post" />
+    </flow>
+    <flow name="post:\sapconcurpoevent:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Purchase Orders" doc:id="9ae3a6fd-b774-47b6-bbc7-6ccca03ff571" name="purchaseordersSub_Flow" />
+    </flow>
+    <!-- [STUDIO:"get:\travelrequests:papi-bms-core-hq-config"]<flow name="get:\travelrequests:papi-bms-core-hq-config">
+        <flow-ref doc:name="Get Travel Requests" doc:id="54e13531-eea2-4c8f-994e-91dc0b58168c" name="travelRequests-flow" />
+    </flow> [STUDIO] -->
+    <flow name="get:\payrollinputs:papi-bms-core-hq-config">
+        <flow-ref doc:name="Get Payroll Inputs" doc:id="e5618516-4749-47b5-90a5-66f7f50f6ccf" name="payrollinputs-get" />
+    </flow>
+    <!-- [STUDIO:"post:\budget:application\json:papi-bms-core-hq-config"]<flow name="post:\budget:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="financial budget" doc:id="db565cdf-2163-48cb-93e9-26483d1505f3" name="financial-budgetFlow" />
+        <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="7ae75cf3-89ab-45d8-95ac-6e1a2d800b88">
+                <ee:transform doc:name="Error Message" doc:id="f49f6f12-1c09-49ea-8006-746b8d452f42">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+/*
+* Error Messages - Mapping error messages
+* 20250129 - Marius Paraschiv + Mapping function error messages
+*/
+output application/json
+fun errorResponse(messagesErrors) = (
+    do {
+        var errors = if(typeOf(messagesErrors) ~= "String") messagesErrors else messagesErrors.Envelope.Body.Fault.detail.Validation_Fault
+        var messages = if(typeOf(errors) ~= "String") errors else (errors.*Validation_Error map ((item, index) -> {
+                message: item.Message,
+                detailMessage: item.Detail_Message,
+                xpath: item.Xpath
+            }) default [&#93;)
+    &#45;&#45;-
+    if (errors != null and !isEmpty(errors))
+        messages  
+    else
+        messagesErrors
+       
+})
+&#45;&#45;-
+{
+	error: if (!isEmpty(errorResponse(error.errorMessage.payload))) errorResponse(error.errorMessage.payload) else error.description
+}&#93;&#93;></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+                <set-variable value="#[payload&#93;" doc:name="Set email Attachment " doc:id="95d9e3c6-bb25-4595-9909-8cc992c52cc3" variableName="emailAttachment" />
+                <set-variable value="&quot;payload&quot;" doc:name="Set attachmentName " doc:id="a5c9aa0e-4e66-4a10-8ba5-ea5667ff26ca" variableName="attachmentName" />
+                <flow-ref doc:name="Flow Ref to email " doc:id="bc9047fd-907d-4bc4-8ada-cd73ea109fb8" name="end-email-flow-with-errors" />
+            </on-error-propagate>
+        </error-handler>
+    </flow> [STUDIO] -->
+    <flow name="get:\costcenterandfunds:papi-bms-core-hq-config">
+        <flow-ref doc:name="Flow Reference Cost Center and Funds" doc:id="b4af5f32-735e-43cb-aba2-28423210c664" name="costcenterandfunds-get" />
+    </flow>
+    <flow name="post:\picklist:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="Flow Reference Get Picklist" doc:id="bb3bba2c-693e-43d7-9a71-30988593e11b" name="picklist-get" />
+    </flow>
+    <flow name="get:\perdiemrates:papi-bms-core-hq-config" doc:id="a00e1c3d-6574-4ab2-8169-a200c3550757">
+        <flow-ref doc:name="Get Per Diem Rates" doc:id="9eeb843d-4f2a-4498-83ba-ecc284473c9d" name="perDiemRates-get" />
+    </flow>
+    <flow name="get:\sapsftppoc:papi-bms-core-hq-config">
+        <flow-ref doc:name="sapSftpPocFlow" doc:id="3a5ace88-ffff-4664-a977-99a6a7f37e6c" name="sapSftpPocFlow" />
+    </flow>
+    <flow name="post:\paymentmethods:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="flow reference payment methods" doc:id="718236f4-0c5a-46d1-a59a-9567579add6b" name="payment-methods-flow" />
+    </flow>
+    <flow name="post:\putawaylist:application\json:papi-bms-core-hq-config" doc:id="dd09894d-91d5-4a31-882e-6e9f65cf3164">
+        <flow-ref doc:name="Flow Reference Get Putawaylist" doc:id="8135a678-b9ae-4078-bfde-da5ba8535923" name="putawaylist-get" />
+    </flow>
+    <flow name="post:\picklistWrite:application\json:papi-bms-core-hq-config" doc:id="3dcd8ced-d6b2-4bc3-b363-03dcd6be522a">
+        <flow-ref doc:name="Flow Reference picklistWrite" doc:id="1a76b614-ba4b-408c-a4ba-d10d24be70b9" name="picklistWrite" />
+    </flow>
+    <flow name="post:\packinglist:application\json:papi-bms-core-hq-config" doc:id="c38d6724-4fe0-45fd-a12f-93307de2b3c8">
+        <flow-ref doc:name="Flow Reference Get Packinglist" doc:id="fba47c38-5ebe-4c03-996c-3fb2ea7dc8f4" name="packinglist-get" />
+    </flow>
+    <flow name="post:\receipt:application\json:papi-bms-core-hq-config" doc:id="3c7a88c2-a2ff-42a4-8406-dd3287300c06">
+        <!-- [STUDIO:"Used by Zetes to call One, was used by INT181-1"]<logger level="INFO" doc:name="Used by Zetes to call One, was used by INT181-1" doc:id="4aef9c45-15c4-41d3-8996-c821dd2c88f2" /> [STUDIO] -->
+        <flow-ref doc:name="Flow Reference Get Receipt" doc:id="e15e3459-a616-479b-8488-f5ba611ec04c" name="receipt-get" />
+    </flow>
+    <flow name="get:\oraclecloudpoc:papi-bms-core-hq-config">
+        <flow-ref doc:name="Oracle Cloud Poc" doc:id="873edd77-313d-4647-b158-da0aca1c4159" name="oracleCloudPocFlow" />
+    </flow>
+    <flow name="post:\asn:application\json:papi-bms-core-hq-config" doc:id="575c3901-d6ea-4af4-a379-7be667840c7b">
+        <flow-ref doc:name="Flow Reference Get ASN" doc:id="7c69cb49-f58a-4982-a31f-65ffeb7dbc21" name="asn-get" />
+    </flow>
+    <flow name="post:\packinglisttransfer:application\json:papi-bms-core-hq-config" doc:id="1293053f-fd63-4f5f-a723-b5e5d5d0fd6e">
+        <flow-ref doc:name="Flow Reference Packinglist Transfer" doc:id="33f73dbb-6f62-4cb7-be2c-c900b22cd3c0" name="packinglist-transfer" />
+    </flow>
+    <flow name="post:\putawaytransfer:application\json:papi-bms-core-hq-config" doc:id="7467e24c-112e-41bf-8aa6-264723d9738c">
+        <flow-ref doc:name="Flow Reference Putaway Transfer" doc:id="a7c46c19-29c2-41bd-b83b-afcc4040dd71" name="putaway-transfer" />
+    </flow>
+    <flow name="post:\lpn:application\json:papi-bms-core-hq-config" doc:id="7af2b183-a805-4fc7-ac5b-26c7994c7c1b">
+        <flow-ref doc:name="Flow Reference LPN generate" doc:id="ff9b040b-ead1-422d-b12c-16c15138e390" name="lpn-generate" />
+    </flow>
+    <flow name="post:\validatelpn:application\json:papi-bms-core-hq-config" doc:id="3f430dcd-70d4-4606-8be0-876aa442265d">
+        <flow-ref doc:name="Flow Reference validate LPN" doc:id="1609a605-5446-48bf-a3e4-4309e99a4379" name="lpn-validate" />
+    </flow>
+    <flow name="post:\projectorganizations2concur:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="flow reference to project roganizations to concur" doc:id="18d741ad-3198-4faa-8f5a-7ae3e4fdd2b9" name="project-organizations-to-concur" />
+    </flow>
+    <flow name="post:\putawaywrite:application\json:papi-bms-core-hq-config" doc:id="6b379086-f7e6-4be9-b64c-bfcde0daa754">
+        <flow-ref doc:name="Flow Reference putaway write" doc:id="f46d6757-a483-43fa-8ec3-93b7ff2b6523" name="putaway-write" />
+    </flow>
+    <flow name="post:\packlistwrite:application\json:papi-bms-core-hq-config" doc:id="f2e1f11d-84f6-4b93-b066-35dedd5330af">
+        <flow-ref doc:name="Flow Reference packlist-write" doc:id="2330088a-dcbf-4e84-aed1-51b2f38bd555" name="packlist-write" />
+    </flow>
+    <flow name="post:\receiptwrite:application\json:papi-bms-core-hq-config" doc:id="dcb0cc89-783d-413c-b4e6-6e895113f4a8">
+        <flow-ref doc:name="Flow Reference receipt write" doc:id="64f7a276-737d-4012-bc17-5ab544d9a5a9" name="receipt-write" />
+    </flow>
+    <flow name="post:\print:application\json:papi-bms-core-hq-config" doc:id="4114b05c-5fcb-46da-a132-ef0afe47bc9f">
+        <flow-ref doc:name="Flow Reference print order" doc:id="8aca4812-7bd6-4bde-9ac1-75f1ea2c941a" name="print-order" />
+    </flow>
+    <flow name="post:\checklist:application\json:papi-bms-core-hq-config" doc:id="f899e54b-960f-4abc-af9f-99641031bb9a">
+        <flow-ref doc:name="Flow Reference checklist" doc:id="4e1cd48c-76d5-4649-b7c1-0882773a3ec5" name="checklist" />
+    </flow>
+    <flow name="post:\packlisttracking:application\json:papi-bms-core-hq-config" doc:id="e8b16b8e-84fd-4fa9-bb5b-35cc39997ae3">
+        <flow-ref doc:name="Flow Reference packlist tracking" doc:id="326cd1b5-e02b-4029-b4a1-6755d2a2361a" name="packlist-tracking" />
+    </flow>
+    <flow name="post:\printlabel:application\json:papi-bms-core-hq-config" doc:id="0fad9471-eef3-4213-813f-e17f7af6405b">
+        <flow-ref doc:name="Flow Reference packlist tracking" doc:id="032b3f26-6999-4cc7-a762-41f0226a9fea" name="print-label" />
+    </flow>
+    <flow name="post:\requisition:application\xml:papi-bms-core-hq-config">
+        <flow-ref doc:name="requisition to GSM" doc:id="f1b2258b-6050-4da5-af76-94ba038758a6" name="requisition-flow" />
+    </flow>
+    <flow name="post:\popaymentsandinvoices:papi-bms-core-hq-config">
+        <flow-ref doc:name="po payments and invoices flow" doc:id="1240cfdd-90ef-46f3-81c9-70e48052171e" name="po-payments-and-invoices-flow" />
+    </flow>
+    <flow name="post:\updatewdbpstep:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="update workday business process step" doc:id="7b6a2ec8-9040-4522-be0f-9a6d8f777198" name="update-workday-bp-step" />
+    </flow>
+    <flow name="post:\purchaseorders:application\xml:papi-bms-core-hq-config" doc:id="ba4eab11-77c9-45ca-8e74-66df70828b23">
+        <flow-ref doc:name="flow reference to purchaseorders flow" doc:id="c0eb7df4-bc9d-484e-9b58-3d8217ab25a0" name="purchaseorders-flow" />
+    </flow>
+    <flow name="get:\eventprocurementcosts:papi-bms-core-hq-config">
+        <flow-ref doc:name="event procurement costs to gsm flow" doc:id="d23057d5-2384-476f-9cfc-f5aae376b65a" name="event-procurement-costs-2-gsm-flow" />
+    </flow>
+    <flow name="post:\eventprocurementcosts:papi-bms-core-hq-config">
+        <flow-ref doc:name="event procurement costs to cvent flow" doc:id="ffcc38c8-2b9f-45d8-a2b9-17a917f20338" name="event-procurement-costs-2-cvent-secondary-flow" />
+    </flow>
+    <flow name="post:\suppliers:papi-bms-core-hq-config">
+        <choice doc:name="intId ?" doc:id="93eaeb42-8ffc-4ed8-85e8-a7b635318325">
+            <when expression="#[vars.eventQueryParams.intId == &quot;1042&quot;]">
+                <flow-ref doc:name="gsm to one supplier flow" doc:id="d305eb20-c067-4b4d-8d4f-e5667ad4b63d" name="suppliers-to-one-flow" />
+            </when>
+            <when expression="#[vars.eventQueryParams.intId == &quot;1041&quot;]">
+                <flow-ref doc:name="gsm to workday suppliers flow" doc:id="52367bef-b21d-4931-857b-c491dc103cc9" name="gsm-workday-suppliers-flow" />
+            </when>
+            <otherwise>
+                <logger level="INFO" doc:name="received invalid intid" doc:id="941be4f7-d095-4d69-9360-2fb45ea82235" message="#[%dw 2.0&#xA;output application/json&#xA;---&#xA;{&#xA;'correlationId': correlationId, &#xA;'payload': &quot;&quot;, &#xA;'message': &quot;received invalid intId&quot; &#xA;}]" />
+                <ee:transform doc:name="response payload" doc:id="47899d36-29b0-48c6-9104-cab20db8b435">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "failure",
+	"errorMessage": "Received Invalid IntId"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+            </otherwise>
+        </choice>
+    </flow>
+    <flow name="post:\poclosure:papi-bms-core-hq-config">
+        <flow-ref doc:name="po closure flow" doc:id="1b04005f-1b4e-40f0-9725-832358c57a36" name="po-closure-flow" />
+    </flow>
+    <flow name="post:\generictriggerpipelines:application\json:papi-bms-core-hq-config">
+        <flow-ref doc:name="generic trigger pipelines flow" doc:id="fbe85e22-4407-4bed-803f-48d2b4b9c976" name="adf-generic-trigger-flow" />
+    </flow>
+    <flow name="post:\genericeibtriggers:application\json:papi-bms-core-hq-config" doc:id="aa58904f-c7e0-43d1-abea-99e238893d10">
+        <flow-ref doc:name="generic eib trigger flow" doc:id="585752f2-2105-433b-993d-96dee351bb60" name="generic-eib-trigger-flow" />
+    </flow>
+    <flow name="post:\genericeibstatuses:application\json:papi-bms-core-hq-config" doc:id="1df8f1ed-8c16-4e2e-b6b6-f3421b4e7eaa">
+        <flow-ref doc:name="generic eib statuses flow" doc:id="08967fd1-9c4b-4dd5-bb2e-c2a8d1bd9bb2" name="generic-eib-status-flow" />
+    </flow>
+    <flow name="get:\getIntegrationResultAndAuditFiles:papi-bms-core-hq-config">
+        <flow-ref doc:name="Generic Download Files" doc:id="93378878-fff8-41c6-a301-b77f6ba05410" name="generic-get-integration-result-and-audit-files" />
+    </flow>
+    <flow name="post:\syncemployeedata:papi-bms-core-hq-config">
+        <choice doc:name="Choice" doc:id="925225e9-e4f6-4b1d-ae3c-be10f18d59eb">
+            <when expression="#[vars.eventQueryParams.step == &quot;creatingXMLfile&quot;]">
+                <ee:transform doc:name="Set current step" doc:id="4814956c-5035-45d5-8ae2-cb64da8dd9f2">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="step"><![CDATA[%dw 2.0
+output application/java
+---
+"creatingXMLfile"]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Start Pipeline 1" doc:id="311acd23-27bf-47a3-bf85-55d7d071986c" name="employeedata-trigger-pipeline1" />
+            </when>
+            <when expression="#[payload.pipelineName == p(&quot;adf.pipeline.employeedata.azPipelineName1&quot;) or vars.eventQueryParams.step == &quot;WDCCRunning&quot;]">
+                <ee:transform doc:name="Set current step and processingFlow" doc:id="4bdf1245-8285-42d6-afcf-dfe5a0cf214e">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="step"><![CDATA[%dw 2.0
+output application/java
+---
+"WDCCRunning"]]></ee:set-variable>
+                        <ee:set-variable variableName="processingFlow"><![CDATA["employeedata-start-wd-integration"]]></ee:set-variable>
+						<ee:set-variable variableName="pipelineName" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.pipelineName]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Start WD Integration" doc:id="48ec26a9-ba2c-4d8a-846d-d0d7fab64f32" name="employeedata-webhook-generic" />
+            </when>
+            <when expression="#[vars.eventQueryParams.step == &quot;CreatingResultFiles&quot;]">
+                <ee:transform doc:name="Set current step" doc:id="bb972188-2ffa-4c06-807b-3809c9e8fd2a">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="step"><![CDATA[%dw 2.0
+output application/java
+---
+"CreatingResultFiles"]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Create Result Files" doc:id="6ff674ae-28ea-4859-a300-46169350b8a6" name="employeedata-create-result-files" />
+            </when>
+            <when expression="#[payload.pipelineName == p(&quot;adf.pipeline.employeedata.azPipelineName2&quot;) or vars.eventQueryParams.step == &quot;UpdatingBusinessTitles&quot;]">
+                <ee:transform doc:name="Set current step and processingFlow" doc:id="6f5f6542-b97c-4f21-9fb5-b0b2fe469037">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="step"><![CDATA[%dw 2.0
+output application/java
+---
+"UpdatingBusinessTitles"]]></ee:set-variable>
+                        <ee:set-variable variableName="processingFlow"><![CDATA["employeedata-update-workday"]]></ee:set-variable>
+						<ee:set-variable variableName="pipelineName" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.pipelineName]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Update Workday" doc:id="8b66fce7-9013-466d-96bd-9d487d8e0a8a" name="employeedata-webhook-generic" />
+            </when>
+            <when expression="#[payload.pipelineName == p(&quot;adf.pipeline.employeedata.azPipelineName3&quot;) or vars.eventQueryParams.step == &quot;UpdatingGSM&quot;]">
+                <ee:transform doc:name="Set current step and processingFlow" doc:id="2125a94e-61e1-47b8-b400-82908f1ec1ef">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="step"><![CDATA[%dw 2.0
+output application/java
+---
+"UpdatingGSM"]]></ee:set-variable>
+                        <ee:set-variable variableName="processingFlow"><![CDATA["employeedata-update-gsm"]]></ee:set-variable>
+						<ee:set-variable variableName="pipelineName" ><![CDATA[%dw 2.0
+output application/java
+---
+payload.pipelineName]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <flow-ref doc:name="Update GSM" doc:id="73293aa0-98e9-462f-8f4d-caa35da3da9a" name="employeedata-webhook-generic" />
+            </when>
+            <when expression="#[vars.eventQueryParams.step == &quot;PipelineStatusCheck&quot;]">
+                <flow-ref doc:name="ADF Pipeline Status Check" doc:id="e4ca4f2e-b5f7-46cb-a386-13260c4d4751" name="employeedata-pipeline-status-check" />
+            </when>
+        </choice>
+        <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="c09fd251-3462-457a-8126-1791e55a77fb">
+                <ee:transform doc:name="Prepare email body" doc:id="be7f3a0c-ae14-4855-8be7-43885442d4be">
+                    <ee:message />
+                    <ee:variables>
+                        <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID:  "1106-2",
+	IntegrationAction: "Employee Data from GSM to Workday",
+	Messageinfo: "Error from Scheduler",
+	MessageDetails: (error.errorMessage.payload.message default error.description) default "",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>
+Batch ID: " ++ (vars.objectStoreDetails.objectproperties.lastbatchID[0] default "") ++ "<br>
+Step: " ++ (vars.step default "") ++ "<br>
+<br>
+",
+	filename:  "/papi-bms-core-hq/implementation/src/main/mule/employeedata/employeedata-sync.xml",
+	MessageUniqueId: "50b1ee16-bb0f-49b4-a2ef-ebe918abf1e5"
+}]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+                <set-variable value="#[vars.globalconfigvariable.Notifications.WD.employeeDataToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="179a0b14-4fd3-4cc8-8092-5b3a38842c7d" variableName="toAddress" />
+				<flow-ref doc:name="Send error email" doc:id="04961f7a-903f-4c8d-a50b-df7545fa87be" name="send-error-email-employeedata" />
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+</mule>

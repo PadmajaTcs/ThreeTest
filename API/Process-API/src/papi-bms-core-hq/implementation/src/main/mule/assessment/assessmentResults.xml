@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	 xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+
+	<!--
+	    ========================================================================================
+		=== GET Assessment Results from SAPI WORKDAY CORE HQ ===
+		========================================================================================
+    -->
+	<flow name="assessmentResultsFlow" doc:id="60002d46-1751-4a08-80c0-28e269d1af9d" >
+		<flow-ref doc:name="call assessmentResultsSub_Flow" doc:id="ece100a1-17a3-42c6-80c0-b4fcb5fd3971" name="assessmentResultsSub_Flow"/>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="c0453e5b-42de-4966-bd09-d28354c97178" >
+				<set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [INT60] [Assessment Results] [Error] [To IT Support]&quot;]" doc:name="emailSubject" doc:id="58b3fd3a-7a9b-4f09-88bb-2d454f245a34" variableName="emailSubject" />
+				<set-variable value="${email.eSkill.assessmentResults.fromaddress}" doc:name="emailFromAddress" doc:id="6f34697a-7956-4681-8839-8db7e0def774" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.ITSupportTeam default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="2cae7dc0-4d4b-4f7e-8a32-3ba12e9641d1" variableName="toAddress" />
+				<ee:transform doc:name="Prepare email body" doc:id="5143f08a-60ce-42c2-bac9-03739081597f" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+/*
+ * 20240308 - jerome carton - unexpected error
+ */
+output application/json
+var details = write(vars.clientOrderId default "{}") as String
+var details2 = write(vars.payloadsettoWDforupatingscore default "{}") as String
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "60",
+	IntegrationAction: "",
+	Messageinfo: "Unexpected error",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>" ++ 
+"<br>Assessment Name:  " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentName default "") ++
+"<br>Assessment Requestor: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentRequester default "") ++
+"<br>Candidate first name: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateFirstName default "") ++
+"<br>Candidate last name: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateLastName default "") ++
+"<br>Candidate email: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentRequester default "") ++
+"<br>Candidate ID: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.CandidateId default ""),
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/assessment/assessmentResults.xml",
+	MessageUniqueId: "f3e5e1b6-bea2-4b3b-a573-bbf86faecb5b"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="87568ad3-29a0-4516-a84e-255155d34221" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<choice doc:name="Choice" doc:id="6f143663-8e0e-4434-adad-e21709aa15d1">
+					<when expression='#[(vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.SendNotificationToRequestorOnError default "") == "yes"]'>
+						<ee:transform doc:name="ccAddress" doc:id="71c417b2-6c72-4c3f-8e09-d4dfba7b0740">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="ccAddress"><![CDATA[%dw 2.0
+/*
+ * 20241129 - aurelia cadar - Added additional email adresses
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.ITSupportTeam default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.ESkillNotificationAdditionalToAddress default "" as String splitBy(';')
+var requesterEmail = vars.objectstoreobjectforjobRequisitionsId."objectproperties".assessmentRequester default "" as String splitBy(';')
+---
+(if(!isEmpty(requesterEmail[0])) requesterEmail else defaultemail) ++ additionalEmail
+]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</when>
+				</choice>
+				<flow-ref doc:name="sendEmail" doc:id="f2f455e4-e86d-41c2-b4c9-b5b4f6ac48ec" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="assessmentResultsSub_Flow" doc:id="a13e33c1-8678-4d2c-a54b-d7182b5a912a" >
+		<logger level="INFO" doc:name="Start Assessment Results Invoke - POST /eSkill" doc:id="775a85fd-df1c-4b24-bc84-b15d2a49e8cb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Assessment Results Invoke https://${sapi.workday.config.host}:${sapi.workday.config.port}${sapi.workday.config.basePath}${sapi.workday.resources.assessmentResults.path}&quot; &#10;}]" />
+<!-- [STUDIO:"PAPI-BMS-CORE INT60-128"]		<logger level="INFO" doc:name="PAPI-BMS-CORE INT60-128" doc:id="15728960-5bdb-4ee6-a471-f12ee4c702f1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]" /> [STUDIO] -->
+		<set-variable value='#[%dw 2.0
+output application/json
+---
+payload.AssessmentResult.ClientOrderId.IdValue]' doc:name="Set clientOrderId from input payload" doc:id="0f5996f0-fc48-49f8-a042-8a7bf7f226e4" variableName="clientOrderId"/>
+		<flow-ref doc:name="Get jobRequisitionId based on ClientOrderId from Object Store" doc:id="e92e9b92-68d1-48d1-a095-7c8473e6810c" name="getJobReqIdClientOrderNoFromOsSub_Flow" target="objectstoreobjectforjobRequisitionsId"/>
+		<choice doc:name="Choice" doc:id="2e2ba9e3-eda3-427e-86e0-d5df2aaa6ace" >
+			<when expression="#[!isEmpty(vars.objectstoreobjectforjobRequisitionsId.jobRequisitionId)]">
+				<ee:transform doc:name="Create xml payload for SAPI Workday call" doc:id="03d2c715-7a3c-4e78-a768-f975d9c7a4b3" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 2023 - original version by ?
+ * 20240430 - jerome carton - added skipNullOn="everywhere". Bug US 91564.
+ * 20240520 - jerome carton - manage results with no scoring (just URL). TODO: check that the payload will work with scoring (waiting a concreat sample from eskill)
+ * 20240606 - jerome carton - set empty value to Comment instead of ABC
+ */
+output application/xml skipNullOn="everywhere"
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+---
+{
+    env#Envelope: {
+        env#Header: {
+            wsse#Security @("env:mustUnderstand":"1"): {
+                "wsse:UsernameToken": {
+                    "wsse:Username": "",
+                    "wsse:Password": ""
+                }
+            }
+        },
+        env#Body: {
+            wd#Assess_Candidate_Request  @("wd:version": "v40.1"):             {
+                wd#Assess_Candidate_Data: {
+                    wd#Event_Reference: {
+                        wd#ID @("wd:type": "WID"): vars.objectstoreobjectforjobRequisitionsId.jobRequisitionId,
+                    },
+                    wd#Candidate_Assessment_Data: {
+                        wd#Assessed_On_Date: payload.AssessmentResult.AssessmentStatus.StatusDate,
+                        wd#Assessment_Status_Reference: {
+                            "wd:ID" @("wd:type": "Assessment_Status_ID"): payload.AssessmentResult.AssessmentStatus.Status,
+                        },
+                        wd#Is_Inline_Assessment: "false",
+                        
+                        (wd#Assess_Candidate_Test_Result_Data: {
+                            wd#Assessment_Test_Reference: {
+                                 wd#ID @("wd:type": "Assessment_Test_ID") : "eSkill"
+                            },
+                            wd#Assessment_Test_Status_Reference: {
+                                wd#ID @("wd:type": "Assessment_Status_ID"): payload.AssessmentResult.AssessmentStatus.Status},
+                                wd#Assessment_Test_Results_URL: payload.AssessmentResult.Results.SupportingMaterials.ReferenceInfo.InternetWebAddress,
+                                wd#Comment: "",
+                            wd#Assessment_Test_Date: payload.AssessmentResult.AssessmentStatus.StatusDate
+
+
+                        }) if (payload.AssessmentResult.OverallResult.Description ==null),
+                        
+                        
+                        (wd#Assess_Candidate_Test_Result_Data: 
+                        (payload.AssessmentResult.Results.*DetailResult map ((result, index) -> {
+                             wd#Assessment_Test_Reference: {
+                                 wd#ID @("wd:type": "Assessment_Test_ID") : "Assessment_Test_" ++ (index + 1)
+                            },
+                            wd#Assessment_Test_Score: if (payload.AssessmentResult.Results.OverallResult.Score.@"type" == "raw score") payload.AssessmentResult.Results.OverallResult.Score else (payload.AssessmentResult.Results.OverallResult.Score as String {format : "#"} as Number),
+                             wd#Assessment_Test_Status_Reference: {
+                                wd#ID @("wd:type": "Assessment_Status_ID"): payload.AssessmentResult.AssessmentStatus.Status,
+                            },
+                            wd#Assessment_Test_Date: payload.AssessmentResult.AssessmentStatus.StatusDate,
+                            wd#Comment: payload.AssessmentResult.UserArea.TestName,
+                            wd#Assessment_Test_Results_URL: payload.AssessmentResult.Results.SupportingMaterials.ReferenceInfo.InternetWebAddress
+                        }))) if (payload.AssessmentResult.OverallResult.Description !=null)
+
+
+                    }
+                }
+            }
+        }
+    }
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="save payload sent to WD" doc:id="62a538ad-240b-4430-beb2-82a1ff86cc13" variableName="payloadsettoWDforupatingscore"/>
+				<http:request method="POST" doc:name="POST SAPI WORKDAY CORE /assessmentResults" doc:id="851febd0-672b-4f02-a5ee-1b29b6a20141" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.assessmentResults.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+					<reconnect count="3" />
+					<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsCore.config.clientId")
+}]]]></http:headers>
+				</http:request>
+				<set-variable value="#[payload]" doc:name="Set Variable savepayload" doc:id="73fb82e4-f2c5-47f3-b050-b1ed7fafb7c7" variableName="savepayload" />
+				<choice doc:name="Choice" doc:id="f03b3fce-c420-4f79-acba-6575027ce81f">
+					<when expression='#[(vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.SendNotificationToRequestorOnSuccess default "") == "yes"]'>
+						<ee:transform doc:name="emailToAddress" doc:id="3e5c8f6c-7e27-4174-862c-00da4d9d79e1" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable variableName="toAddress" ><![CDATA[%dw 2.0
+/*
+ * 20241129 - aurelia cadar - Added additional email adresses
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.ITSupportTeam default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.ESkillNotificationAdditionalToAddress default "" as String splitBy(';')
+var requesterEmail = vars.objectstoreobjectforjobRequisitionsId."objectproperties".assessmentRequester default "" as String splitBy(';')
+---
+(if(!isEmpty(requesterEmail[0])) requesterEmail else defaultemail) ++ additionalEmail
+]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+					</when>
+					<otherwise >
+						<set-variable value="#[vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.ITSupportTeam default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="d7974147-3dfb-429c-a80f-cd23287aa0d0" variableName="toAddress" />
+					</otherwise>
+				</choice>
+				<flow-ref doc:name="Prepare and send email" doc:id="beba9c46-2eff-43b6-9cb7-cd87732c4375" name="prepareAndSendSuccessEmailAssessmentResults" />
+				<flow-ref doc:name="Delete entry from object store" doc:id="51020b96-48a7-4311-a95a-ba1894ec5fc1" name="delete-eskill-entry-from-objectstore"/>
+				<set-payload value="#[vars.savepayload]" doc:name="Restore Payload" doc:id="026f7847-374f-437d-8714-b8b5c60f2412" />
+			</when>
+			<otherwise >
+				<set-variable value="#[payload]" doc:name="Set Variable savepayload" doc:id="bec0391a-f4e7-44d0-9ca0-e74db292a04b" variableName="savepayload" />
+				<choice doc:name="Choice" doc:id="dc7d2a38-a718-42a7-8499-5ca9fc5fdfc7">
+					<when expression='#[(vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.SendNotificationToRequestorOnError default "") == "yes"]'>
+						<ee:transform doc:name="emailToAddress" doc:id="34eaf9b7-6412-4553-a2d6-72a5ca71c13c">
+							<ee:message />
+							<ee:variables>
+								<ee:set-variable variableName="toAddress"><![CDATA[%dw 2.0
+/*
+ * 20241129 - aurelia cadar - Added additional email adresses
+ * 
+ */
+output application/java
+var defaultemail = vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.ITSupportTeam default "" as String splitBy(';')
+var additionalEmail = vars.globalconfigvariable.Notifications.WD.ESkillNotificationAdditionalToAddress default "" as String splitBy(';')
+var requesterEmail = vars.objectstoreobjectforjobRequisitionsId."objectproperties".assessmentRequester default "" as String splitBy(';')
+---
+(if(!isEmpty(requesterEmail[0])) requesterEmail else defaultemail) ++ additionalEmail
+]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<set-variable value="#[vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.ITSupportTeam default &quot;&quot; as String splitBy(';')]" doc:name="ccAddress" doc:id="7da7d241-06c6-4d04-9d82-2255aef8cf0b" variableName="ccAddress" />
+						<flow-ref doc:name="Prepare and send email" doc:id="ab67e520-6121-4023-8aa7-15bc886663aa" name="prepareAndSendErrorEmailAssessmentResults" />
+					</when>
+					<otherwise >
+						<set-variable value="#[vars.globalconfigvariable.Notifications.BackgoundCheckAndESkill.ITSupportTeam default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="3dc5c3f0-59a0-4e86-bb91-f3b098780b25" variableName="toAddress" />
+						<flow-ref doc:name="Prepare and send email" doc:id="4d385180-3eed-443b-95cb-3a324aa8f548" name="prepareAndSendErrorEmailAssessmentResults" />
+					</otherwise>
+				</choice>
+				<set-payload value="#[vars.savepayload]" doc:name="Restore Payload" doc:id="485557c1-ddb8-4ce6-84fd-976d931d6c79" />
+<!-- [STUDIO:"Raise error"]				<raise-error doc:name="Raise error" doc:id="07a02bdf-1350-47a2-8d5e-844161e46476" type="JOBREQUISITIONID:NOTFOUND" description='"Could not find a corresponding job requisition id to request assessment results from Workday. Job requisition id is null."'/> [STUDIO] -->
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Assessment Results" doc:id="962e1d2d-351a-4057-850c-a86cea4ffc7f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Assessment Results&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="getJobReqIdClientOrderNoFromOsSub_Flow" doc:id="dd831e79-e855-44f9-8dac-f697739ceb73" >
+		<ee:transform doc:name="Create payload for querying the object store" doc:id="3fad85bb-2068-4ef6-9f7b-9e70a8128350" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"objecttype": "assessmentKey",
+	"action": p("60-128.integrationId") ++ "-" ++ (vars.clientOrderId default "")
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Get key from object store" doc:id="f12acc7b-aacc-4fe1-8272-c2dc821ee7dc" name="objectstore_searchiteminqueue_bypayload" />
+		<ee:transform doc:name="Filter assessment keys" doc:id="7c2b561a-5c65-4407-ae6c-db638335aba9" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * ? - original version
+ * 20240521 - jerome carton - added objectproperties
+ * 20250401 - aurelia cadar - added uid property for os deletion
+ */
+output application/json
+---
+{
+	jobRequisitionId: payload[0].objectproperties.jobRequisitionId default "",
+	uniquekey: payload[0].uniquekey default "",
+	objectproperties: payload[0].objectproperties default {},
+	uid: payload[0].uid default ""
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="delete-eskill-entry-from-objectstore" doc:id="dcbe4277-d7c3-4e83-96a2-66a9c0efb6b7">
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.eventQueryParams ++ {propertyvalue: vars.objectstoreobjectforjobRequisitionsId.uid}]" doc:name="Add propertyvalue to eventQueryParams" doc:id="b7686702-778f-436b-920c-8f6b3282d96b" variableName="eventQueryParams"/>
+		<flow-ref doc:name="Delete entry from object store" doc:id="3ceafc5b-1d2b-4dc2-bc2e-ab635dce7809" name="objectstore_deleteitemfromqueue"/>
+	</sub-flow>
+	<sub-flow name="prepareAndSendSuccessEmailAssessmentResults" doc:id="713885f0-bd6c-49f7-822a-a4dfc13e3f27" >
+		<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="1fefdc36-c9a4-4ca8-905a-3a3aed95a049" variableName="emailAttachment" />
+		<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="37b60b00-0108-483d-a5d3-41662e53baca" variableName="attachmentName" />
+		<set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [INT60] [Assessment Results] [Success] [To Primary Recruiter]&quot;]" doc:name="emailSubject" doc:id="0ad4a823-aaf5-4958-bf4d-9a7ebe91eaa1" variableName="emailSubject" />
+		<set-variable value="${email.eSkill.assessmentResults.fromaddress}" doc:name="emailFromAddress" doc:id="c10f5905-a888-4318-957e-e78c4c5e1a02" variableName="fromAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="e3403d86-2192-4d63-92a6-2f9b98032aa9" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+/*
+ * 20241030 - jerome carton - I have updated the script, we cannot send the candidate name!
+ *  "<br>Candidate first name: " ++ vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateFirstName default "" ++
+ *  "<br>Candidate last name: " ++ vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateLastName default "",
+ *
+ * 
+ */
+output application/json
+---
+{
+	notificationcategory: "Success",
+	IntegrationID: "60",
+	IntegrationAction: "",
+	Messageinfo: "Success",
+	MessageDetails: "",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>" ++ 
+"<br>Assessment Name:  " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentName default "") ++
+"<br>Assessment Requestor: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentRequester default "") ++
+"<br>Candidate first name: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateFirstName default "") ++
+"<br>Candidate last name: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateLastName default "") ++
+"<br>Candidate email: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentRequester default "") ++
+"<br>Candidate ID: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.CandidateId default ""),
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/assessment/assessmentResults.xml",
+	MessageUniqueId: "56a1dc62-8bf6-4b0a-ad99-73c3d017ed23"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="aea536fb-0d1f-4e6a-9dc5-1354e046738f" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="dda60343-b553-4113-90a2-ff1bf82cc4af" name="sendEmail" />
+	</sub-flow>
+	<sub-flow name="prepareAndSendErrorEmailAssessmentResults" doc:id="b7d3d3c6-c6db-4b78-b7bd-91a1541703fb" >
+		<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="cf34bfcb-4b7a-4c12-8161-60e3d402517b" variableName="emailAttachment" />
+		<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="ebb2b150-7089-4af3-9dbd-5f3fde1ab9a4" variableName="attachmentName" />
+		<set-variable value="#[&quot;[&quot; ++ upper(Mule::p('mule.env')) ++ &quot;] [INT60] [Assessment Results] [Error] [To Primary Recruiter]&quot;]" doc:name="emailSubject" doc:id="205028df-9e85-49df-931d-284b424c741e" variableName="emailSubject" />
+		<set-variable value="${email.eSkill.assessmentResults.fromaddress}" doc:name="emailFromAddress" doc:id="398766b9-a458-45cf-a1bb-bcdabf03eb3b" variableName="fromAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="12993757-0471-43ee-9aaa-a75193c4b407">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+/*
+ * created by ?
+ * 20240529 - jerome carton - added objectstoreobjectforjobRequisitionsId and clientOrderId
+ * 20241030 - jerome carton - I have updated the script, we cannot send the candidate name!
+ *  "<br>Candidate first name: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateFirstName default "") ++
+ *  "<br>Candidate last name: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateLastName default "") ++
+ */
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "60",
+	IntegrationAction: "Couldn't find a corresponding job requisition id for this client order id " ++ (vars.clientOrderId as String default ""),
+	Messageinfo: "Error",
+	MessageDetails: "Action: Recruiter to please verify the eSkill assessment details and take corrective action in eSkill. Then please contact Technical support team to re-trigger the integration.",
+	TransactionDetails: "<strong><u>Transaction details</u>: </strong><br>" ++ 
+"<br>Assessment Name:  " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentName default "") ++
+"<br>Assessment Requestor: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentRequester default "") ++
+"<br>Candidate first name: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateFirstName default "") ++
+"<br>Candidate last name: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.candidateLastName default "") ++
+"<br>Candidate email: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.assessmentRequester default "") ++
+"<br>Candidate ID: " ++ (vars.objectstoreobjectforjobRequisitionsId.objectproperties.CandidateId default ""),
+	filename: "/papi-bms-core-hq/implementation/src/main/mule/assessment/assessmentResults.xml",
+	MessageUniqueId: "dd8b7876-5d28-43b6-a4f6-9f1d0041c478"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="a50779d7-91ce-4f3d-afe1-54b266f75675" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="44ba3657-5e69-4b57-9517-5ff709a08ee7" name="sendEmail" />
+	</sub-flow>
+</mule>

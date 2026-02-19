@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+  <flow name="nsmp-suppliers-outbound-scheduler-flow" doc:id="438a7d83-8a3c-4081-b73a-8486abf0b696" maxConcurrency="1">
+    <scheduler doc:name="every 15 mins" doc:id="2b87fab5-92c6-4b78-a981-a7cb2a8c3137">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2cvent.nsmpSuppliersOutbound}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="ed06aee0-4386-4059-af3a-3fcb798f3e9f">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="start sync?" doc:id="368331b7-43aa-48f9-adf2-21bce80fb0f8">
+      <when expression="#[vars.globalconfigvariable.Schedulers.CVENT.nsmpSuppliersOutbound as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start nsmp suppliers sync to cvent" doc:id="01cf078b-a771-4f99-8b3c-dcc0d8f570b4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync NSMP Suppliers to CVENT started&quot;&#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int1049" doc:id="90c22622-034b-4434-a473-89e0cb879e22">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1049",
+	"action": "Sync NSMP Suppliers from GSM to CVENT",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/nsmpSuppliersOutbound/nsmpSuppliersOutbound.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="17f75228-ea57-4ee6-a742-3c66a4cb5ef5" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="842c06e1-4531-4a24-84d2-9c6fe61b34cd" name="azurestorageFlow"/>
+        <flow-ref doc:name="implementation flow" doc:id="c1e04fe1-9380-4c49-881f-e205d2beecaa" name="nsmp-supplier-outbound-implementation"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="do not start scheduled nsmp suppliers outbound" doc:id="2f803db0-01fd-44b4-9163-805a31776b74" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not start scheduled NSMP Suppliers Outbound to Cvent&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="nsmp-supplier-outbound-implementation" doc:id="2c23c78a-1f45-4a3b-9349-072ca12fef06">
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="aef2b03c-ecbe-442a-bc5d-9dc7d1cc1bf0" variableName="batchId"/>
+    <set-variable value="${integrationId.1049}" doc:name="int id" doc:id="a18252bd-6002-469a-bae0-b2eafa555be2" variableName="intId"/>
+    <set-variable value="#[now()]" doc:name="current date timestamp" doc:id="8907dd6d-ab54-4b84-82f8-c3f9ca06da83" variableName="currentDateTime"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.nsmpSuppliersOutbound.getTime.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.nsmpSuppliersOutbound.getTime.action'),&#10;}]" doc:name="query params for object store invocation" doc:id="9311d3e1-78de-4427-9243-ddba7673970c" variableName="eventQueryParams"/>
+    <flow-ref doc:name="fetch last run timestamp" doc:id="aeed2f09-4086-4478-83dc-9f96eb3684a5" name="retrieve-last-rundateTime-from-os" target="lastRunDate" targetValue="#[payload.objectproperties.lastdatetimerun[0]]"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId,&#10;  lastRunDate: vars.lastRunDate&#10; }]" doc:name="query params for gsm invocation" doc:id="76db13e9-fda4-4855-8051-4af91f3c7e80" variableName="queryParams"/>
+    <flow-ref doc:name="fetch data from gsm" doc:id="adde4a90-289d-4e1b-a744-ea3ac48cea38" name="request-sapi-gsm-genericoutbound"/>
+    <choice doc:name="records found?" doc:id="555ea3af-e135-4279-acb1-85fcce69cfa1">
+      <when expression="#[sizeOf(payload) &gt; 0]">
+        <logger level="INFO" doc:name="before calling sapi extsys core" doc:id="d6fae0b8-e8bc-4c5f-883b-0f74e74f6765" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling sapi-extsys-core&quot;&#10;}]"/>
+        <http:request method="POST" doc:name="post records to sapi extsys core" doc:id="ae21f490-cdf3-4805-bae9-98ec13d5aac6" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.nsmpSuppliersOutbound.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+          <http:query-params><![CDATA[#[output application/json
+---
+{
+	batchId: vars.batchId
+}]]]></http:query-params>
+        </http:request>
+        <logger level="INFO" doc:name="after calling sapi extsys core" doc:id="b2abe52d-83b4-40f7-bb8c-b52bbefe18c0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After calling sapi-extsys-core&quot;&#10;}]"/>
+        <scatter-gather doc:name="process parallelly" doc:id="5ae62db9-c4bc-4e67-8af3-69b2f479c247">
+          <route>
+            <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId&#10; }]" doc:name="query params from gsm invocation" doc:id="31b8d174-3e57-49e8-83a7-fc34ba2c3f39" variableName="statusQueryParams"/>
+            <ee:transform doc:name="transform to gsm outbound status format" doc:id="ca8c3933-2871-46be-abb9-b22e32bd660b">
+              <ee:message>
+                <ee:set-payload resource="dwl/mapping/nsmpSuppliersOutbound/gsm_outbound_status.dwl"/>
+              </ee:message>
+            </ee:transform>
+            <flow-ref doc:name="update statuses to gsm" doc:id="46bf3093-4bd4-4dcf-8540-b645917f1c33" name="request-sapi-gsm-genericoutboundstatus"/>
+          </route>
+          <route>
+            <flow-ref doc:name="os update" doc:id="13503c84-c0db-4b0e-b67e-e6fa2af9289b" name="os-update-nsmpsuppliersoutbound"/>
+          </route>
+        </scatter-gather>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no records found" doc:id="b85d96d2-b0ba-4f9f-b613-475927d3609d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records found to process&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end nsmp suppliers sync to cvent" doc:id="d659873d-85ab-4d6f-ab6c-1fe2fe8a1321" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync NSMP Suppliers to CVENT ended&quot;&#10;}]"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="on error propogate" doc:id="95f60c51-715a-4ddc-9a41-61aa26d82994">
+        <flow-ref doc:name="prepare email content" doc:id="72366cf1-5cc4-4dfc-815f-fe33c0c586c4" name="prepare-email-content"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="os-update-nsmpsuppliersoutbound" doc:id="cc8dfaf2-2147-4111-a821-4c987d842d3b">
+    <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.nsmpSuppliersOutbound.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.nsmpSuppliersOutbound.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.nsmpSuppliersOutbound.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="9614fb72-8eda-4154-b261-fb3e762b6b5e"/>
+    <flow-ref doc:name="update last run timestamp" doc:id="377e4a9b-3056-49b1-ad96-690f3a273c14" name="store-last-rundateTime-to-os"/>
+  </sub-flow>
+  <sub-flow name="prepare-email-content" doc:id="16c0a582-bbdf-4428-a562-b83f42f59fd0">
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [1049] [NSMP Suppliers Outbound] ERROR&quot;]" doc:name="email subject" doc:id="65e4287d-b80d-42fe-8f53-c86f0d4c4c3a" variableName="emailSubject"/>
+    <set-variable value="${email.nsmpSuppliersOutbound.fromAddress}" doc:name="from address" doc:id="2690fae9-4cf2-40e4-8d8b-c4fba72bbfe7" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.CVENT.nsmpSuppliersOutboundMuleToAddress splitBy &quot;;&quot;]" doc:name="to address" doc:id="90ea839f-7d3d-4f75-ad2b-b83a0790c24f" variableName="toAddress"/>
+    <set-variable value="#[{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1049&quot;,&#10; integrationAction: &quot;NSMP Suppliers update to CVENT&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;) ++ &quot; - &quot;  ++ (error.errorMessage.payload.previousErrors.errordescription default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred during the process.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: &quot; &#10; ++ vars.batchId,&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/nsmpSuppliersOutbound/nsmpSuppliersOutbound.xml&quot;,&#10; messageUniqueId: &quot;8f730b45-002e-4fe6-837e-12ea440199f5&quot;&#10;}]" doc:name="email content details" doc:id="1e3e4e61-a3cc-4f27-a166-fe0ba40f656d" variableName="emailContentDetails"/>
+    <ee:transform doc:name="email body" doc:id="6e1d049b-667b-4f65-8bb6-2d722ed18106">
+      <ee:message>
+					</ee:message>
+      <ee:variables>
+        <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="eaf44931-9660-42e5-94d4-eefe1d5c4391" name="sendEmail" target="emailResponse"/>
+  </sub-flow>
+</mule>

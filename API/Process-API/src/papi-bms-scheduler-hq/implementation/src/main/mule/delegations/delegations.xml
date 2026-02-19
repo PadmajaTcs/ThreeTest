@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <flow name="delegations-scheduler-flow" doc:id="2a5bccdd-d9e3-42af-ab58-4c53df3dc96f" maxConcurrency="1">
+    <scheduler doc:name="delegations scheduler" doc:id="6ce11f2c-0aeb-482c-a44c-a16a772bf208">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2spm.delegations}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="fd77c00c-dba9-422b-bc19-a18097c65397">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler is on?" doc:id="b08a1918-efc0-440f-8c7d-e90cbfb7e7a6">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SPM.delegations as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start of gsm2spm sync flow" doc:id="7cb8d06c-01c0-42b7-9cf9-0e6a542edae6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of GSM to SPM Delegations Scheduler flow&quot; &#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table" doc:id="8b6d5b60-4124-41ec-a82d-24d2a0aacba0">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1079",
+	"action": "Synchronize Delegation of Authority between GSM and SPM",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/implementation/src/main/mule/delegations/delegations.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="default application id with papi-bms-scheduler" doc:id="3ac0b5e3-c188-4f59-aa25-ebaef673ca9d" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="69df91ec-4847-4e1f-a384-1fbee39d5103" name="azurestorageFlow"/>
+        <flow-ref doc:name="sync delegations from gsm to spm" doc:id="dd90f26e-47cd-4602-aa2d-008f0b057875" name="sync-delegations-flow"/>
+        <logger level="INFO" doc:name="end of gsm2spm sync flow" doc:id="541b5bce-d39e-43fb-8d13-f4dfac7611d7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of GSM to SPM Delegations Scheduler flow&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler" doc:id="188cad76-ab41-41c3-95fa-5b6a8a51e5da" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM to SPM Delegations Scheduler aborted&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="sync-delegations-flow" doc:id="e17636d1-1939-47ed-ac83-4bd0319cd264">
+    <logger level="INFO" doc:name="start sync delegations flow" doc:id="05af6160-f1ab-4369-9813-826e1d4de220" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of GSM to SPM Delegations Sync Flow&quot; &#10;}]"/>
+    <set-variable value="${integrationId.1079}" doc:name="integration id" doc:id="c0c8bab4-9cd8-4b5a-9099-49da4ae4fcd7" variableName="intId"/>
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="f3e6c895-32c3-4370-941d-2e8c8c2c1303" variableName="batchId"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.delegations.getTime.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.delegations.getTime.action'),&#10; &quot;intId&quot;: vars.intId,&#10; &quot;batchId&quot;: vars.batchId&#10;}]" doc:name="event query params" doc:id="71974014-4c44-426b-8b5e-16a378ccb4ba" variableName="eventQueryParams"/>
+    <flow-ref doc:name="flow reference to retrieve last rundate time from objstore" doc:id="f7e3158e-0317-4d1c-ab62-63601db37d18" name="retrieve-last-rundateTime-from-os"/>
+    <ee:transform doc:name="store last run date time and current time" doc:id="81200490-b879-48d7-b82a-c29f9e11f23f">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="lastRunDate"><![CDATA[%dw 2.0
+output application/json
+---
+payload.objectproperties.lastdatetimerun[0]]]></ee:set-variable>
+        <ee:set-variable variableName="currentDateTime"><![CDATA[%dw 2.0
+output application/json
+---
+now()]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <set-variable value="#[output application/java&#10;/*&#10; &#10; * 20250604 - purbayansaha-who - added query parameters related to gsm generic outbound call&#10; */ &#10;---&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;batchId&quot;: vars.batchId,&#10; &quot;lastRunDate&quot;: vars.lastRunDate&#10;}]" doc:name="query params sapi gsm" doc:id="62bcb9d4-037b-49ad-9635-f6bcbece49be" variableName="queryParams"/>
+    <try doc:name="Try" doc:id="9b981b1d-a459-400f-a9be-d427d6edaf92">
+      <flow-ref doc:name="get sapi gsm generic outbound" doc:id="23343f30-b595-49c6-bd59-ab2e44f74f3a" name="request-sapi-gsm-genericoutbound" target="gsmResponse"/>
+      <error-handler>
+        <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ef32860e-fa22-46b1-84fc-c070a463d9c8">
+          <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1079&quot;,&#10; integrationAction: &quot;Delegation of Authority Sync between from GSM to SPM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Error occured during the retrieval of records from GSM&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/delegations/delegations.xml&quot;,&#10; messageUniqueId: &quot;0398c354-b489-4b71-a68a-cafc87f1b52d&quot;&#10;}]" doc:name="email content details" doc:id="cdeccb81-c7a2-4f53-ba44-b234c7c04561" variableName="emailContentDetails"/>
+          <raise-error doc:name="gsm failure on retrieval" doc:id="09190ffb-779c-4d42-ab2b-36ff75ed6693" type="GSM_CUSTOM:FAILURE"/>
+        </on-error-propagate>
+      </error-handler>
+    </try>
+    <set-variable value="#[vars.gsmResponse.doaId]" doc:name="doa id from gsm" doc:id="48aa77ba-0648-4307-bc67-9fe51064cb85" variableName="doaIdFromGsm"/>
+    <choice doc:name="is delta data available?" doc:id="509506c0-acc4-4251-b0fa-faeb19f7937c">
+      <when expression="#[sizeOf(vars.gsmResponse)&gt;0]">
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; &quot;id&quot;: [&quot;SPM_FinancialApprover&quot;]&#10;}]" doc:name="sf query body" doc:id="02a7a4a1-e285-43a2-9ff1-d14ba2d57db2" variableName="sfQueryBody"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;/*&#10; * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties&#10; */&#10;---&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;systemName&quot;: p('$(vars.intId).systemName'),&#10; &quot;transactionName&quot;: p('$(vars.intId).recordTransactionName')&#10;}]" doc:name="spm query parameters" doc:id="9aebb9dd-2dd7-4ecb-bc8c-d08abd2ada05" variableName="sfQueryParams"/>
+        <flow-ref doc:name="query recordtype id from spm" doc:id="5322abef-6bbc-4c9e-bdbe-c9b2b9d5e8c8" name="query-to-salesforce" target="spmRecordTypeQueryResponse" targetValue="#[payload[0].&quot;id&quot;]"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.gsmResponse map ($ ++ &#10; { &#10;  &quot;recordTypeId&quot;: vars.spmRecordTypeQueryResponse&#10; }&#10;)]" doc:name="upsert query request body" doc:id="5c01622a-2d84-4b40-b888-562314b0311c" variableName="sfUpsertBody"/>
+        <ee:transform doc:name="spm upsert query parameters" doc:id="8de90ca5-0118-4de4-8cc3-ed5fd0e24afb">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="sfUpsertQueryParams"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250605 - purbayansaha-who - added query parameters related to Salesforce generic upsert call
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ */ 
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).affiliationTransactionName')
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="upsert delegation updates to spm" doc:id="c40f0ecd-c189-4f7f-9de9-885f0e702bf1" name="upsert-to-salesforce" target="spmUpsertResponse"/>
+        <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; &quot;id&quot;: (vars.spmUpsertResponse.items filter ((item, index) -&gt; item.successful != false)).id&#10;}]" doc:name="spm ids to query the external id" doc:id="e6cfa424-f4ed-4f85-b7c4-fe2158ba05df" variableName="sfQueryBody"/>
+        <choice doc:name="successful records available?" doc:id="9cadbad0-4e9d-446e-bc78-fda6aebe4b00">
+          <when expression="#[!(isEmpty(vars.sfQueryBody.id))]">
+            <ee:transform doc:name="spm query parameters" doc:id="c8e8257c-a259-4e87-a7c3-c26893bd83ef">
+              <ee:message>
+					</ee:message>
+              <ee:variables>
+                <ee:set-variable variableName="sfQueryParams"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20250728 - ramya shenoy - updated dataweave by replacing the hardcoded value with properties
+ */ 
+---
+{
+	"intId" : vars.intId,
+	"systemName": p('$(vars.intId).systemName'),
+	"transactionName": p('$(vars.intId).affiliationTransactionName')
+}]]></ee:set-variable>
+              </ee:variables>
+            </ee:transform>
+            <flow-ref doc:name="query external ID from spm" doc:id="d37e1650-b314-4cba-9772-61ff478e0288" name="query-to-salesforce" target="sfQueryResponse"/>
+            <ee:transform doc:name="passedRecords" doc:id="b893e1f4-4ef5-4f48-adb9-4916f2d0cb98">
+              <ee:message/>
+              <ee:variables>
+                <ee:set-variable resource="dwl/mapping/delegations/1079_spmupsert_passedrecords.dwl" variableName="passedRecords"/>
+              </ee:variables>
+            </ee:transform>
+          </when>
+          <otherwise>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[]]" doc:name="no passed records" doc:id="4e9cef22-4649-46c1-9e31-62e23403d02d" variableName="passedRecords"/>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="failed records" doc:id="d5456c03-f7fd-4f6f-bb83-b3d9fc9d2963">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/mapping/delegations/1079_spmupsert_failedrecords.dwl" variableName="failedRecords"/>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="transform gsm generic outboundstatus" doc:id="5e1b5611-0171-43d0-93a4-489763a1cd80">
+          <ee:message>
+            <ee:set-payload resource="dwl/mapping/delegations/1079_gsmoutbound_statusbody.dwl"/>
+          </ee:message>
+        </ee:transform>
+        <set-variable value="#[output application/java&#10;---&#10;{&#10; &quot;intId&quot; : vars.intId,&#10; &quot;batchId&quot;: vars.batchId&#10;}]" doc:name="status query params sapi gsm" doc:id="98f01423-94b8-464c-87a6-0909f43c7575" variableName="statusQueryParams"/>
+        <try doc:name="Try" doc:id="06207caf-a6e5-4bb0-96d6-dfd834accd3e">
+          <flow-ref doc:name="post sapi gsm generic outboundstatus" doc:id="8822b89d-6d17-4537-a190-2910cb4349f2" name="request-sapi-gsm-genericoutboundstatus"/>
+          <error-handler>
+            <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="05fe65f4-4f23-4b82-8dfb-367ca36e26aa">
+              <choice doc:name="failure in gsm?" doc:id="3613b3e5-5fc2-457f-96bf-72c1fdd1a47c">
+                <when expression="#[sizeOf(vars.failedRecords) == sizeOf(vars.doaIdFromGsm)]">
+                  <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.failedRecords map ((item,index)-&gt;{&#10;  &quot;DOA_ID&quot;: item.uniqueId,&#10;  &quot;ERROR_REASON&quot;: item.reason&#10;})]" doc:name="email attachment" doc:id="331f37a0-64ba-48d8-8e2c-d371cbadf6e0" variableName="emailAttachment"/>
+                  <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="6cadd940-add5-4f69-88fc-ebc9e2b6d480" variableName="attachmentName"/>
+                  <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;1079&quot;,&#10;  integrationAction: &quot;Delegation of Authority synchronization between GSM to SPM&quot;,&#10;  messageInfo: &quot;&quot;,&#10;  messageDetails: &quot;Failure occurred while updating the status to GSM with all the records failed while upserting in SPM&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/delegations/delegations.xml&quot;,&#10;  messageUniqueId: &quot;bcab7f92-fc3b-401b-8a6a-88480d652a7d&quot;&#10;}]" doc:name="email content details" doc:id="05e97ada-5269-46da-b839-25167cfa14ec" variableName="emailContentDetails"/>
+                  <raise-error doc:name="full failure" doc:id="3bd6fadb-b7cc-420a-94b8-d9003dc8f8f9" type="GSM_CUSTOM:FULL_FAILURE"/>
+                </when>
+                <when expression="#[(sizeOf(vars.failedRecords)!= sizeOf(vars.doaIdFromGsm)) and (sizeOf(vars.passedRecords)!= sizeOf(vars.doaIdFromGsm))]">
+                  <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.failedRecords map ((item,index)-&gt;{&#10;  &quot;DOA_ID&quot;: item.uniqueId,&#10;  &quot;ERROR_REASON&quot;: item.reason&#10;})]" doc:name="email attachment" doc:id="f580b56c-43b9-4f43-9d27-1271c3ae3070" variableName="emailAttachment"/>
+                  <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="e06ecf35-ebf7-4f1b-81ec-cb37d4aba5bf" variableName="attachmentName"/>
+                  <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;1079&quot;,&#10;  integrationAction: &quot;Delegation of Authority synchronization between GSM to SPM&quot;,&#10;  messageInfo: &quot;&quot;,&#10;  messageDetails: &quot;Failure occurred while updating the status to GSM with partial failure while upserting in SPM&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/delegations/delegations.xml&quot;,&#10;  messageUniqueId: &quot;b1d54c72-f670-41c4-bdb4-9e772426cf08&quot;&#10;}]" doc:name="email content details" doc:id="41da03ee-2ec1-46aa-8421-bad29778ce1f" variableName="emailContentDetails"/>
+                  <raise-error doc:name="partial failure" doc:id="708c2427-e5e7-49c5-8b65-5e3abbd1b4dc" type="GSM_CUSTOM:PARTIAL_FAILURE"/>
+                </when>
+                <otherwise>
+                  <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;1079&quot;,&#10;  integrationAction: &quot;Delegation of Authority synchronization between GSM to SPM&quot;,&#10;  messageInfo: &quot;&quot;,&#10;  messageDetails: &quot;Failure occurred while updating the status to GSM&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/delegations/delegations.xml&quot;,&#10;  messageUniqueId: &quot;4007f8df-2111-4d06-8c9f-ced0eb6be536&quot;&#10;}]" doc:name="email content details" doc:id="f1def2c0-6d38-478d-89d5-e10efdf6a2ac" variableName="emailContentDetails"/>
+                  <raise-error doc:name="succesful upsert in spm" doc:id="c15dbccc-8e81-433e-b1ea-2919a1a77565" type="GSM_CUSTOM:SUCCESS"/>
+                </otherwise>
+              </choice>
+            </on-error-propagate>
+          </error-handler>
+        </try>
+        <flow-ref doc:name="post objstore" doc:id="70aa1455-9791-4c31-ad70-dc6f3086ea7d" name="post-delegations-lastrundate-objstore"/>
+        <choice doc:name="failure in spm?" doc:id="6bf0df9c-ec4a-4501-9891-9557a6cc4273">
+          <when expression="#[sizeOf(vars.failedRecords) == sizeOf(vars.doaIdFromGsm)]">
+            <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.failedRecords map ((item,index)-&gt;{&#10;  &quot;DOA_ID&quot;: item.uniqueId,&#10;  &quot;ERROR_REASON&quot;: item.reason&#10;})]" doc:name="email attachment" doc:id="449a4a3c-8a2f-4236-b984-ebb416f44b70" variableName="emailAttachment"/>
+            <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="7862c605-3cb7-401c-943c-6617a30be206" variableName="attachmentName"/>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;1079&quot;,&#10;  integrationAction: &quot;Delegation of Authority Synchronization between GSM and SPM&quot;,&#10;  messageInfo: &quot;&quot;,&#10;  messageDetails: &quot;Full failure occurred during the process for the records attached in the attachment&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/delegations/delegations.xml&quot;,&#10;  messageUniqueId: &quot;ddb65dda-2d75-41c7-8cb3-844560bf4b25&quot;&#10;}]" doc:name="email content details" doc:id="13d1fe9b-c1bc-4086-ac4e-a32be39fb5c8" variableName="emailContentDetails"/>
+            <raise-error doc:name="full failure on upsert to spm" doc:id="080de0b5-58de-4d7c-ab91-eaf1ef3a6b1f" type="SPM_CUSTOM:FULL_FAILURE"/>
+          </when>
+          <when expression="#[sizeOf(vars.failedRecords)&gt;0]">
+            <set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.failedRecords map ((item,index)-&gt;{&#10;  &quot;DOA_ID&quot;: item.uniqueId,&#10;  &quot;ERROR_REASON&quot;: item.reason&#10;})]" doc:name="email attachment" doc:id="e92c31c4-4cfb-4f3f-8650-abfc42a69ace" variableName="emailAttachment"/>
+            <set-variable value="#[vars.intId ++ &quot;_&quot; ++ (now() as String {format : &quot;ddMMMYYYYHHmmssSSSSSS&quot;}) ++ &quot;.csv&quot;]" doc:name="attachment name" doc:id="67c6cc66-81a7-440e-ab0c-f7b738f180b3" variableName="attachmentName"/>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  notificationCategory: &quot;ERROR&quot;,&#10;  integrationId: &quot;1079&quot;,&#10;  integrationAction: &quot;Delegation of Authority Synchronization between GSM and SPM&quot;,&#10;  messageInfo: &quot;&quot;,&#10;  messageDetails: &quot;Partial failure occurred during the process for the records attached in the attachment&quot;,&#10;  transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; &#10;  ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10;  fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/delegations/delegations.xml&quot;,&#10;  messageUniqueId: &quot;fc949d58-028c-4e71-ae5a-61595c021fdf&quot;&#10;}]" doc:name="email content details" doc:id="f464253a-0e02-4c58-b25e-1e84705f4174" variableName="emailContentDetails"/>
+            <raise-error doc:name="partial failure on upsert to spm" doc:id="9556a082-1997-4a17-a6d1-11cbeccb82e4" type="SPM_CUSTOM:PARTIAL_FAILURE"/>
+          </when>
+        </choice>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="no delta data available" doc:id="ac24c779-1a6c-476f-9f77-fa8b712b8a91" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No delegation updates available in GSM&quot; &#10;}]"/>
+        <flow-ref doc:name="post objstore" doc:id="c548a6be-ca8c-4346-a552-a8119d81a3b4" name="post-delegations-lastrundate-objstore"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end sync delegations flow" doc:id="e0345d31-a8fb-4fd8-a6b0-65a6112baecd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of GSM to SPM Delegations Sync Flow&quot; &#10;}]"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="f0b4b674-03d6-4dba-8301-68db275b3d37">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [Delegation Updates] [ERROR]&quot;]" doc:name="email subject" doc:id="7ee98b50-5c66-44a3-93e4-e176b392261a" variableName="emailSubject"/>
+        <set-variable value="#[&quot;noreply-int&quot; ++ vars.intId ++ &quot;@bms.who.int&quot;]" doc:name="from address" doc:id="85265f79-babb-44ed-bb55-5aed60e9db25" variableName="fromAddress"/>
+        <choice doc:name="partial success?" doc:id="5f6beccd-59d5-4237-8522-a13960002e98">
+          <when expression="#[(((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;SPM_CUSTOM:PARTIAL_FAILURE&quot;) or (((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;GSM_CUSTOM:FULL_FAILURE&quot;)]">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.delegationsSpmToAddress ++ &quot;;&quot; ++ vars.globalconfigvariable.Notifications.SPM.delegationsMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="20cc3b8c-9054-446c-aa9f-abdd8682c07d" variableName="toAddress"/>
+          </when>
+          <when expression="#[((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;SPM_CUSTOM:FULL_FAILURE&quot;]">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.delegationsSpmToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="95856b7c-9e67-449b-9350-5a37666df4e2" variableName="toAddress"/>
+          </when>
+          <when expression="#[(((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;GSM_CUSTOM:FAILURE&quot;) or (((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;GSM_CUSTOM:PARTIAL_FAILURE&quot;) or (((error.errorType.namespace) ++ &quot;:&quot; ++ (error.errorType.identifier default &quot;&quot;)) == &quot;GSM_CUSTOM:SUCCESS&quot;)]">
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.delegationsMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="1d8686ef-8356-4225-a8a3-b37e4b4d2831" variableName="toAddress"/>
+          </when>
+          <otherwise>
+            <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1079&quot;,&#10; integrationAction: &quot;Delegation of Authority Synchronization from GSM to SPM&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if ( error.errorMessage.payload.message != null ) (&quot;&lt;br&gt;&quot; ++ (error.errorMessage.payload.message default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Error occurred during the process&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&quot; ++ &quot;&lt;br&gt;Batch Id: &quot; ++ (vars.batchId default &quot;&quot;),&#10; fileName: &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/delegations/delegations.xml&quot;,&#10; messageUniqueId: &quot;b1add78b-8602-44e7-a48f-0cdc4daa8949&quot;&#10;}]" doc:name="email content details" doc:id="f52a8657-e991-4f85-8311-bd416726c2c2" variableName="emailContentDetails"/>
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SPM.delegationsMuleToAddress default &quot;&quot; as String splitBy(';')]" doc:name="to address" doc:id="4ab20ab2-50c2-4a03-95c7-f24cf89c012e" variableName="toAddress"/>
+          </otherwise>
+        </choice>
+        <ee:transform doc:name="email body" doc:id="9684a3c5-c6b8-4a89-bc60-ddc905ef69af">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="send email" doc:id="ec4c5a28-990e-4a67-8707-f3f6c7f8cd9f" name="sendEmail" target="emailResponse"/>
+        <set-variable value="#[200]" doc:name="http status" doc:id="854acbd2-0e48-4696-b512-2f1f25043bf1" variableName="httpStaus"/>
+        <logger level="INFO" doc:name="end delegations flow logger" doc:id="ec78aae6-bc37-47d1-8313-b4bf1e88b6be" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Delegations Sync flow&quot; &#10;}]"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <sub-flow name="post-delegations-lastrundate-objstore" doc:id="2ee3ed39-1323-4828-864a-e47a6258008e">
+    <logger level="INFO" doc:name="start post objstore subflow" doc:id="72afba9e-3d42-454f-a310-a9f857d282a1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Post /objstore subflow call&quot; &#10;}]"/>
+    <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: p('objecstoretypes.delegations.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  p('objecstoretypes.delegations.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  p('objecstoretypes.delegations.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime&#10;    } &#10;}]" doc:name="payload for objstore update" doc:id="dc35a800-02e8-4724-993b-fae424439fa0"/>
+    <flow-ref doc:name="flow reference to post last rundate time to objstore" doc:id="35163148-a7da-4c49-82ac-acae2eb74c88" name="store-last-rundateTime-to-os"/>
+    <logger level="INFO" doc:name="end post objstore subflow" doc:id="b2889f62-4141-4d0f-b400-7299f29d769e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post /objstore subflow call&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

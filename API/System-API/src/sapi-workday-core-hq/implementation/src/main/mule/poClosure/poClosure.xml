@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	<flow name="po-closure-flow" doc:id="ac0029cb-e495-4427-9f17-167d6ea88676" >
+		<logger level="INFO" doc:name="start of po closure post flow" doc:id="e9c8772e-1ba6-4711-ac11-714cce35de60" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of poClosure flow&quot; &#10;}]" />
+		<set-variable value="#[payload]" doc:name="save payload" doc:id="b9104e27-a7b2-481e-a1cc-cf920d1f9e75" variableName="originalPayload"/>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[]]" doc:name="store response" doc:id="55906f54-9220-4135-b415-bad7a82ed802" variableName="storeResponse"/>
+		<foreach doc:name="For Each" doc:id="2de6c66d-52a9-4049-8752-a19fee2e868d" collection="#[vars.originalPayload]">
+			<set-variable value="#[payload.documentNumber]" doc:name="set document number" doc:id="0c43c193-45d1-46ab-862c-64002ccb8abf" variableName="documentNumber"/>
+			<ee:transform doc:name="request payload" doc:id="0b19272f-6b9e-4cff-ae29-2148ebec3471" >
+				<ee:message >
+					<ee:set-payload resource="dwl/mapping/poClosure/requestPayload.dwl" />
+				</ee:message>
+			</ee:transform>
+			<try doc:name="Try" doc:id="aeb4a0c2-92ad-4404-a0f9-ff6425e54233" >
+				<http:request method="POST" doc:name="request workday po closure" doc:id="6162898a-895e-4036-b21d-b2687e69843e" config-ref="HTTP_Request_configuration_PoClosure" path="${workday.poClosure.path}">
+				<reconnect count="3"/>
+					<http:body ><![CDATA[#[%dw 2.0
+import * from dw::util::Values
+output application/xml
+---
+payload  update {
+    case .Envelope.Header.Security.UsernameToken.Password -> Mule::p("secure::workday.poClosure.password")
+}]]]></http:body>
+			</http:request>
+				<ee:transform doc:name="response payload" doc:id="9c47e738-7a62-4091-a4ac-664c001f8b00" >
+					<ee:message >
+						<ee:set-payload resource="dwl/mapping/poClosure/successPayloadResponse.dwl" />
+					
+</ee:message>
+				</ee:transform>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="37f57417-1536-4c3b-b39f-1e407a1de8e3" >
+						<ee:transform doc:name="error payload" doc:id="f0cb26c9-9465-4343-b3c4-e701f12168ec" >
+							<ee:message >
+								<ee:set-payload resource="dwl/mapping/poClosure/errorPayloadResponse.dwl" />
+							
+</ee:message>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+			<set-variable value="#[%dw 2.0&#10;&#10;output application/json&#10;---&#10;vars.storeResponse + payload]" doc:name="store response" doc:id="4e21b602-94ef-41d7-a694-3eb93d97b4e5" variableName="storeResponse"/>
+		</foreach>
+		<set-payload value="#[vars.storeResponse]" doc:name="response payload" doc:id="40290a9a-3884-43e7-a657-ab8c7f9da997" />
+		<logger level="INFO" doc:name="end of po closure post flow" doc:id="f47334e9-a627-411d-b511-f7912bedaa24" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of poClosure-post flow&quot; &#10;}]" />
+	</flow>
+	
+</mule>

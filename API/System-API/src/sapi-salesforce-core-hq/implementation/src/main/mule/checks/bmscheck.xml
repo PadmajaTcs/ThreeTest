@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd   http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+  <flow name="bmscheckFlow" doc:id="3fb336fb-feb0-437f-aa18-62fac92bec19">
+    <logger level="INFO" doc:name="Start BMS Check" doc:id="0c359d7b-0212-42c3-b583-00fe44bbbb84" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start BMS Check&quot; &#10;}]"/>
+    <flow-ref doc:name="Test Secured Property" doc:id="57d11a51-440d-4fca-8180-ed538c507ef2" name="bmscheckFlow_readsecuredproperty"/>
+    <choice doc:name="Choice" doc:id="f23cbfcd-e550-4bc9-9875-87cc50fb18ac">
+      <when expression="#[&quot;connections&quot; == vars.eventQueryParams.action]">
+        <flow-ref doc:name="Test Connection" doc:id="459ab350-9afa-4c91-be15-e7adeaa6e59f" name="bmscheckFlow_testConnection"/>
+      </when>
+      <otherwise>
+        <set-variable value="#[&quot;Not tested&quot;]" doc:name="Set Variable" doc:id="910e4225-bf3b-4d08-9a3c-e910b6e4f03b" variableName="connectionstatus"/>
+      </otherwise>
+    </choice>
+    <!-- [STUDIO:"test email"]<flow-ref doc:name="test email" doc:id="4ffbae89-fc57-4668-9ad1-463a8432c0ca" name="testsendemail"/> [STUDIO] -->
+    <set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10; APIName: &quot;sapi-salesforce-core-hq&quot;,&#10; APIPhase: &quot;phase 3.0&quot;,&#10; DateTime: now() &gt;&gt; &quot;Europe/Paris&quot;,&#10; ReadSecuredProperty: vars.securedpropvalue,&#10; CheckConnectionSalesforce: vars.connectionstatus,&#10; Env: Mule::p('mule.env'),&#10; Action: vars.eventQueryParams.action,&#10; GlobalConfig: vars.globalconfigvariable&#10;}]" doc:name="Set Payload" doc:id="fa541bc4-dcad-4e49-9d9e-4e050707551a"/>
+    <logger level="INFO" doc:name="End BMS Check" doc:id="7dcca212-6f30-49e5-a4c2-1c076dfd586c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End BMS Check&quot; &#10;}]"/>
+  </flow>
+  <flow name="bmscheckFlow_readsecuredproperty" doc:id="02e891f9-15af-4981-b6c7-625f50ded664">
+    <set-variable value="#[Mule::p(&quot;secure::sapi.salesforceCore.config.appname&quot;)]" doc:name="Set Variable" doc:id="46fd67e7-7591-4b97-96b8-069164ee0447" variableName="securedpropvalue"/>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="3d5e7634-b67f-4216-9de3-b615154ce843">
+        <set-variable value="#[&quot;ERROR&quot;]" doc:name="Set Variable" doc:id="344012c3-0ee4-4f6f-b35f-bbeea1c64561" variableName="securedpropvalue"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <flow name="bmscheckFlow_testConnection" doc:id="bb644315-138d-4e9b-bf7e-9a86cd6d2188">
+    <salesforce:query doc:name="Test Salesforce" doc:id="b9d47043-ab99-4909-be5d-130f73d55864" config-ref="Salesforce_Generic_Config">
+      <salesforce:salesforce-query><![CDATA[SELECT count() FROM Contact]]></salesforce:salesforce-query>
+    </salesforce:query>
+    <set-variable value="#[&quot;OK&quot;]" doc:name="Set Variable" doc:id="f67c62e8-4345-4156-ab3e-911cf77f45a5" variableName="connectionstatus"/>
+    <error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="6225439b-b2b0-4435-a75a-8d0bd52522cc">
+        <set-variable value="#[&quot;ERROR&quot;]" doc:name="Set Variable" doc:id="da035b48-d6d8-4bf2-bbf2-7f0905260f96" variableName="connectionstatus"/>
+        <logger level="ERROR" doc:name="Log error description" doc:id="d90b9bec-2da3-4f9f-8a87-4108d4396b13" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]"/>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <sub-flow name="testsendemail" doc:id="513eca7c-9576-44c6-8104-28f0564d6ec7">
+    <set-variable value="N/A" doc:name="intId" doc:id="2afc335f-bc10-4c2e-8310-cc4d087293f0" variableName="intId"/>
+    <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [BMS Check] [INFO]&quot;]" doc:name="email subject" doc:id="26e96ef9-d773-4eba-add2-f2fa1b98d7f5" variableName="emailSubject"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.sendemailDefault.FromAddress]" doc:name="email from address" doc:id="e5f0a5db-4b39-44b7-b3db-1caa60eb0b76" variableName="fromAddress"/>
+    <set-variable value="#[vars.globalconfigvariable.Notifications.sendemailDefault.ToAddress splitBy(';')]" doc:name="email to address" doc:id="7820f5f8-264f-4bf1-a1eb-b45b3158d63d" variableName="toAddress"/>
+    <set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{}]" doc:name="attachment file" doc:id="d891b6ed-f181-4787-adbd-aa7d2427e7db" variableName="emailAttachment"/>
+    <set-variable value="file.txt" doc:name="attachment name" doc:id="d21bd8a5-53a3-43e8-a7b4-8ff8501ad12f" variableName="attachmentName"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; notificationCategory: &quot;INFO&quot;,&#10; integrationId: vars.intId default &quot;&quot;,&#10; integrationAction: &quot;BMS check test email from sapi-salesforce&quot;,&#10; messageInfo: &quot;No information&quot;,&#10; messageDetails: (error.description default &quot;&quot;),&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&#10; &lt;br&gt;&quot;,&#10; fileName:  &quot;/sapi-salesforce-core-hq/src/main/mule/checks/bmscheck.xml&quot;,&#10; messageUniqueId: &quot;31e98976-561e-4375-9ef1-a8a47b892ce0&quot;&#10;}]" doc:name="email content details" doc:id="d8673473-3bff-4667-b0f7-d2642f00672c" variableName="emailContentDetails"/>
+    <ee:transform doc:name="create email body" doc:id="c64f1677-2ab1-417f-891a-0a1c0e0a642c">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable resource="dwl/mapping/convert_emailbody.dwl" variableName="emailContent"/>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="send email" doc:id="02f2dad4-1e1e-4882-9411-07fea43f75c7" name="sendEmail"/>
+  </sub-flow>
+</mule>

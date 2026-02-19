@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	<sub-flow name="item-price-one-to-gsm-status-update" doc:id="240ce3dc-b746-4db8-bda8-09146b1f0692" >
+		<logger level="INFO" doc:name="start one to gsm status update" doc:id="1aea3959-27f2-4ca8-81da-679d6fdd0dce" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start gsm status update for 1043&quot;&#10;}]"/>
+		<set-variable value="#[payload]" doc:name="set orginal payload" doc:id="186367dc-cfb8-4e4e-9f30-3d7fc91b2add" variableName="orginalPayload" />
+		<set-variable value='#[vars.wdseqid default ((payload.files[0].name splitBy "__")[-2])]' doc:name="set batch id" doc:id="76820320-2c93-423b-b89a-ee016b4e3588" variableName="batchId" />
+		<set-variable value="#[vars.orginalPayload.files[0].filefromONE]" doc:name="set file name" doc:id="5b1e04f9-881e-44e1-9d69-e62d95123111" variableName="fileName" />
+		<sftp:read doc:name="read file" doc:id="1b1e5b39-9ceb-41e5-8def-580472fc24ed" config-ref="Workday_SFTP" path="#[Mule::p('onenetwork.outputresults') ++ &quot;/&quot; ++ vars.fileName]" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;read(payload, "application/csv")]' doc:name="convert payload to json format" doc:id="da21cd3f-9f61-49af-88b5-68a076c35961" variableName="convertedData" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;(vars.orginalPayload.files filter ($.statusfromONE != "success"))]' doc:name="failed records" doc:id="9b5d3064-3879-429e-a4b9-c6794b92770f" variableName="failedRecords" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;  batchId: vars.batchId,&#10;  intId: Mule::p('integrationId.itemPriceUpdate.1043'),&#10;}]" doc:name="query params for gsm outbound status" doc:id="53b63089-a09a-4b82-b057-ae84979bb48b" variableName="queryParams" />
+		<choice doc:name="Choice" doc:id="9929554e-46c0-4f24-9e5a-a8fddfdad9a1" >
+			<when expression='#[sizeOf(vars.failedRecords) &gt; 0]'>
+				<logger level="INFO" doc:name="contain failed records" doc:id="57a6174c-361e-49b3-80de-3c1526c263dc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;GSM status update for 1043 contain failed records&quot;&#10;}]"/>
+				<set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.convertedData]" doc:name="email attachment" doc:id="31e46a8b-727e-49be-958f-cae15cb76a27" variableName="emailAttachment" />
+			<set-variable value="#[vars.fileName]" doc:name="attachment name" doc:id="531e0416-5447-4fc2-9991-cd3c6652e4b3" variableName="attachmentName"/>
+				<ee:transform doc:name="payload for outbound status" doc:id="150bf545-04e7-45f5-af58-f854bfc4b073">
+					<ee:message>
+						<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20250722 - snehith pabba -  initial file draft for INT-1043
+*/
+output application/json
+---
+{
+	"items": vars.convertedData map (
+           { 
+           "managingEntName": $."Managing Ent Name",
+		   "status": "F",
+		   "itemName": $."Item Name",
+		   "errorMessage" : ($."Error Description")
+		   })
+}]]></ee:set-payload>
+
+					</ee:message>
+					<ee:variables>
+					
+</ee:variables>
+				</ee:transform>
+		<flow-ref doc:name="email trigger" doc:id="77f5dfe7-3d89-4d88-a14a-976b1dc4cb62" name="email-trigger-item-price-update-subflow" />
+		<flow-ref doc:name="call sapi-outbound-status" doc:id="43537049-eb81-4499-95a4-993f9ef56803" name="request-sapi-gsm-genericoutboundstatus" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no failed records" doc:id="a9f8bdb4-1e92-498c-9c0f-148f82f58efb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End GSM status update for 1043 with no error records&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="payload for outbound status" doc:id="4eaf6b6c-a49e-464f-94d9-48049c328fd5">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20250722 - snehith pabba -  initial file draft for INT-1043
+*/
+output application/json
+---
+{
+	"items": vars.convertedData map (
+           { 
+           "managingEntName": $."Managing Ent Name",
+		   "status": "P"
+		   })
+}]]></ee:set-payload>
+
+					</ee:message>
+					<ee:variables>
+					
+</ee:variables>
+				</ee:transform>
+		<flow-ref doc:name="call sapi-outbound-status" doc:id="3fe589db-54e5-48cb-adf9-9e4daf9452c4" name="request-sapi-gsm-genericoutboundstatus" />
+		<logger level="INFO" doc:name="end gsm status update" doc:id="2fb91aee-4533-4781-8812-384a1cbe0e4b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End gsm status update for 1043&quot;&#10;}]"/>
+	</sub-flow>
+</mule>

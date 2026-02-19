@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="generic-file-decrypt-and-report" doc:id="be19227d-ecd5-4fd1-964f-a3010d864331" doc:description="flow is documented">
+		<logger level="INFO" doc:name="Start One Network Generic File Decrypt and Report" doc:id="7ffb52fe-a8f4-43d2-9d3f-de3872094653" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start One Network Generic File Decrypt and Report&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Start File Decrypt" doc:id="13fe387f-126e-44bd-9809-3f32c57691b6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start File Decrypt&quot; &#10;}]" />
+		<crypto:pgp-decrypt doc:name="Pgp file content decrypt" doc:id="8de46e88-485e-4b5f-9a2e-d62fa199ff6f" config-ref="Crypto_Pgp" outputMimeType="application/csv">
+		</crypto:pgp-decrypt>
+		<set-payload value="#[payload]" doc:name="Manage quotes and carriage return in data " doc:id="f27502a8-5a4f-49e4-bc9c-34887854d97c" mimeType='application/csv; escape="\"\""'/>
+		<set-variable value="#[payload]" doc:name="Set savepayloadforemailfromdecrypt" doc:id="12fef885-aa47-4fd7-99a6-d7950b6c2c93" variableName="savepayloadforemailfromdecrypt"/>
+		<ee:transform doc:name="Save file content in base64" doc:id="472f28d9-ade5-4d5d-9292-6a4eb99b415c" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="filecontentbase64" ><![CDATA[%dw 2.0
+import dw::core::Binaries
+output text/plain
+---
+Binaries::toBase64(write(payload, "application/csv"))
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="DEBUG" doc:name="End File Decrypt" doc:id="076e2f8f-9322-4036-a566-f5a1ccb19eca" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End File Decrypt&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Start Report Construction" doc:id="1fcaee08-4662-4178-ac18-2be9701d9eaa" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Report Construction&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="6b22de00-ca62-4d4c-b6db-5998f46061b0" >
+			<when expression="#[vars.fileStatus == 'S']">
+				<ee:transform doc:name="Action" doc:id="e1dcdfb3-a3b1-4672-8733-c489414d1aae" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="action" ><![CDATA[%dw 2.0
+output application/json
+---
+if((vars.fileName contains(Mule::p("filenamePattern.cancelPrLine")))==true and (vars.fileName contains(Mule::p("filenamePattern.cancelPrLineVerb")))==true) Mule::p("action.purchaserequisition.cancelprline")
+else
+if(vars.fileName contains(Mule::p("filenamePattern.approvePr"))) Mule::p("action.purchaserequisition.approveprline")
+else
+if((vars.fileName contains(Mule::p("filenamePattern.revisePr")))==true and (vars.fileName contains(Mule::p("filenamePattern.revisePrVerb")))==true) Mule::p("action.purchaserequisition.reviseprline")
+else
+if((vars.fileName contains(Mule::p("filenamePattern.cancelPo")))==true and (vars.fileName contains(Mule::p("filenamePattern.cancelPoVerb")))==true) Mule::p("action.purchaseorder.cancelPo")
+else
+if(vars.fileName contains(Mule::p("filenamePattern.createrevisePo"))) Mule::p("action.purchaseorder.createrevisePo")
+else
+""
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Transform Message" doc:id="928ad953-9470-4ed1-9584-28779fedc439" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+[
+  [
+    {
+    "status_flag": vars.fileStatus,
+    "p_action":    vars.action,
+    "run_id":      vars.runId,
+    "file_name":   vars.fileName
+    }
+  ],
+  {
+    "FILE_CONTENT": vars.filecontentbase64
+  }
+]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:dynamic-evaluate doc:name="Report Construction" doc:id="04657fe2-ad62-4871-9602-e6c638dd6b21" expression="#[vars.mappingLogic]" />
+				<ee:transform doc:name="Transform Message" doc:id="4bfb382a-8d12-439a-bffb-a39f60530eaf" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+[payload] ++
+[{
+ "FILE_CONTENT": vars.filecontentbase64
+}]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+		<logger level="DEBUG" doc:name="End Report Construction" doc:id="05a8717d-f6bc-42ea-85f8-5e9203bf013d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Report Construction&quot; &#10;}]" />
+		<logger level="DEBUG" doc:name="End One Network Generic File Decrypt and Report" doc:id="a88b6bdc-9702-469a-96b3-b993d963da61" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End One Network Generic File Decrypt and Report&quot; &#10;}]" />
+	</sub-flow>
+</mule>

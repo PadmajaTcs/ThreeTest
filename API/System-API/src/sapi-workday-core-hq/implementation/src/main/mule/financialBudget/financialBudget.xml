@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<!-- [STUDIO:"financial-budget-flow"]<sub-flow name="financial-budget-flow" doc:id="31718180-1452-4c86-a5e0-f909ea3a3449" >
+		<logger level="INFO" doc:name="Start budget flow logger" doc:id="349367cb-338e-42f8-89cb-fb535ee9597f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start financial budget flow logger&quot; &#10;}&#93;" />
+		<ee:transform doc:name="budget mapping" doc:id="81d969db-60a2-4277-bf04-4f379b90efc2" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="budgetMapping" ><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+if (payload.CreatedDate[0&#93; == payload.LastModifiedDate[0&#93;) readUrl('classpath://dwl/mapping/budget/budget.dwl', 'text/plain')
+else readUrl('classpath://dwl/mapping/budget/budgetAmendment.dwl', 'text/plain')&#93;&#93;></ee:set-variable>
+				<ee:set-variable variableName="data" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:dynamic-evaluate doc:name="Dynamic Evaluate" doc:id="307afe83-e038-4456-b66b-90f918446b32" expression="#[vars.budgetMapping&#93;"/>
+		<logger level="INFO" doc:name="Before budget workday call" doc:id="d38647bc-00b5-4ed2-b703-33b1daa8cd3f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before budget workday call &quot; ++ &quot;. Url: https://${workday.host}. Parameters: basePath - ${workday.financialBudget.budgetPlan.path}, username - ${workday.financialBudget.budgetPlan.username}&quot; &#10;}&#93;" />
+		<http:request method="POST" doc:name="budget workday call" doc:id="ef355349-9185-4039-96d6-988e81640d92" path="${workday.financialBudget.budgetPlan.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" config-ref="Budget_Workday_HTTP_Request_configuration"/>
+		<logger level="INFO" doc:name="After budget workday call" doc:id="72160d1c-c6b7-470b-9f04-c0739185a0de" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After budget Amendment workday call&quot; &#10;}&#93;" />
+		<choice doc:name="Choice to check recordType" doc:id="86303ff5-cc70-41d0-ba71-44c5ec46fd91" >
+			<when expression='#[vars.data.SPM_PlannedCost__r.SPM_PlanningElement__r.RecordType.Name[0&#93; == "Position"&#93;'>
+				<logger level="INFO" doc:name="Before cost allocation workday call" doc:id="06c93373-341f-47d8-b0b7-dced7f24a6e8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before cost allocation workday call &quot; ++ &quot;. Url: https://${workday.host}. Parameters: basePath - ${workday.financialBudget.costAllocation.path}, username - ${workday.financialBudget.costAllocation.username}&quot; &#10;}&#93;" />
+				<ee:transform doc:name="Transform cost allocation" doc:id="743a0635-5677-4830-bbd0-671d069a5e84">
+					<ee:message>
+						<ee:set-payload resource="dwl/mapping/budget/costAllocation.dwl" />
+					</ee:message>
+				</ee:transform>
+				<http:request method="POST" doc:name="Cost allocation workday call" doc:id="54d75c72-4fbf-4314-b29c-509d2819025e" path="${workday.financialBudget.costAllocation.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" config-ref="Budget_Workday_HTTP_Request_configuration"/>
+				<logger level="INFO" doc:name="After cost allocation workday call" doc:id="6e2377e9-a83f-47b3-81a8-f73ce2502193" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After cost allocation workday call&quot; &#10;}&#93;" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Default flow logger" doc:id="8a4aaba4-72f0-4b3e-86ae-641ab95fe234" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;RecordType name is not Position. @RecordTypeName=&quot; ++ vars.data.SPM_PlannedCost__r.SPM_PlanningElement__r.RecordType.Name[0&#93; &#10;}&#93;" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Transform to JSON" doc:id="e2731220-17a3-480a-af31-d90c784012a3" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow> [STUDIO] -->
+</mule>

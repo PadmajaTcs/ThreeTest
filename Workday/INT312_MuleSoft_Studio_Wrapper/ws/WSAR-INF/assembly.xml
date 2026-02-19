@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.15">
+        <cc:workday-in id="StartHere" routes-to="AsyncMediation">
+            <cc:integration-system name="INT312 MuleSoft Studio Wrapper">
+        <cloud:param name="MuleSoft API Endpoint">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:param name="Correlation ID ">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:param name="Content-Type">
+          <cloud:type>
+            <cloud:simple-type>text</cloud:simple-type>
+          </cloud:type>
+          <cloud:default/>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT312_MuleSoft_Studio_Wrapper-AMS">
+          <cloud:attribute name="Azure Client ID">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Azure Client Secret">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>display-as-password</cloud:display-option>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="MuleSoft Client ID">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="MuleSoft Client Secret">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>display-as-password</cloud:display-option>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Azure Token Endpoint">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Azure Scope">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:http-out id="HttpOut" endpoint="@{props['pAzureTokenEndpoint']}" http-method="POST"/>
+        <cc:sync-mediation id="SyncMediation" routes-to="HttpOut" handle-downstream-errors="false">
+            <cc:request-steps>
+                <cc:write id="Write" output-mimetype="application/x-www-form-urlencoded">
+                    <cc:message>
+                        <cc:text>grant_type=client_credentials&amp;client_id= @{props['pAzureClientID']}&amp;client_secret=@{props['pAzureClientSecret']}&amp;scope=@{props['pAzureScope']}</cc:text>
+                    </cc:message>
+                </cc:write>
+                <cc:set-headers id="SetHeaders"><cc:remove-headers/><cc:add-headers>
+    <cc:add-header name="Content-Type" value="application/x-www-form-urlencoded"/>
+</cc:add-headers></cc:set-headers>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:cloud-log id="CloudLog" level="info" message="Access token retrieved" message-details="@{props['pAccessToken']}"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['pAccessToken'] = json.stringAtJsonPath('$.access_token', parts[0])</cc:expression>
+                </cc:eval>
+            </cc:response-steps>
+            <cc:send-error id="SendError00" routes-to="PutIntegrationMessage00"/>
+        </cc:sync-mediation>
+        <cc:local-in id="GetAccessTokenIn" routes-to="SyncMediation"/>
+        <cc:http-out id="HttpOut0" store-message="both" routes-response-to="AsyncMediation1" endpoint="@{props['pMuleSoftAPIEndpoint']}" connect-timeout="300000" error-as-response="true" http-method="POST" response-timeout="300000">
+            <cc:https-properties truststore-file="IWS312_truststore_2024.jks"/>
+        </cc:http-out>
+        <cc:local-in id="PostRequestIn" routes-to="AsyncMediation2"/>
+        <cc:local-out id="GetAccessTokenOut" store-message="none" routes-response-to="PostRequestOut" endpoint="vm://INT312_MuleSoft_Studio_Wrapper/GetAccessTokenIn"/>
+        <cc:local-out id="PostRequestOut" store-message="none" routes-response-to="AsyncMediation3" endpoint="vm://INT312_MuleSoft_Studio_Wrapper/PostRequestIn"/>
+        <cc:local-out id="PutIntegrationMessage" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Deliverable response.json created'"/><cc:set name="is.document.deliverable" value="'true'"/><cc:set name="is.document.variable.name" value="'vResponseData'"/></cc:local-out>
+        <cc:local-out id="GetEventDocuments" routes-response-to="Route" endpoint="vm://wcc/GetEventDocuments"><cc:set name="ie.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/></cc:local-out>
+        <cc:route id="Route">
+            <cc:doc-iterator labels="Deliverable" variable-name="vInboundPayload"/>
+            <cc:sub-route name="SubRoute" routes-to="GetAccessTokenOut"/>
+        </cc:route>
+        <cc:async-mediation id="AsyncMediation" routes-to="GetEventDocuments">
+            <cc:steps>
+                <cc:eval id="IAs">
+                    <cc:expression>props['pAzureClientID'] = intsys.getAttribute('Azure Client ID')</cc:expression>
+                    <cc:expression>props['pAzureClientSecret'] = intsys.getAttribute('Azure Client Secret')</cc:expression>
+                    <cc:expression>props['pMuleSoftClientID'] = intsys.getAttribute('MuleSoft Client ID')</cc:expression>
+                    <cc:expression>props['pMuleSoftClientSecret'] = intsys.getAttribute('MuleSoft Client Secret')</cc:expression>
+                    <cc:expression>props['pAzureTokenEndpoint'] = intsys.getAttribute('Azure Token Endpoint')</cc:expression>
+                    <cc:expression>props['pAzureScope'] = intsys.getAttribute('Azure Scope')</cc:expression>
+                </cc:eval>
+                <cc:eval id="LPs">
+                    <cc:expression>props['pMuleSoftAPIEndpoint'] = lp.getSimpleData('MuleSoft API Endpoint')</cc:expression>
+                    <cc:expression>props['pWID'] = lp.getSimpleData('Correlation ID')</cc:expression>
+                    <cc:expression>props['pContentType'] = lp.getSimpleData('Content-Type')</cc:expression>
+                </cc:eval>
+                <cc:cloud-log id="CloudLog" level="info" message="Integration attributes and launch parameters initalized"/>
+            </cc:steps>
+            <cc:send-error id="SendError0" routes-to="PutIntegrationMessage0"/>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage0" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'ERROR'"/><cc:set name="is.message.summary" value="'Error in Attribute and LP Initialization'"/><cc:set name="is.message.detail" value="context.errorMessage"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage00" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error in Token Swimlane'"/>
+            <cc:set name="is.message.detail" value="context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="PutIntegrationMessage000" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error during API call to MuleSoft'"/>
+            <cc:set name="is.message.detail" value="'Local: ' + context.errorMessage.replaceAll('[^A-Za-z0-9_]','')"/>
+        </cc:local-out>
+        <cc:async-mediation id="TestXML">
+            <cc:steps>
+                <cc:write id="Write" output="variable" output-variable="vInboundPayload">
+                    <cc:message>
+                        <cc:static-file input-file="INT022_Sample.xml"/>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="TestJSON">
+            <cc:steps>
+                <cc:write id="Write" output="variable" output-variable="vInboundPayload">
+                    <cc:message>
+                        <cc:static-file input-file="INT128_Sample.json"/>
+                    </cc:message>
+                </cc:write></cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation0" routes-to="PutIntegrationMessage000">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders" clear-all="true"><cc:remove-headers/><cc:add-headers/></cc:set-headers>
+                <cc:cloud-log id="CloudLog" level="error" message="Error during API call to MuleSoft" message-details="@{context.errorMessage}" output-file-type="HTML"/></cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation1" routes-to="PutIntegrationMessage">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders" clear-all="true"/>
+                <cc:store id="Store" output="variable" output-mimetype="application/json" output-variable="vResponseData" input="message" createDocumentReference="false" title="response.json"/>
+                <cc:cloud-log id="CloudLog" level="info" message="API call successfull and response stored"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="AsyncMediation00"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation2" routes-to="HttpOut0" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="vInboundPayload"/>
+                <cc:eval id="Eval">
+                    <cc:expression>parts[0].setMimeType(props['pContentType'])</cc:expression>
+                </cc:eval>
+                <cc:set-headers id="SetHeaders" clear-all="true">
+                    <cc:remove-headers/>
+                    <cc:add-headers>
+                        <cc:add-header name="client_id" value="@{props['pMuleSoftClientID']}"/>
+                        <cc:add-header name="client_secret" value="@{props['pMuleSoftClientSecret']}"/>
+                        <cc:add-header name="x-correlation-id" value="@{props['pWID']}"/>
+                        <cc:add-header name="Authorization" value="Bearer @{props['pAccessToken']}"/>
+                    </cc:add-headers>
+                </cc:set-headers></cc:steps>
+            <cc:send-error id="SendError" routes-to="AsyncMediation0"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation3">
+            <cc:steps>
+                <cc:store id="Store" input="variable" input-variable="cloud-log-content" createDocumentReference="true" summary="'Cloud log output created'" title="cloud_log.html"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation00" routes-to="PutIntegrationMessage0000">
+            <cc:steps>
+                <cc:set-headers id="SetHeaders" clear-all="true"/>
+                <cc:cloud-log id="CloudLog" level="error" message="Error during API call to MuleSoft" message-details="@{context.errorMessage}" output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessage0000" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Error during API call to MuleSoft'"/>
+            <cc:set name="is.message.detail" value="'Local: ' + context.errorMessage"/>
+        </cc:local-out>
+	</cc:assembly>
+
+</beans>

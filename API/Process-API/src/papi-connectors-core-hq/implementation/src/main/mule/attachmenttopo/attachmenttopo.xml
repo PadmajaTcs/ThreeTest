@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd">
+	<sub-flow name="attachmenttopo" doc:id="326c9174-d3ef-41cf-99e7-f9ba920befc4" >
+		<logger level="INFO" doc:name="start attachment to PO" doc:id="a68b93e5-520d-48c7-94aa-ac1af6a6c0a5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Attachment to PO papi&quot; &#10;}]" />
+		<try doc:name="Try" doc:id="315d67bd-525c-46cd-b240-ca25fe7e3f06" >
+			<ee:transform doc:name="fileName" doc:id="9118b2a7-6366-4659-a689-c11d68d72068">
+			<ee:message>
+			</ee:message>
+			<ee:variables>			
+				<ee:set-variable variableName="fileName"><![CDATA[%dw 2.0
+output application/java
+---
+payload.shipToCountryAlpha3 ++ "-WHODeliveryInstructions.pdf"]]></ee:set-variable>
+				<ee:set-variable variableName="request"><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+			<sftp:read doc:name="read file data" doc:id="c109cfa6-e3cd-4792-adb8-402c3ba8c9cb" config-ref="Workday_SFTP_AttachmentToPO" path='#[p("workday.attachmenttopo.sftp.inputPath") ++ "/" ++ vars.fileName]' />
+			<ee:transform doc:name="request" doc:id="82b80cbc-1e65-40dc-b46a-01fa3c2df123">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Binaries
+---
+{
+	purchaseOrder: vars.request.purchaseOrder,
+	attachmentCategory: vars.request.attachmentCategory,
+	fileName: vars.fileName,
+	comment: "",
+	external: "true",
+	content: toBase64(payload as Binary)
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+			<flow-ref doc:name="workday attachment to po" doc:id="308f56d4-b297-4032-8cf3-9f8e95d4bcea" name="request-sapi-workday-attachmenttopo" />
+			<error-handler >
+				<on-error-continue enableNotifications="false" logException="false" doc:name="On Error Continue" doc:id="b8d05c6a-186b-4328-96c1-6fdb8ec1c32c">
+					<ee:transform doc:name="error" doc:id="2e197f2a-5c86-4a95-acd8-fc52e4b38a80" >
+						<ee:message >
+						</ee:message>
+						<ee:variables >
+							<ee:set-variable variableName="error" ><![CDATA[%dw 2.0
+output application/java
+var errorDescription = error.errorMessage.payload..faultstring[0] default error.errorMessage.payload..message[-1] default error.description
+---
+errorDescription]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+			</on-error-continue>
+			</error-handler>
+		</try>
+		<try doc:name="Try" doc:id="8f79eaf3-7385-43e7-aacc-271ff3603c3b" >
+			<ee:transform doc:name="request" doc:id="d1695cb0-f28f-4e07-8a5d-936c0cf7b4c8" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+---
+[{
+	"integrationId": "490-1",
+	"eventWid": vars.request.eventWID,
+	"gsmStatus": if (isEmpty(vars.error)) "1" else "2",
+	"comment": vars.error,
+	"poNumber": vars.request.purchaseOrder
+}]]]></ee:set-payload>
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="queryParams" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	intId: "490-1", 
+	transactionName: "attachmenttopo"
+}]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<flow-ref doc:name="workday todo" doc:id="bb7f7890-2aed-4fbb-9294-36a9c53dd300" name="request-sapi-workday-todo" />
+			<choice doc:name="Choice" doc:id="6e2b14d9-077a-4f18-a322-dcd35a618f40" >
+				<when expression='#[isEmpty(vars.error) and (payload[0].bpUpdateStatus == "1")]'>
+					<ee:transform doc:name="response" doc:id="fe092036-6345-4dc9-a70e-59aded07570a">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	message: "SUCCESS"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+				</when>
+				<otherwise >
+					<ee:transform doc:name="error" doc:id="aa6d350f-60cf-4461-98bb-5d8d465c7897">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="error"><![CDATA[%dw 2.0
+output application/java
+---
+(vars.error default "") ++ " | " ++ (payload[0].comment default "")]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<flow-ref doc:name="email-attachmenttopo" doc:id="8694c000-cb7a-4b10-a366-aca4c7141260" name="email-attachmenttopo" />
+				</otherwise>
+			</choice>
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b470cac4-b8ac-4e2c-819a-d6d63c8b2751">
+					<flow-ref doc:name="email-attachmenttopo" doc:id="9c51fcc5-4e6e-4edf-82f2-f3080d39f774" name="email-attachmenttopo" />
+				</on-error-continue>				
+			</error-handler>
+		</try>
+		<logger level="INFO" doc:name="end attachment to PO" doc:id="c62c2d16-f623-4148-ba4e-29c75dd6586b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Attachment to PO papi&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="email-attachmenttopo" doc:id="16d21f4f-86b8-4c96-a377-5cd6806af56f" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;][490-1] [Delivery instructions for PO] [Error]&quot;]" doc:name="email subject" doc:id="bf918fdb-800e-48bf-83f0-a1b2b9499888" variableName="emailSubject" />
+		<set-variable value='${email.attachmenttopo.fromAddress}' doc:name="email from address" doc:id="e1294ab9-4d65-4e69-a98e-be2733b44e6d" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.Workday.attachmenttopo default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="1627ba65-d02a-4b1d-bb0e-d0cb4b56a880" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="1c171a58-9f69-4571-8e54-39136d691ae0" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentDetails" ><![CDATA[%dw 2.0
+output application/json
+var errorDescription = vars.error default error.errorMessage.payload..faultstring[0] default error.errorMessage.payload..message[-1] default error.description
+---
+{
+	notificationCategory: "Error",
+	integrationId: "490-1",
+	integrationAction: "Delivery instructions for PO",
+	messageInfo: "Job has been failed with errors",
+	messageDetails: (errorDescription default ""),
+	transactionDetails: "<strong><u>Transaction details</u>: </strong><br>" 
+	 ++ "<br>PO Number: " ++ (vars.request.purchaseOrder default ""),
+	fileName: "/papi-connectors-core-hq/implementation/src/main/mule/attachmenttopo/attachmenttopo.xml",
+	messageUniqueId: correlationId
+}]]></ee:set-variable>
+			
+
+</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="190c1c0b-538c-418f-ba47-e7c67e4b5e86" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			
+</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="26143e2c-92ae-44eb-8fab-bd732f13ebf8" name="sendEmail" />
+		<ee:transform doc:name="response" doc:id="3174e053-3a2c-4c38-b596-1f6a074cad35" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	message: vars.emailContentDetails.messageDetails
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+			
+	</sub-flow>
+</mule>

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+	<flow name="clearcheckclearanceFlow" doc:id="f0047b69-a686-4c6c-86f8-716ed0c5cd98" >
+		<set-variable value="#[payload]" doc:name="OriginalPayload" doc:id="94ccc34e-70fd-40a2-a387-094dd73bffd7" variableName="originalPayload"/>
+		<flow-ref doc:name="gettoken" doc:id="965fa746-7947-4a88-81f0-e2b43d9a88ac" name="gettokenFlow"/>
+		<ee:transform doc:name="ClearCheckClearanceRequest asd" doc:id="f0eb00ba-186d-4df8-aa23-96fbf8927ff3" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20230512 - Blagojche Rajchinoski: 
+ * 20240119 - Jerome Carton - The token is stored directly in the variable storeOauthToken
+ * 20241025 - Jerome Carton - For some countries,  LastName is not a mandatory field in Workday.  Please default empty LastName to "-"
+ * 20241028 - Jerome Carton - the fixed was not applied to SearchCriteria. Now it is fixed
+ */
+var myoriginalPayload = vars.originalPayload
+//var myoriginalPayload = payload
+---
+{
+	"token": vars.storeOauthToken,
+    //"payload": vars.originalPayload
+	"payload": myoriginalPayload update {
+        case .EndUser.LastName -> if(isEmpty(myoriginalPayload.EndUser.LastName)) "-" else myoriginalPayload.EndUser.LastName
+        case .SearchCriteria.LastName -> if(isEmpty(myoriginalPayload.SearchCriteria.LastName)) "-" else myoriginalPayload.SearchCriteria.LastName
+        }
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Logger" doc:id="3179c6f3-7b97-46ad-972b-6a29f97f1efb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': payload.payload default &quot;&quot;,&#10;'message': &quot;Check payload that should contain what is sent to Clearcheck&quot;&#10;}]"/>
+		<http:request method="POST" doc:name="ClearCheckClearanceHttpRequest" doc:id="bdac2747-4f0b-447c-be09-0b8b35ecd503" config-ref="ClearCheck_HTTP_Request_configuration" path="${clearcheck.clearcheckclearance.path}">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[payload.payload]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Bearer " ++ payload.token
+}]]]></http:headers>
+		</http:request>
+	</flow>
+</mule>

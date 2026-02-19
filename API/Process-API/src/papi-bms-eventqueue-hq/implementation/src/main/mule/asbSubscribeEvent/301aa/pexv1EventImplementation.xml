@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd">
+	<flow name="pexv1-event-implementation-flow" doc:id="96f45c85-2828-4ac2-a729-135677554435" >
+		<azure-service-bus-messaging:message-listener ackMode="MANUAL" destinationName="${azureServiceBusQueues.301aa.pexv1}" doc:name="pexv1 event queue listener" doc:id="f591c32c-8b2e-44bb-9cb7-b59e7e442ea9" config-ref="Azure_Service_Bus_Config" prefetchCount="${azureServiceBusQueues.301aa.preFetchCount}" numberOfConsumers="${azureServiceBusQueues.301aa.consumerCount}" bufferedMode="false" outputMimeType="application/json">
+			<reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}" />
+		</azure-service-bus-messaging:message-listener>
+		<logger level="INFO" doc:name="start logger" doc:id="7a69cc73-a7ce-4e83-a60c-1ed86662719f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Start 301-AA+ PEXV1 Process&quot;&#10;}]" />
+		<ee:transform doc:name="read global property and set a variable" doc:id="bf024231-684e-4502-a576-eb934d50c23c">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[attributes.lockToken]" doc:name="message lock token id" doc:id="5a0fd585-6e34-4082-a856-bef633da4f1c" variableName="lockToken"/>
+		<set-variable value="#[payload]" doc:name="initial payload" doc:id="2ec20b60-750e-421d-8191-833b4c2ccf1e" variableName="originalPayload" />
+		<set-variable value="#[vars.originalPayload.facts.id]" doc:name="travel request id" doc:id="f5069b1f-9449-4449-8dd8-48d7c561f827" variableName="travelRequestId" />
+		<set-variable value='${integrationId.301aa}' doc:name="integration id" doc:id="b6b8b4dd-2172-4c9f-801d-36ae6c5dd9b9" variableName="intId" />
+		<flow-ref doc:name="get concur travel request details" doc:id="6d6f9193-87c7-4af7-ae4c-9d00247d7177" target="travelRequestDetails" name="request-sapi-sapconcur-get-travelrequest-by-id"/>
+		<choice doc:name="travel request approved amount greater than 0?" doc:id="ac55998c-2694-45ae-874a-b9282afdb3c8" >
+			<when expression="#[vars.travelRequestDetails.totalApprovedAmount.value &gt; 0]">
+				<set-variable value="#[vars.travelRequestDetails.owner.id]" doc:name="user id" doc:id="3e736399-95ac-4f7b-9d0c-2e8126d5e286" variableName="userId"/>
+				<flow-ref doc:name="get concur spend user details" doc:id="df6ec75e-2364-4d37-a37a-144f9d31d4b6" name="request-sapi-sapconcur-get-spenduser" target="spendUserDetails" />
+				<set-variable value='#[output application/json&#10;var derivedvalue = vars.spendUserDetails."urn:ietf:params:scim:schemas:extension:spend:2.0:User".customData filter ($.id contains "orgunit3")&#10;---&#10;derivedvalue[0].syncGuid]' doc:name="expenditure org code" doc:id="8b38802a-33f2-4b3c-b379-d86d1241b3e9" variableName="listId"/>
+				<flow-ref doc:name="get expenditure org value" doc:id="cc21cec4-2504-4911-bf6e-47fb1c59358e" name="request-sapi-sapconcur-get-listitem-details" target="expenditureOrg" targetValue="#[payload.value]"/>
+				<flow-ref doc:name="get travel request expenses" doc:id="b8757810-5254-4406-8209-7d5aad0a9735" name="request-sapi-sapconcur-get-travelrequest-expenses" target="expenseDetails" />
+				<set-variable value='#[output application/json&#10;---&#10;if &#10;((vars.travelRequestDetails.custom8.code == "Duty Travel") or &#10;(vars.travelRequestDetails.custom8.code == "Conference Staff Travel")) "518-Travel" &#10;else &#10;if (vars.travelRequestDetails.custom8.code == "Study Visit") "516-Fellowships, GEA" &#10;else&#10;"503-Staff Costs: Supplementary"]' doc:name="expenditure type" doc:id="e22d5793-b0e4-4c65-a846-cd2d14bba064" variableName="expenditureType"/>
+				<set-variable value='#[output application/json&#10;---&#10;vars.travelRequestDetails.startDate as Date {format: "yyyy-MM-dd"} as String {format: "dd-MMM-yyyy"}]' doc:name="travel start date" doc:id="25899cf7-ae54-4bfe-9394-09f4456c3472" variableName="travelStartDate"/>
+				<ee:transform doc:name="build fund check request payload" doc:id="92c4c811-a4bc-4716-8c42-dcd0cc7714c7" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable resource="dwl/mapping/concurPurchaseOrder/301aa_fundcheck_input_payload.dwl" variableName="fundCheckRequestPayload" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="get gsm fund check status" doc:id="a7e87f5e-7e0d-46f2-935c-eb529ebc3dd7" name="request-sapi-gsm-generic-fundcheck" target="fundCheckResponse" />
+				<choice doc:name="fund check status pass?" doc:id="a3b88846-c2f9-4c86-9ebe-5625284c39ad" >
+					<when expression='#[upper(vars.fundCheckResponse.fundCheckStatus) == "PASS"]'>
+						<logger level="INFO" doc:name="fund check pass" doc:id="4498f7c0-4640-4bc9-804c-79cab1ba4ddb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': '', &#10;'message': &quot;Fund Check Status is PASS&quot;&#10;}]" />
+						<set-variable value="approve" doc:name="action type" doc:id="72b7b6ab-63f1-44d0-81fe-48a1c4342299" variableName="action"/>
+						<flow-ref doc:name="post travel request id with action approve" doc:id="7a234828-37bd-4476-b594-af6239310042" name="request-sapi-sapconcur-post-travelrequest-by-id"/>
+					</when>
+					<when expression='#[upper(vars.fundCheckResponse.fundCheckStatus) == "FAIL"]' >
+						<logger level="INFO" doc:name="fund check fail" doc:id="10c5f526-8606-4738-a62e-62c4b51196a4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': '', &#10;'message': &quot;Fund Check Status is FAIL&quot;&#10;}]" />
+						<set-variable value='#["Funds check Failed - " ++ vars.fundCheckResponse.errorReason default ""]' doc:name="fund check failure reason" doc:id="8e08e593-6f94-49af-b68f-3a82506dcf6a" variableName="failureReason"/>
+						<flow-ref doc:name="put travel request with comments" doc:id="d041a421-3269-4bf4-9e86-088c58001eaf" name="request-sapi-sapconcur-put-travelrequest-by-id" />
+						<set-variable value="sendback" doc:name="action type" doc:id="75463eee-062b-4862-b331-1b43447cc096" variableName="action" />
+						<flow-ref doc:name="post travel request id with action sendback" doc:id="7a8556e2-404d-4b6f-898d-5d645a9b7b7f" name="request-sapi-sapconcur-post-travelrequest-by-id" />
+					</when>
+				</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="amount is less than 0" doc:id="31321d5c-f126-43ce-9cda-f24456046c82" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': '', &#10;'message': &quot;Total PO Approved Amount is less than 0&quot;&#10;}]" />
+				<set-variable value="approve" doc:name="action type" doc:id="2c8ef76b-646e-4219-a5e6-245e6ac543ca" variableName="action" />
+				<flow-ref doc:name="post travel request id with action approve" doc:id="361f6183-3210-4446-9f19-4bc1df3db153" name="request-sapi-sapconcur-post-travelrequest-by-id" />
+			</otherwise>
+		</choice>
+		<try doc:name="Try" doc:id="4e7f891e-1db0-40a1-b020-9148ce3f6ba5" >
+			<azure-service-bus-messaging:complete-message doc:name="acknowlegde successful message processing" doc:id="f55d5cd6-c022-4dbc-afd4-20ee20d2cef2" config-ref="Azure_Service_Bus_Config" lockToken="#[vars.lockToken]" />
+			<logger level="INFO" doc:name="ack logger" doc:id="4917d13b-4ada-41be-8732-d95d89126ba2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Success Acknowledgement(ACK) has been completed successfully&quot; &#10;}]" />
+			<error-handler >
+				<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d0bc205c-ec99-4068-8558-e09b6b46e62c" >
+					<logger level="INFO" doc:name="ack failure logger" doc:id="f41471bd-2721-447a-a649-410f9ac6aa6d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Success Acknowledgement(ACK) could not be done since the lock duration has expired and message will now be pushed into internal dead letter queue&quot; &#10;}]" />
+				</on-error-continue>
+			</error-handler>
+		</try>
+		<logger level="INFO" doc:name="end logger" doc:id="baf90673-832f-4b64-b328-b8f8ff861eea" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': '', &#10;'message': &quot;End 301-AA+ PEXV1 Process&quot;&#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="864633b0-4ee4-4d7b-b098-4d4048c20a42" >
+				<flow-ref doc:name="email trigger for po pexv1" doc:id="d8d5af33-dec8-4c78-b2ac-60d034d39131" name="email-trigger-po-pexv1" />
+				<try doc:name="Try" doc:id="52595856-088e-4ea4-a8bd-e1f0d4a09bd4" >
+					<azure-service-bus-messaging:abandon-message doc:name="acknowlegde failure message processing" doc:id="a464dfa8-dad4-45f4-9646-98b76d289203" config-ref="Azure_Service_Bus_Config" lockToken="#[vars.lockToken]" />
+					<logger level="INFO" doc:name="nack logger" doc:id="7c906f97-3f48-4244-b673-22e2fcf98202" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failure Acknowledgement(NACK) has been completed successfully and message will now be pushed into internal dead letter queue&quot; &#10;}]" />
+					<error-handler >
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="ef834dab-9fd3-419c-b9ff-f90fd4fa536e" >
+							<logger level="INFO" doc:name="nack failure logger" doc:id="c735109b-7804-49e4-9e57-b67679ee6cd2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failure Acknowledgement(NACK) could not be done since the lock duration has expired and message will now be pushed into internal dead letter queue&quot; &#10;}]" />
+						</on-error-continue>
+					</error-handler>
+				</try>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="email-trigger-po-pexv1" doc:id="babd35e2-dd62-4e4a-a7a9-a3a24d600f29" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.intId ++ &quot;] [Purchase Order Integration] [ERROR]&quot;]" doc:name="email subject" doc:id="1e443f0d-01c8-48e3-962e-bb66f6df6f47" variableName="emailSubject" />
+		<set-variable value="${email.purchaseOrderIntegration.fromAddress}" doc:name="email from address" doc:id="4c554e6e-7a05-4a4d-a7e6-72bd435ea0d5" variableName="fromAddress" />
+		<set-variable value="#[((vars.globalconfigvariable.Notifications.SAP.purchaseOrderIntegrationMuleToAddress splitBy ';') ++ (vars.globalconfigvariable.Notifications.SAP.purchaseOrderIntegrationConcurToAddress splitBy ';')) distinctBy $]" doc:name="email to address" doc:id="50e7ed18-44d6-4844-b291-2ffb26fbb3f5" variableName="toAddress" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.originalPayload]" doc:name="failure record" doc:id="b535576c-ee6b-410e-8f85-98cdb0680e6b" variableName="emailAttachment" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;"INT" ++ upper(vars.intId) ++ "_" ++ vars.travelRequestId ++ ".txt"]' doc:name="attachment name" doc:id="09a7e174-df0a-42a6-a86f-86cb1a90f7d9" variableName="attachmentName" />
+		<set-variable value='#[output application/json&#10;---&#10;{&#10;	notificationCategory: "ERROR",&#10;	integrationId: vars.intId default "",&#10;	integrationAction: "Subscribe messages from Azure Service bus queue for pexv1 process",&#10;	messageInfo: "Job has been failed with errors",&#10;	messageDetails: ((error.description default "") ++ if(error.errorMessage.payload.message != null) ("&lt;br&gt;"  ++ (error.errorMessage.payload.message default "")) else ""),&#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&#10;	&lt;br&gt;",&#10;	fileName:  "/papi-bms-eventqueue-hq/implementation/src/main/mule/asbSubscribeEvent/301aa/pexv1EventImplementation.xml",&#10;	messageUniqueId: "f8457006-ea07-42f3-bfbb-742c4ba669f7"&#10;}]' doc:name="email content details" doc:id="04de12c1-ddb5-4215-987f-9004d2d940cb" variableName="emailContentDetails" />
+		<ee:transform doc:name="create email body" doc:id="4b332a44-11e4-4251-84bd-24edb9db80c4" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="9f492987-2a51-4940-937e-1986b3b282db" name="sendEmail" />
+	</sub-flow>
+</mule>

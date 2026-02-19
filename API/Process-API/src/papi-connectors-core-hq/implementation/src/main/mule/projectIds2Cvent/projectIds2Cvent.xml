@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+	<flow name="project-ids-to-cvent" doc:id="9675bbd8-3a73-4d90-be6c-ce9c1e9f8e0e" >
+		<logger level="INFO" doc:name="start posting project ids to cvent" doc:id="924b28cb-31b5-47e9-8f32-9d1f0d6ac89f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Start posting project ids to cvent&quot;&#10;}]"/>
+		<set-variable value="#[vars.eventQueryParams.intId]" doc:name="integration id" doc:id="68d3a206-0632-4a93-899f-9bf92bbc8417" variableName="intId"/>
+		<ee:transform doc:name="transform to csv" doc:id="b346487d-aa6f-433d-bbef-d331ccd05672" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/projectIds2Cvent/create_csv_file.dwl" variableName="csvPayload" />
+			</ee:variables>
+		</ee:transform>
+		<crypto:pgp-encrypt doc:name="pgp encrypt" doc:id="1a3a71d2-e99b-4aad-a668-2c8ad1327099" config-ref="Crypto_Pgp_Cvent" keyId="${cvent.pgp.keyid}">
+			<crypto:content ><![CDATA[#[vars.csvPayload]]]></crypto:content>
+		</crypto:pgp-encrypt>
+		<set-variable value='#["CVT_INT496_" ++ (now() as String {format: "YYYYMMdd"})  ++ ".csv"]' doc:name="file name" doc:id="0cd775c0-66c4-42bb-9451-1741c561413d" variableName="fileName" />
+		<logger level="INFO" doc:name="before posting to sftp" doc:id="1ace0312-c042-42bf-accb-864fd7c0d73d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before posting to sFTP&quot;&#10;}]" />
+		<sftp:write doc:name="cvent sftp" doc:id="1bb9d4e8-3503-45f9-ac88-383af7f7dd91" config-ref="Project_Ids_Cvent_SFTP_Config" path='#[Mule::p("cvent.projectIds.sftp.inboundPath") ++ "/" ++ vars.filename ++ ".pgp"]' />
+		<logger level="INFO" doc:name="after posting to sftp" doc:id="c8189d3c-0791-4693-9a91-0f84325c36b2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After posting to sFTP&quot;&#10;}]" />
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Success",&#10;	message: "Project Ids were published to Cvent sFTP"&#10;}]' doc:name="response payload" doc:id="d8544596-584d-41e7-87bf-3a810d4ab50b" />
+		<logger level="INFO" doc:name="end posting project ids to cvent" doc:id="2fc8b121-8b98-4dd8-8eb7-0ce215f7e11d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End posting project ids to cvent&quot;&#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="on error continue" doc:id="d3169ae3-71d8-4966-b24d-6b60a2f261cb" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [496-AA+] [Project Organization and PTA to CVENT] [Error]&quot;]" doc:name="email subject" doc:id="fdbb10df-2b0f-4db4-a5a9-e664f2ad3c94" variableName="emailSubject" />
+				<set-variable value="${email.projectsTasksAwards2Cvent.fromAddress}" doc:name="from address" doc:id="7f270c4c-a6ec-48de-85a5-f9d7ae2cf4c8" variableName="fromAddress" />
+				<set-variable value='#[(&#10;(vars.globalconfigvariable.Notifications.CVENT.projectsTasksAwardsMuleToAddress splitBy ";")&#10;++&#10;(vars.globalconfigvariable.Notifications.CVENT.projectsTasksAwardsCventToAddress splitBy ";")&#10;) distinctBy $]' doc:name="to address" doc:id="9fec59d1-5f4a-4e2c-a635-022697e38a5f" variableName="toAddress" />
+				<set-variable value="#[vars.fileName]" doc:name="attachment name" doc:id="ef846ae5-748b-4366-b2c7-f542a08bea32" variableName="attachmentName" />
+				<set-variable value="#[output application/csv header=true&#10;---&#10;vars.csvPayload]" doc:name="email attachment" doc:id="82d61948-2bb1-4219-aad2-f05cfe64a860" variableName="emailAttachment" />
+				<set-variable value='#[{&#10;	notificationCategory: "ERROR",&#10;	integrationId: "496AA+",&#10;	integrationAction: "Project, Tasks and Awards to Cvent",&#10;	messageInfo: (error.description default ""),&#10;	messageDetails: "Failure occurred during the process.",&#10;	transactionDetails: "&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: " &#10;	++ (vars.eventQueryParams.batchId default ""),&#10;	fileName:  "/papi-connectors-core-hq/implementation/src/main/mule/projectIds2Cvent/projectIds2Cvent.xml",&#10;	messageUniqueId: "bf245835-f41a-439e-906c-974b7fe3cfd6"&#10;}]' doc:name="email content details" doc:id="0a744d70-4a62-46dc-9459-1cf05c34e008" variableName="emailContentDetails" />
+				<ee:transform doc:name="email body" doc:id="00f1f5de-91d7-46a7-b38d-305529f41322" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="send email" doc:id="f2ec5d59-a698-4ea6-9d96-5198ea5f2129" name="sendEmail" target="emailResponse" />
+				<set-payload value='#[output application/json&#10;---&#10;{&#10;	status: "Failure",&#10;	message: "Error occured while publishing Project Ids to Cvent sFTP"&#10;}]' doc:name="response payload" doc:id="3d557348-d582-4e19-921f-6b2ff7d0f77c" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

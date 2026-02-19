@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd">
+	<sub-flow name="absence-get" doc:id="d2d9397d-0285-4209-adb8-cb57d0a174b0" >
+		<logger level="INFO" doc:name="Start Request Leaveevents Absence" doc:id="b7583a6f-d046-4837-a880-bf47f3ea5868" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;The URL to get the data from Workday is HTTPS://${workday.host}:${workday.port}${workday.basePath}${workday.leaveevents.absence.path}&quot; &#10;}]" />
+		<set-variable value='#[lower((vars.eventHeaders["original_client_id"] default ""))]' doc:name="Get client id from header" doc:id="da823dfd-31f1-46b4-89e8-e4651930a5f7" variableName="clientidvalue" />
+		<sftp:list doc:name="List dwl files from SFTP" doc:id="8312aa12-8651-4b51-b5dd-1283923b60cb" config-ref="Workday_LeaveEvents_SFTP_Config" directoryPath="${leaveevents.absence.filepath}" >
+			<sftp:matcher filenamePattern="${sftp.listener.onoff}dwl"/>
+		</sftp:list>
+		<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;if(payload map $.attributes.name contains (vars.clientidvalue ++ ".dwl")) (vars.clientidvalue ++ ".dwl") else "default.dwl"]' doc:name="Set dwl filename" doc:id="83a9bc49-6e07-4943-8029-117c336dfca0" variableName="fileName" />
+		<sftp:read doc:name="Read dwl file" doc:id="1eb0c94a-113a-46c4-8ead-d6ccb9fb5853" config-ref="Workday_LeaveEvents_SFTP_Config" path='#[p("leaveevents.absence.filepath") ++ "/" ++ vars.fileName]' target="dwlFile" />
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="749ba382-f8f4-4437-90f4-13a97a1e025e" variableName="calculateduration_startTime" />
+		<http:request method="GET" doc:name="Request Workday Get Absence" doc:id="9129f54a-8f05-4a09-9df1-413e66957575" path="${workday.leaveevents.absence.path}" config-ref="Leave_Events_Absences_Workday_HTTP_Request_configuration">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::sapi.workday.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{	
+	("Organizations!Organization_Reference_ID" : vars.eventQueryParams.organization) if (vars.eventQueryParams.organization != null),
+	("End_Date" : vars.eventQueryParams.endDate) if (vars.eventQueryParams.endDate != null),
+	("Start_Date" : vars.eventQueryParams.startDate) if (vars.eventQueryParams.startDate != null),
+	("Last_Functionally_Updated" : vars.eventQueryParams.lastUpdated) if (vars.eventQueryParams.lastUpdated != null),
+	("Approval_Date" : vars.eventQueryParams.approvalDate) if (vars.eventQueryParams.approvalDate != null),
+	("Leave_Family!Leave_of_Absence_Family_ID" : vars.eventQueryParams.leaveAbsenceFamilyId) if (vars.eventQueryParams.leaveAbsenceFamilyId != null),
+	("Region!Region_Reference_ID" : vars.eventQueryParams.majorOfficeId) if (vars.eventQueryParams.majorOfficeId != null)
+	
+	
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Request Leaveevents Absence" doc:id="95680253-25ae-4e53-8d5e-13909b10c273" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot; Workday returned &quot;++ (sizeOf(payload.Report_Data.Report_Entry) default 0) ++ &quot; report entries within the report data.&quot; &#10;}]" />
+		<ee:dynamic-evaluate doc:name="Mapping Absence" doc:id="8b9d6d24-ec0e-4bed-b1d8-913bbb413a1d" expression="#[vars.dwlFile]" />
+		<set-payload value="#[%dw 2.0&#10;import utilities::tenant&#10;output application/json&#10;/*&#10;* Transform the Aggregated Response&#10;* 2024-03-26 - Leonardo Fernandes - Map the payload to final TENANT output&#10;*/&#10;---&#10;utilities::tenant::tenantImpl (Mule::p('workday.leaveevents.absence.path'),sizeOf(payload),vars.calculateduration_startTime default now(), payload)]" doc:name="Final Payload" doc:id="95617fb9-7c29-4e36-96e2-c65e9447eeb0" />
+		<logger level="INFO" doc:name="End Mapping Absence" doc:id="2c6a359d-763c-49cd-8b46-61335b5caddc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Mapping  Absence&quot; &#10;}]" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+  <flow name="gsm-concur-syncstafftravelerprofiles-scheduler-flow" doc:id="d0e83915-f1fe-4508-b685-9ca1fccf35f1" maxConcurrency="1">
+    <scheduler doc:name="scheduler" doc:id="f25e77c4-37f3-4f4c-9ffd-b18576d55cf3">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.staffTravelerProfiles}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global properties" doc:id="7adfa31f-f79a-4f29-8403-67bb4b414c34">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json") default "On"]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler status check" doc:id="ce1306d4-83c5-445e-bfc7-66329c94c646">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.staffTravelerProfiles as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="started scheduled sync of staff traveler profiles from gsm to concur" doc:id="25cc44da-e316-4aac-acfb-284cb934f709" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Started Scheduled Sync of staff Traveler Profiles from GSM to concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be logged in Azure Table INT1046" doc:id="e8f883ff-1e9c-4727-9f53-0982d8ef7986">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1046",
+	"action": "Sync Staff Traveler Profiles from GSM to Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/staffTravelerProfiles/staffTravelerProfiles.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="3923bf3d-9fa8-44f6-835a-e4b6804a376d" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="6c6d0267-597c-41cd-8bc8-b39a3610d51a" name="azurestorageFlow"/>
+        <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;intId&quot; : &quot;1046&quot;,&#10; &quot;intName&quot;: &quot;staffTravelerProfiles&quot;,&#10; &quot;batchId&quot;: uuid()&#10;}]" doc:name="event queryparams" doc:id="989217c0-bc16-4501-962d-5c1400699934" variableName="eventQueryParams"/>
+        <flow-ref doc:name="call gsm-concur-staffTravelerProfiles-flow" doc:id="6a4251c1-3912-4744-90dc-b85b6e88b5cc" name="gsm-concur-synctravelerprofiles-flow"/>
+        <logger level="INFO" doc:name="end scheduled sync traveler profiles from gsm to concur" doc:id="a41701ca-9f8f-4733-b143-5cf7a274bf72" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Scheduled Sync of staff Traveler Profiles from GSM to concur&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="scheduled sync gsm to sap is off" doc:id="53e96ab9-980f-4816-b991-90fbec020999" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduler to sync staff Traveler Profiles because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+</mule>

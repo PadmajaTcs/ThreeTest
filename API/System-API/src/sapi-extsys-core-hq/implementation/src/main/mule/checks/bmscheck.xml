@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	 xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ ">
+	<flow name="bmscheckFlow" doc:id="bfeb51f6-aad3-4d2f-97eb-b351ca65e72e" >
+		<logger level="INFO" doc:name="Start BMS Check" doc:id="401c1b6d-6165-49f0-b815-ba83b3882eb9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start BMS Check&quot; &#10;}]" />
+		<flow-ref doc:name="Test Secured Property" doc:id="b854bec2-73b1-4ae4-945c-9e2fc02af7b3" name="bmscheckFlow_readsecuredproperty" />
+		<choice doc:name="Choice" doc:id="c587e6b2-836b-4103-864f-62e38fff5a42" >
+			<when expression='#["connections" == vars.eventQueryParams.action]'>
+				<flow-ref doc:name="Test Connection for papi-bms-core-hq connectionstatus" doc:id="683a08e3-1b89-4183-b6a5-4d2c6d23e936" name="bmscheckFlow_testConnection_papibmscore" />
+			</when>
+			<otherwise >
+				<set-variable value='#["Not tested"]' doc:name="Set Variable connectionstatus" doc:id="1ad97b7a-3fac-4a09-a10a-4b514ae5d0eb" variableName="connectionstatus" />
+			</otherwise>
+		</choice>
+		<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	APIName: &quot;sapi-extsys-core-hq&quot;,&#10;	APIPhase: &quot;phase 3.0&quot;,&#10;	DateTime: now() &gt;&gt; &quot;Europe/Paris&quot;,&#10;	ReadSecuredProperty: vars.securedpropvalue,&#10;	CheckPAPIbmscore: vars.connectionstatus,&#10;	Env: Mule::p('mule.env'),&#10;	Action: vars.eventQueryParams.action,&#10;	CheckPAPIbmscoreDetails: vars.connectionpayload,&#10;	GlobalConfig: vars.globalconfigvariable&#10;}]" doc:name="Set Payload" doc:id="e82c62cc-a5e8-47e6-8ebf-9a6a787f517e" />
+		<logger level="INFO" doc:name="End BMS Check" doc:id="b36470ea-e59f-4203-af4d-5c10a5000b55" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End BMS Check&quot; &#10;}]" />
+	</flow>
+	<flow name="bmscheckFlow_readsecuredproperty" doc:id="43fb66b6-375a-40b9-acdc-26cccfe08822" >
+		<set-variable value='#[Mule::p("secure::sapi.extsys.config.appname")]' doc:name="Set Variable" doc:id="afbf1183-a182-4709-9910-12b0c8d1d502" variableName="securedpropvalue" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="a087deca-3713-4c73-b1f8-a5ca7a3d632e" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable" doc:id="b02b6f26-fad6-4fa9-87b9-aa4fb66d8490" variableName="securedpropvalue" />
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<flow name="bmscheckFlow_testConnection_papibmscore" doc:id="b6d60b1f-7ad8-46f2-be11-d9eaa12d9c58" >
+		<http:request method="GET" doc:name="test call papi-bms-core-hq" doc:id="82dc4af3-6cfa-48e7-a0d8-4a627cf5a9ea" config-ref="HTTP_Request_configuration_PAPI_BMS" path="/bmscheck">
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.extsys.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.extsys.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<set-variable value='#["OK"]' doc:name="Set Variable connectionstatus" doc:id="646f3921-6504-4638-956e-96e5b867f6af" variableName="connectionstatus"/>
+		<set-variable value="#[payload]" doc:name="Set Variable connectionpayload" doc:id="e7931ff1-4288-4c7f-824a-0860e1c25544" variableName="connectionpayload"/>
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="710ec463-8edb-41ed-8115-28dbbc513917" >
+				<set-variable value='#["ERROR"]' doc:name="Set Variable connectionstatus" doc:id="42efe450-01ab-46a1-b13a-7f4958339ae9" variableName="connectionstatus" />
+				<set-variable doc:name="Set Variable connectionpayload" doc:id="9bb67b4b-ef76-43cc-b3f4-3c2e262434b0" variableName="connectionpayload" value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	Error: "Error while calling papi-bms-core-hq - check the logs"&#10;}]'/>
+				<logger level="ERROR" doc:name="Log error description" doc:id="6fe97d0f-f659-4af1-a885-e008384b88b7" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.description &#10;}]" />
+			
+</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

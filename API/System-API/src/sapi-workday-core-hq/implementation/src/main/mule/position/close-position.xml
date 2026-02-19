@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="close-positionSub_Flow" doc:id="8f1a3a6c-66cf-4880-ae67-42b6f0f5dc7a" >
+		<logger level="INFO" doc:name="Start Flow Close Position from Workday" doc:id="58ae20fe-125e-49f3-9cd6-6eb878935e8c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;WD Close Position call&quot; &#10;}]" />
+		<ee:transform doc:name="Append username and password for Workday Call" doc:id="4cfc736b-94cb-4e80-b93f-da3df4ae3d63" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+---
+payload update {
+    case user at .Envelope.Header.Security.UsernameToken.Username -> "${workday.closePosition.username}"
+    case pass at .Envelope.Header.Security.UsernameToken.Password -> "${secure::workday.closePosition.password}"
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="7e009aec-f56a-40b2-a2e8-47bd2e39470f" variableName="calculateduration_startTime" />
+		<logger level="INFO" doc:name="Log payload before call to Workday" doc:id="61ea437a-52f5-44cc-9d6e-d1b882d2c43a" message="#[%dw 2.0&#10;var maskPayload = payload update {&#10;    case .Envelope.Header.Security.UsernameToken.Password -&gt; &quot;***&quot;&#10;}&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before close position Workday call, payload is &quot; ++ write(maskPayload, &quot;application/xml&quot;) &#10;}]" />
+		<http:request method="POST" doc:name="Request Close Position" doc:id="c56dce95-2664-4e83-9c90-1e71c6a46898" config-ref="HTTP_Request_Workday_WebService" path="${workday.closePosition.path}" >
+			<reconnect count="3" />
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="e1002269-5aee-49be-b8e3-f70e51dbbe85" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="End Workday Call" doc:id="4f1bf748-40d7-4671-9ed1-10ab75e88af8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call. Response is &quot; ++ write(payload, &quot;application/xml&quot;) &#10;}]" />
+		<ee:transform doc:name="prepare-generic-data-tenant-duration" doc:id="b52fdb5c-ba36-4713-b25f-fa9fb6ee6750" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="prepareGenericDataTenantDuration" ><![CDATA[%dw 2.0
+output application/java
+---
+{
+	"outputPath": Mule::p('workday.closePosition.path') splitBy('/'),
+	"recordsNumber": sizeOf(payload.Envelope.Body)//TODO check if this can be turned into something generic, as well
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="generic-data-tenant-durationSub_Flow" doc:id="18d12fe6-2003-4add-b368-999a14531006" name="generic-data-tenant-durationSub_Flow" />
+	</sub-flow>
+</mule>

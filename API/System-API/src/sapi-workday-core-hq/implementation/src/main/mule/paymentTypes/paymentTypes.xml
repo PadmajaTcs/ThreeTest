@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="paymentTypesFlow" doc:id="12d31bb7-a750-4c53-aced-d4d0755e0798" >
+		<logger level="INFO" doc:name="Start of workday-sapi-payment types flow" doc:id="5cb6baf2-a26e-4233-af96-8cd861f1a913" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of workday-sapi-payment types flow&quot; &#10;}]" />
+		<ee:transform doc:name="set parameters" doc:id="f6cfebfe-37a0-4992-b1d6-2389a9cd7839">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="Current_Date"><![CDATA[%dw 2.0
+output application/json
+---
+attributes.queryParams.currentDate]]></ee:set-variable>
+				<ee:set-variable variableName="Last_Run_Date"><![CDATA[%dw 2.0
+output application/json
+---
+attributes.queryParams.lastRunDate]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="calculateduration_startTime" doc:id="6b774773-37ec-428c-aede-e048ecc6f529" variableName="calculateduration_startTime" />
+		<http:request method="GET" doc:name="Retrieve payment types from workday" doc:id="10f7a3fb-cde1-45cd-bd7a-f1641745f233" config-ref="HTTP_Request_configuration_paymentTypes" path="${workday.paymentTypes.path}">
+			<reconnect count="3" />
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"Current_Date": vars.Current_Date,
+	"Last_Run_Date": vars.Last_Run_Date
+}]]]></http:query-params>
+		</http:request>
+		<set-variable value="#[now()]" doc:name="calculateduration_endTime" doc:id="a25d930f-7ff1-4d8c-b14e-2048cd5609b1" variableName="calculateduration_endTime" />
+		<ee:transform doc:name="WD response" doc:id="9ea4618f-78fd-408b-afa2-7d52aa2e9702">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/paymentTypes/WD.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="final output" doc:id="96ea64e8-a7f3-4c26-bc7a-e653701173a0">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/paymentTypes/final.dwl" />
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End of workday-sapi-paymentTypes-flow" doc:id="99a0a587-c066-4c2a-874f-ce984874f2c5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of workday-sapi-paymentTypes-flow&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="646b21a2-8acd-4dd2-98dd-0b8478352a53" >
+				<ee:transform doc:name="Error" doc:id="99dcedca-59b0-4e05-94a9-6947933522d3" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+import * from utilities::errorMessages
+output application/json
+---
+errorResponse(error.errorMessage.payload)]]></ee:set-payload>
+					</ee:message>
+					<ee:variables />
+				</ee:transform>
+				<set-variable value='#[Mule::p("integrationname.paymentTypes")]' doc:name="Set integrationid Variable" doc:id="1a4768cb-24a3-47ad-8cf8-0caef855ceb2" variableName="integrationid" />
+				<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="c12fe166-6716-4682-bdeb-31e8699aa1ae" variableName="emailAttachment" />
+				<set-variable value='#["INT-293-error-log"]' doc:name="attachmentName" doc:id="e5f2e9ab-2a83-4f11-a628-69b4b950a410" variableName="attachmentName" />
+				<flow-ref doc:name="error-main-flow" doc:id="426bb11b-aa7c-4e9a-a281-3151dd2419db" name="error-main-flow" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="error-main-flow" doc:id="d5cf25ff-8bef-4341-b908-4ebdcbe9d833" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="9a66840b-684b-4a6a-aa21-353b606b4046" variableName="emailSubject" />
+		<set-variable value="${email.paymentTypes.fromaddress}" doc:name="emailFromAddress" doc:id="3e05dc4d-cbe2-4e66-bf70-0552535c2a72" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.paymentTypesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="74421a48-2337-4c3e-b8ef-b78391c44a73" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="4cfbe8ac-c092-4b35-a68a-cabc7d4cf46c" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Error",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+
+<br>
+",
+	filename: "/sapi-workday-core-hq/implementation/src/main/mule/paymentTypes/paymentTypes.xml",
+	MessageUniqueId: "3c9d4b94-bad4-4d28-99f0-64ecaec355ce"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="4dae428a-283f-40ea-b291-c928a7bff2c7" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/CreateEmail.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="9690e161-06ff-436e-8d28-e89a278a1bde" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="f7e7ef17-d309-4446-9396-39578081f8b1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	</flow>
+</mule>

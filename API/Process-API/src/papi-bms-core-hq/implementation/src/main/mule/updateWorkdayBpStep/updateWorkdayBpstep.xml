@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+ 
+<mule xmlns:health-check-plugin="http://www.mulesoft.org/schema/mule/health-check-plugin" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:db="http://www.mulesoft.org/schema/mule/db"
+	xmlns:azure-storage="http://www.mulesoft.org/schema/mule/azure-storage" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd
+http://www.mulesoft.org/schema/mule/azure-storage http://www.mulesoft.org/schema/mule/azure-storage/current/mule-azure-storage.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/health-check-plugin http://www.mulesoft.org/schema/mule/health-check-plugin/current/mule-health-check-plugin.xsd">
+	<flow name="update-workday-bp-step" doc:id="d4c3a6c8-0467-4d94-b3a3-6067ac7cbd41" >
+		<logger level="INFO" doc:name="start update workday bp step logger" doc:id="e7ff34a3-876c-456e-aa0c-ac63a1342872" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start update Workday business process step papi&quot; &#10;}]"/>
+		<set-variable value="#[vars.eventQueryParams.intId]" doc:name="int id" doc:id="c095e79d-2c70-439a-831c-2500fbb7718d" variableName="intId"/>
+		<set-variable value="#[[]]" doc:name="set response from azure" doc:id="b5757c54-756e-4337-ae17-e6944df2bcfd" variableName="response"/>
+		<foreach doc:name="for each integration id" doc:id="39381800-713e-488b-868d-e704ddf86b14" collection="#[[p('integrationId.1032'),p('integrationId.1034'),p('integrationId.1034b')]]" >
+			<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;intId&quot;: payload,&#10;	&quot;transactionName&quot;: p('sapi.extsys.properties.transactionName.' ++ payload)&#10;}]" doc:name="query params azure query generic" doc:id="7bf04772-961e-4c42-a2e4-6bc106b477b6" variableName="eventQueryParams" />
+			<flow-ref doc:name="retrieve batchIds from azure table" doc:id="c2a2f1cf-004f-48ef-8de3-44710e752e3c" name="request-sapi-extsys-azuregenericquery" target="azureQueryResponse" />
+			<ee:transform doc:name="set azure response payload" doc:id="d43c817c-1919-4b35-a105-5ab593dc9564" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="response" ><![CDATA[%dw 2.0
+/*
+ * #20250617 - Sunip Bhattacharyya - added response payload
+	20260116 - ankush goel - Hanlding attribute1 for 1034b
+ */
+output application/json
+---
+vars.response ++ ( vars.azureQueryResponse map ((azureRecord, index) -> {
+	integrationId : (if(azureRecord.attribute1 == "1033b") azureRecord.attribute1 else azureRecord.integrationid) default (azureRecord.integrationid default null),
+	batchId : azureRecord.batchid default null
+})) default []]]></ee:set-variable>
+				
+</ee:variables>
+			</ee:transform>
+		
+
+</foreach>
+		<set-variable value='#[vars.response groupBy ($.integrationId)  pluck ((value, key, index) -&gt; &#10;{&#10;    "integrationId" : (key),&#10;    "batchId" :  value.batchId&#10;}&#10;)]' doc:name="set batch ids per integration" doc:id="5b23d1a4-72a2-4b2c-b0d7-f403f33eb194" variableName="requestGsmBatchIds"/>
+		<set-variable value="#[[]]" doc:name="set response from gsm" doc:id="2e6a3c72-33f4-4c12-8c41-f8d984e47808" variableName="response" />
+		<foreach doc:name="for each integration id" doc:id="0bee015e-2005-427a-97dc-28e90c5b7a9c" collection="#[vars.requestGsmBatchIds]">
+			<set-variable value="#[{&#10;	&quot;intId&quot; : Mule::p('wdBpStepUpdateInt.'++ payload.integrationId),&#10;	&quot;transactionName&quot; : payload.integrationId ++ &quot;Response&quot; default &quot;&quot;&#10;}]" doc:name="batch id for gsm query param" doc:id="198232b8-18dd-4c93-a299-c8f67e584c4b" variableName="queryParams"/>
+			<set-payload value='#[{&#10;	"batchId" : payload.batchId default "",&#10;	"integrationId" : payload.integrationId default ""&#10;}]' doc:name="set gsm request payload" doc:id="ee932e34-8c80-4823-a7d9-0ad681727fad" />
+			<flow-ref doc:name="get sapi gsm generic inbound bulk status" doc:id="685518ff-f41f-4b7e-ae81-d522d9f7941a" name="request-sapi-gsm-generic-bulk-status" target="gsmResponse" />
+			<ee:transform doc:name="set gsm response payload" doc:id="55919132-d5bc-4f32-845f-a66240e8a3a1" >
+				<ee:message />
+				<ee:variables >
+					<ee:set-variable resource="dwl/mapping/updatewdbpstep/gsm_response_mapping.dwl" variableName="response" />
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+		<ee:transform doc:name="set workday request payload" doc:id="488473a4-dec4-4885-8a35-b449573041bc" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * #20250617 - Sunip Bhattacharyya - added response mapping
+ */
+output application/json
+---
+vars.response map {
+    "integrationId" : $.integrationId,
+    "batchId" : $.batchId,
+    "eventWid": $.bpEventId,
+    "gsmStatus": if($.statusFlag == "P" ) "1" else "0",
+    "comment": $.errorMessage default null,
+    "poNumber" : $.poNumber default null
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-payload value="#[%dw 2.0&#10;import * from dw::core::Arrays&#10;output application/json&#10;---&#10;((payload filter (p(&quot;wdBpStepUpdateInt.&quot; ++ $.integrationId) == &quot;1032&quot;)) divideBy (Mule::p('workday.properties.updateWdBpStep.divideBy') as Number)) ++ ((payload filter (p(&quot;wdBpStepUpdateInt.&quot; ++ $.integrationId) == &quot;1034&quot;)) divideBy (Mule::p('workday.properties.updateWdBpStep.divideBy') as Number)) ++ ((payload filter (p(&quot;wdBpStepUpdateInt.&quot; ++ $.integrationId) == &quot;1034b&quot;)) divideBy (Mule::p('workday.properties.updateWdBpStep.divideBy') as Number))]" doc:name="divide payload to 20 records" doc:id="bcb1e6c1-9088-4872-a76e-e9cf20e0c863" />
+		<parallel-foreach doc:name="parallel for each" doc:id="28043cdb-712a-44cc-ad7d-6aa6a16804cc" collection="#[payload]" maxConcurrency="${workday.properties.updateWdBpStep.maxConcurrency}" target="workdayResponse">
+			<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	intId: p("wdBpStepUpdateInt." ++ payload[0].integrationId),&#10;	transactionName : p("wdBpStepUpdateTransaction." ++ payload[0].integrationId)&#10;}]' doc:name="set workday query params" doc:id="f2d3f2d8-915a-40ee-a851-3d31a7c868a7" variableName="queryParams" />
+			<choice doc:name="Choice" doc:id="c9abf238-ebb8-4217-8a24-a7d8e868ef40">
+			<when expression='#[vars.queryParams.intId == "1034b"]'>
+					<flow-ref doc:name="send change order update to workday" doc:id="890ea675-3304-4447-b691-dde41e6719d8" name="request-sapi-workday-updatewdtodostepapi" />
+				</when>
+				<otherwise >
+					<flow-ref doc:name="send records to workday" doc:id="801c36ce-fe0b-4aa7-b5fe-6452991a0b69" name="request-sapi-workday-updatewdbpstep" />
+				</otherwise>
+		</choice>
+		
+
+</parallel-foreach>
+		<set-variable value="#[output application/json&#10;---&#10;vars.workdayResponse.payload]" doc:name="final response" doc:id="9eefb476-0224-4fc4-8df0-b32da45bf8df" variableName="finalResponse"/>
+		<foreach doc:name="for each integration id" doc:id="0b461a9e-74a6-4246-a84f-38c64c630c56" collection="#[[p('integrationId.1032'),p('integrationId.1034'),p('integrationId.1034b')]]">
+			<ee:transform doc:name="transform request payload to azure" doc:id="07ca1633-ab8c-4a40-95bb-b9752e0ffdc7">
+			<ee:message>
+					<ee:set-payload resource="dwl/mapping/updatewdbpstep/create_integration_payloads.dwl" />
+			</ee:message>
+			<ee:variables>
+			</ee:variables>
+		</ee:transform>
+			<choice doc:name="Choice" doc:id="4adb1b83-2ff6-47df-857e-60984c2740bf" >
+				<when expression="#[!isEmpty(payload.payload[0])]">
+					<flow-ref doc:name="update batchIds to azure table" doc:id="d06f87a5-4ced-446a-a7f0-78b3664e7d7a" name="update-batchIds-to-azure-table" />
+				</when>
+				<otherwise >
+					<logger level="INFO" doc:name="batchids unavailable to update in azure table" doc:id="53b13bd3-f0a3-4b78-987e-7ff7fe1868d9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;BatchIds unavailable to update in Azure table&quot; &#10;}]"/>
+				</otherwise>
+			</choice>
+		</foreach>
+		<ee:transform doc:name="response" doc:id="266b3b3f-2239-4bd2-a17f-cf7959415151" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * #20250617 - Sunip Bhattacharyya - added response payload
+ */
+output application/json
+---
+{
+	"status": "Success",
+	"workdayResponse": vars.finalResponse
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="end update workday bp step logger" doc:id="318aab10-269d-4629-80a4-ad4910e918e0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start update Workday business process step papi&quot;&#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="074040d1-7e3f-494c-ba38-a9db5347b7c6" >
+				<flow-ref doc:name="flow reference to email flow" doc:id="107018cf-f2eb-4b5f-a926-1d3fe844e5e1" name="error-flow" />
+			</on-error-propagate>
+		</error-handler>
+	
+
+</flow>
+	<sub-flow name="update-batchIds-to-azure-table" doc:id="eabdae7d-a3f2-4429-a437-5587d8676a5e" >
+		<logger level="INFO" doc:name="start log azure generic update" doc:id="4545ff45-e395-48e4-a905-9433afd14e7e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Query Azure Table Invoke for updating batch id&quot;&#10;}]" />
+		<set-variable value='#[output application/json&#10;---&#10;Mule::p("wdBpStepUpdateInt." ++ payload.payload[0].integrationId[0])]' doc:name="intigration id" doc:id="4a43399c-a993-4c41-a445-83713b486141" variableName="intigrationId"/>
+		<set-variable value='#[output application/json&#10;---&#10;p("wdBpStepUpdateTransaction." ++ payload.payload[0].integrationId[0])]' doc:name="transaction name" doc:id="63cfee82-2a22-42d8-afda-a09c1e209615" variableName="transactionName"/>
+		<ee:transform doc:name="create azure update status query" doc:id="62eab782-58a1-445b-a8c7-22467d64f046" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/updatewdbpstep/azure_generic_update_request_payload.dwl" variableName="transactionNameAzure" />
+				<ee:set-variable resource="dwl/mapping/updatewdbpstep/failure_payload.dwl" variableName="failureDetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="request params body azure generic update bpsuccess" doc:id="db5cf428-e1c2-4a5c-bb3d-54a769b02e48" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * #20250617 - Sunip Bhattacharyya - added transactionName
+ */
+output application/json
+---
+vars.transactionNameAzure.bpSuccess default []]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	intId : vars.intigrationId,
+	transactionName : vars.transactionName ++ "BPSuccess"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="call azure generic update bpsuccess" doc:id="936a8d86-96e3-4e69-82f3-2896be1eb85d" name="call-azure-generic-update"/>
+		<ee:transform doc:name="request params body azure generic update bpfailure" doc:id="f1a6d1d6-17da-402d-ba3f-d60116d60d16">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * #20250617 - Sunip Bhattacharyya - added transactionName
+ */
+output application/json
+---
+vars.transactionNameAzure.bpFailure default []]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	intId : vars.intigrationId,
+	transactionName : vars.transactionName ++ "BPFailure"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="call azure generic update bpfailure" doc:id="f52d8c16-436c-49ac-97e6-ae616fbb1183" name="call-azure-generic-update" />
+		<ee:transform doc:name="request params body azure generic update success" doc:id="8fab2e4b-9ddd-4154-a0ed-14983e88619a">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * #20250617 - Sunip Bhattacharyya - added transactionName
+ */
+output application/json
+---
+vars.transactionNameAzure.success default []]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	intId : vars.intigrationId,
+	transactionName : vars.transactionName ++ "Success"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="call azure generic update success" doc:id="11791cc6-3b15-4c86-b072-8656f1301e32" name="call-azure-generic-update" />
+		<ee:transform doc:name="request params body azure generic update failure" doc:id="191762c6-9c6f-4003-bdb3-80515b172763">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * #20250617 - Sunip Bhattacharyya - added transactionName
+ */
+output application/json
+---
+vars.transactionNameAzure.failure default []]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="eventQueryParams" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	intId : vars.intigrationId,
+	transactionName : vars.transactionName ++ "Failure"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="call azure generic update failure" doc:id="529168b6-d124-4622-9b1c-b7cc10c2833e" name="call-azure-generic-update" />
+		<choice doc:name="email for failure" doc:id="18a38f20-630f-48c8-8bb7-f25a3d42e575">
+					<when expression="#[(vars.failureDetails.bpFailure != null) or (vars.failureDetails.success != null) or (vars.failureDetails.failure != null)]">
+						<set-variable value="#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;(vars.failureDetails.bpFailure default []) ++ (vars.failureDetails.success default []) ++ (vars.failureDetails.failure default [])]" doc:name="failure record email attachment" doc:id="f6e62a15-2c3d-491a-94ad-2abe1382fe46" variableName="emailAttachment" />
+						<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;"INT" ++ upper(vars.eventQueryParams.intId) ++ "_" ++ (now() as String {format : "ddMMMYYYYHHmmss"}) ++ ".csv"]' doc:name="attachment name" doc:id="e29b3a6a-ac40-46c7-984d-9996c2050c70" variableName="attachmentName" />
+						<set-variable value='#["Failure record, please refer to the attachment"]' doc:name="error description" doc:id="1a0dab81-e6de-410e-89f4-2c5b3c9e0136" variableName="errorDescription" />
+						<flow-ref doc:name="call error flow" doc:id="f18bc7b5-e0a2-435f-8d91-d48f122c61ef" name="error-flow" />
+					</when>
+				</choice>
+		<logger level="INFO" doc:name="end log azure genric update" doc:id="cf5e1815-bd09-4667-a2eb-f064315e2105" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Generic Azure Table Update - SAPI EXTSYS CORE HQ /azuretablegenericupdate&quot; &#10;}]" />
+	
+</sub-flow>
+	
+	<sub-flow name="call-azure-generic-update" doc:id="c4451a76-9f9c-4d14-b8f4-a9fd444e7fc2" >
+		<choice doc:name="check if records available" doc:id="ab2fc041-d27e-44e2-ad3e-208d22705a5e" >
+			<when expression="#[!(isEmpty(payload))]">
+				<set-payload value="#[payload]" doc:name="set payload for azure generic update" doc:id="05cec033-2850-4a6e-837e-f5ae2c227a8e" />
+				<flow-ref doc:name="call sapi extsys azure generic update" doc:id="aa3bd8dc-269d-4a52-9101-83d267e53304" name="request-sapi-extsys-azuregenericupdate"/>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no records to process" doc:id="33051693-59d1-4e42-8698-07a911f4ec7f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No Records to update in azure table&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<flow name="error-flow" doc:id="11d5b4df-79d3-4a88-98bc-dfd93c6ae9cf" >
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] &quot; ++ Mule::p(&quot;email.updateWdBpStep.subject.&quot; ++ (vars.eventQueryParams.intId default &quot;1032&quot;))]" doc:name="set email subject" doc:id="a8bb3b4a-9708-4c81-ac20-0c4fcd969110" variableName="emailSubject" />
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;Mule::p("email.updateWdBpStep.fromAddress." ++ (vars.eventQueryParams.intId default "1032"))]' doc:name="email from address" doc:id="416bea3f-d6ef-4ba6-8abd-6e9b06694ac5" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.updateWdBpStepGenericNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="set email to address" doc:id="59f013db-6228-4b37-b690-b7534cecfc12" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="72b7630f-69dd-4ce9-bb7c-fbba51809258" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/updatewdbpstep/email_content_details.dwl" variableName="emailContentDetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="31c96847-67b9-4d4d-b6c1-9a119ae7dc8c" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="flow reference to send email" doc:id="2166bc6e-885f-47d6-908a-07d53e28beaf" name="sendEmail" />
+		<logger level="INFO" doc:name="flow ended with errors" doc:id="0a4f4456-f8d8-48a8-b0ee-87db6299de77" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	</flow>
+ 
+
+</mule>

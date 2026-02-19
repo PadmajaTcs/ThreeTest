@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<flow name="gsm-concur-synctravelerprofiles-flow" doc:id="1470cb96-0b11-43f9-883e-17de5c492951" >
+		<logger level="INFO" doc:name="start of gsm concur sync traveler profiles flow" doc:id="e9e9f678-93d2-4462-bbb5-d5583f1e0639" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of GSM to Concur &quot; ++ vars.eventQueryParams.intName ++ &quot; Flow&quot; &#10;}]"/>
+		<set-variable value='#[now()]' doc:name="current date time" doc:id="82935fc7-a7f3-4dd1-b34b-7bd17dc0a366" variableName="currentDateTime"/>
+		<set-variable value='#[output application/json&#10;---&#10;vars.eventQueryParams ++ {&#10;	"action": p("objecstoretypes." ++ vars.eventQueryParams.intName ++ ".getTime.action"),&#10;	"objecttype": p("objecstoretypes." ++ vars.eventQueryParams.intName ++ ".getTime.type")&#10;}]' doc:name="objectstore queryparams" doc:id="3df24df4-c19f-4a2e-8065-f34c967b0ce8" variableName="eventQueryParams"/>
+		<flow-ref doc:name="retrieve lastrundate from object store" doc:id="b2beb8c4-1150-4f0c-94bb-39e2dccb64d7" name="retrieve-last-rundateTime-from-os"/>
+		<set-variable value="#[payload.objectproperties.lastdatetimerun[0]]" doc:name="last run date" doc:id="2cb7ed42-54e4-44ef-a5ec-bd1359129f5f" variableName="lastRunDate"/>
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId": vars.eventQueryParams.batchId,&#10;	"lastRunDate": vars.lastRunDate&#10;}]' doc:name="gsm queryparams" doc:id="73132612-6060-4799-a623-d6b30a1b6839" variableName="queryParams" />
+		<logger level="INFO" doc:name="before fetching data from gsm" doc:id="37a1bf3d-89ce-4361-ac98-f9b4ad9346c7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before fetching traveler profiles data from GSM&quot; &#10;}]"/>
+		
+		
+		<flow-ref doc:name="retrieve traveler data from gsm flow" doc:id="74ddb016-4337-4783-aba6-fa45c3c1eb09" name="request-sapi-gsm-genericoutbound"/>
+		<set-variable value="#[true]" doc:name="received response from GSM" doc:id="d1369bc1-dd78-490f-b85c-eb91e49cf4d8" variableName="gsmResponseFlag"/>
+		<choice doc:name="users received from gsm?" doc:id="2c519caa-afe9-499a-95fc-07f6a442c2a0" >
+			<when expression="#[!isEmpty(payload)]">
+			
+		
+		<parallel-foreach doc:name="Parallel For Each" doc:id="43e2b5cc-9500-4fb9-92a4-c81f11985081" collection="#[payload]" maxConcurrency="${sapconcur.properties.maxConcurrency.synctravelerprofiles}">
+			<try doc:name="Try" doc:id="43b43a1d-bfb4-4765-acf8-31ed4a96deb5" >
+				
+			<logger level="INFO" doc:name="parallel processing" doc:id="663c742c-ac8e-483c-a8e5-d43772bb4565" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Parallel processing traveler profiles&quot; &#10;}]" />
+				<set-variable value='#[if(sizeOf(payload.firstName default "")&gt;32 or sizeOf(payload.middleName default "")&gt;32 or sizeOf(payload.lastName default "")&gt;32) "Y" else "N"]' doc:name="user truncated" doc:id="80efdf15-f31d-4960-a980-05ac600236e3" variableName="userTruncated" />
+						<set-variable value='#[%dw 2.0&#10;import * from dw::util::Values&#10;output application/json&#10;---&#10;(((payload update "middleName" with (if(sizeOf(payload.middleName default "")&gt;32) payload.middleName[0 to 31] else payload.middleName)) update "lastName" with (if(sizeOf(payload.lastName default "")&gt;32) payload.lastName[0 to 31] else payload.lastName)) update "firstName" with (if(sizeOf(payload.firstName default "")&gt;32) payload.firstName[0 to 31] else payload.firstName))]' doc:name="traveler details" doc:id="7e5620ff-22ff-4149-b080-9c39715c73c2" variableName="travelerDetails" />
+				<set-variable value='#["employeeNumber eq " ++ vars.travelerDetails.vendorId]' doc:name="traveler id" doc:id="d22129f6-b9c2-4ad8-b82e-0d4b3d0b9667" variableName="filter"/>
+						<flow-ref doc:name="get userdetails from concur" doc:id="8a07cfd5-1d6a-4936-9301-34aed472e0bd" name="get-userdetails-concur" target="concurUserResponse"/>
+					<set-variable value='#[output application/json&#10;---&#10;Mule::p("mule.env")]' doc:name="running env" doc:id="fd4715dd-c81e-4aaf-8359-15f84bfdaae5" variableName="runningEnv" />
+						<try doc:name="Try" doc:id="0e5abdae-dd8e-421c-a168-297e50d218b3" >
+						
+					<set-variable value='#["userName eq " ++ (if((vars.runningEnv != "pro") and (vars.runningEnv != "uat"))(vars.travelerDetails.supervisorEmailAddress default "" ++ ".uat")  else (vars.travelerDetails.supervisorEmailAddress default ""))]' doc:name="supervisor email address" doc:id="15d4cd67-cdaa-48fc-aa4b-16c5e8c01070" variableName="filter" />
+							<flow-ref doc:name="get supervisor details from concur" doc:id="6ee7895e-fe89-4d5c-8ecf-b59760378495" name="get-userdetails-concur" target="concurSupervisorResponse"/>
+							<error-handler >
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="35f1f95c-0cdb-49e0-b65f-1aabe354b6b8" >
+							<set-variable value='#[output application/json&#10;---&#10;{&#10;    "schemas": [&#10;        "urn:ietf:params:scim:api:messages:2.0:ListResponse"&#10;    ],&#10;    "totalResults": 0,&#10;    "startIndex": 1,&#10;    "itemsPerPage": 0,&#10;    "Resources": []&#10;}]' doc:name="concur supervisor response" doc:id="1dd04a8c-7edf-4010-94a1-41d4d266e41e" variableName="concurSupervisorResponse"/>
+						</on-error-continue>
+					</error-handler>
+				</try>
+						<try doc:name="Try" doc:id="58b33d21-e18a-4061-8d72-9e3b993a00fe" >
+							<choice doc:name="staff email available?" doc:id="33885aa6-1e1f-4461-819a-cf4c98d5bdb3">
+							<when expression='#[vars.eventQueryParams.intId == "1047"]'>
+							<set-variable value='#["userName eq " ++ (((vars.travelerDetails.userName splitBy ("_"))[0]) ++ "@" ++ ((vars.travelerDetails.userName splitBy ("@"))[1]) ++ (if((vars.runningEnv != "pro") and (vars.runningEnv != "uat")) ".uat"  else ""))]' doc:name="staff email address" doc:id="dd47cd0f-642b-46f7-a0bc-58638d6bbefa" variableName="filter" />
+							<flow-ref doc:name="get staff details from concur" doc:id="96765f6c-0d6b-4b71-9df9-e28c53995320" name="get-userdetails-concur" target="concurStaffResponse" />
+							</when>
+							
+						</choice>
+						<error-handler >
+						<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="83ae12f2-7273-4043-8a42-b0252792e1a7" >
+							<set-variable value='#[output application/json&#10;---&#10;{&#10;    "schemas": [&#10;        "urn:ietf:params:scim:api:messages:2.0:ListResponse"&#10;    ],&#10;    "totalResults": 0,&#10;    "startIndex": 1,&#10;    "itemsPerPage": 0,&#10;    "Resources": []&#10;}]' doc:name="concur staff response" doc:id="2d2e5585-4624-4a75-bf1b-cf3e8af54224" variableName="concurStaffResponse"/>
+						</on-error-continue>
+					</error-handler>
+						</try>
+						<choice doc:name="user available?" doc:id="3841b59b-4d7a-48e2-a5ec-d08f75bd5cf3" >
+				<when expression="#[!isEmpty(vars.concurUserResponse.Resources)]">
+					<logger level="INFO" doc:name="user available in concur" doc:id="ba6920cc-e55c-4cc0-8169-3c8fdd97f9eb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;User Available in Concur&quot; &#10;}]"/>
+					
+					<set-variable value="#[vars.concurUserResponse.Resources[0].id]" doc:name="traveler Id" doc:id="f11f4117-3058-4051-893a-8dd869089aef" variableName="filter"/>
+								<try doc:name="Try" doc:id="ed6b309e-bd0a-4b44-a0fc-36d9c29ac9cd" >
+									<flow-ref doc:name="get concur spenduser" doc:id="bf82ed93-f9d1-4b5f-b8d2-4ec9fe2b0c03" name="get-spenduser-concur" target="spendUserDetails" />
+									<set-variable value='#[if((vars.spendUserDetails."urn:ietf:params:scim:schemas:extension:spend:2.0:User".customData.id) contains "custom8")&#10;(((vars.spendUserDetails."urn:ietf:params:scim:schemas:extension:spend:2.0:User".customData) filter ($.id == "custom8")).value[0] splitBy " ")[0] &lt; ((now() as String {format: "YYYY-MM-dd"}))&#10;else true]' doc:name="custom8Validation" doc:id="1135fd8c-f431-476d-b3ea-7b43871f5b3a" variableName="custom8Validation" />
+									<set-variable value='#[if ((sizeOf(vars.spendUserDetails."urn:ietf:params:scim:schemas:extension:spend:2.0:User".customData filter (($.id contains  "orgunit1") or ($.id contains "orgunit2"))) == 2) and (((vars.spendUserDetails."urn:ietf:params:scim:schemas:extension:spend:2.0:User".customData filter (($.id contains  "orgunit1"))).value[0] ++ (vars.spendUserDetails."urn:ietf:params:scim:schemas:extension:spend:2.0:User".customData filter (($.id contains  "orgunit2"))).value[0]) ==  vars.travelerDetails.orgUnit)) true&#10;else false]' doc:name="orgUnitSync" doc:id="a9b9bd7c-ed1a-44e8-b0a4-c596ba61e1ee" variableName="orgUnitSync" />
+									<error-handler>
+										<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="8d727ae1-cbf5-4208-8707-b070a17219af" type="HTTP:NOT_FOUND">
+											<set-variable value="#[output application/json&#10;---&#10;true]" doc:name="custom8validation" doc:id="eb492a3d-893b-4a84-ae29-8229d664582b" variableName="custom8Validation"/>
+											<set-variable value="#[output application/json&#10;---&#10;true]" doc:name="org unit sync" doc:id="2f666612-73e5-4f85-a21a-831cf1be7652" variableName="orgUnitSync"/>
+										</on-error-continue>
+									</error-handler>
+								</try>
+				
+
+</when>
+				<otherwise >
+					<logger level="INFO" doc:name="user unavailable in concur" doc:id="23e562b5-c1e7-4309-9706-de28516e6615" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;User Unavailable in Concur&quot; &#10;}]"/>
+				
+</otherwise>
+			</choice>
+						<set-variable value='#[output application/json&#10;---&#10;p("sapconcur.properties.synctravelerprofiles.companyId")]' doc:name="company id" doc:id="e5733b0d-3da4-433e-946a-a49106a45ad2" variableName="companyId"/>
+						<choice doc:name="create or update user in concur" doc:id="4421ed52-4152-4d77-b6ca-15c7bd2f75bf">
+						<when expression="#[(vars.concurUserResponse.totalResults != 0) and (vars.custom8Validation)]">
+							<logger level="INFO" doc:name="user available and updating user" doc:id="7a78c0c1-425d-4642-adba-e319c4872084" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;user available and updating user&quot; &#10;}]" />
+								<set-variable value="#[vars.concurUserResponse.Resources[0].id]" doc:name="userId" doc:id="aaaa372e-348a-40b6-a660-ce1c9f22b590" variableName="userId" />
+								<try doc:name="Try" doc:id="97c9cad9-9b28-4468-ad4b-1454ca08930f" >
+									<flow-ref doc:name="get travelcrsname concur" doc:id="80e28b0b-0f45-4782-8377-fd95cb516118" name="get-traveluser-concur" target="travelCrsName" targetValue='#[payload."urn:ietf:params:scim:schemas:extension:travel:2.0:User".travelCrsName]' />
+									<error-handler >
+										<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="2201156a-c101-4b80-a85f-44fc652888b7" type="HTTP:NOT_FOUND">
+											<set-variable value='#[""]' doc:name="travel crs name" doc:id="e8398ec4-ed32-4359-b400-c1865a408743" variableName="travelCrsName"/>
+										</on-error-continue>
+									</error-handler>
+								</try>
+								<set-variable value='#[%dw 2.0&#10;import * from dw::core::Strings&#10;output application/json&#10;---&#10;readUrl("classpath://dwl/mapping/" ++ vars.eventQueryParams.intName ++ "/" ++ vars.eventQueryParams.intId ++ "_update_user.dwl","application/dw")]' doc:name="concur update user payload" doc:id="cb0c924c-8dde-4a01-80d3-1fe0c1d4f7d9" variableName="concurUpdateUserPayload" />
+						<ee:dynamic-evaluate doc:name="dynamic evaluate concur create user payload" doc:id="832f196c-a5b5-46e1-8b1e-dd73f21ea0ed" expression="#[vars.concurUpdateUserPayload]" />
+						<set-variable value="#[payload.active]" doc:name="user status" doc:id="2b8b9b00-b451-4d68-b710-e27d189c52bd" variableName="status"/>
+								<flow-ref doc:name="update user in concur" doc:id="ff5fcc01-1880-486f-82b2-fc199e65d54a" name="update-traveler-profile-concur" />
+							
+						
+
+</when>
+<when expression="#[(vars.concurUserResponse.totalResults == 0)]">
+						<logger level="INFO" doc:name="user unavailable and creating user" doc:id="fbc1e618-6cc6-4330-bb16-02c7ac92129f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;user unavailable and creating user&quot; &#10;}]" />
+						<set-variable value='#[%dw 2.0&#10;import * from dw::core::Strings&#10;output application/json&#10;---&#10;readUrl("classpath://dwl/mapping/" ++ vars.eventQueryParams.intName ++ "/" ++ vars.eventQueryParams.intId ++ "_create_user.dwl","application/dw")]' doc:name="concur create user payload" doc:id="5e5684b0-1e68-4f87-93d7-d8a2a6b5adb2" variableName="concurCreateUserPayload" />
+						<ee:dynamic-evaluate doc:name="dynamic evaluate concur create user payload" doc:id="c1c82093-c0a6-4fb4-9c28-fd76476461a5" expression="#[vars.concurCreateUserPayload]" />
+						<set-variable value="#[payload.active]" doc:name="user status" doc:id="116539fa-86b4-4b9d-98af-71f4aef46670" variableName="status" />
+								<flow-ref doc:name="create user in concur" doc:id="76cd6d2b-e0dd-4ed7-a87b-5210c1419b4b" name="create-traveler-profile-concur" />
+								<set-variable value="#[payload.id]" doc:name="userId" doc:id="5395622a-0b20-411c-8cbd-f35253405bab" variableName="userId" />
+
+
+</when>
+					<otherwise>
+						<logger level="INFO" doc:name="custom8 validation failed" doc:id="de7d3384-fadb-4e72-9505-876d05d8dbc2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Custom8 Validation Failed&quot; &#10;}]" />
+						<ee:transform doc:name="failure payload" doc:id="48fdf714-6ee1-4e38-93ee-64e3d3b224be">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"userEmail": vars.travelerDetails.userName,
+	"status":"P",
+	"reason": "Custom8 Validation Failed",
+	"vendorId": vars.travelerDetails.vendorId,
+	"userTruncated": "N"
+	
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+							
+						
+</otherwise>
+					
+</choice>
+			<flow-ref doc:name="deactivate user in concur" doc:id="94bcc49f-4705-4602-bbd3-ea0ddf8264b9" name="patch-user" target="patchUser"/>
+						<ee:transform doc:name="success payload" doc:id="d05bf1f0-a9fa-40d4-9804-2e86e021dcb0" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload ++ 
+{
+	"userEmail": vars.travelerDetails.userName,
+	"status":"P",
+	"reason": "",
+	"vendorId": vars.travelerDetails.vendorId,
+	"userTruncated": vars.userTruncated
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="13605d97-ba4a-432d-aac1-675db83e90bd" >
+						<logger level="INFO" doc:name="failed to process the traveler to concur" doc:id="d8718a20-0a28-4fc1-b929-f31934435a9b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed to process user: &quot; ++ (vars.travelerDetails.userName default &quot;&quot;) ++ &quot;, Error Message: &quot; ++ ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (error.errorMessage.payload.detail default &quot;&quot;) else &quot;&quot;)&#10;}]"/>
+						<ee:transform doc:name="failure payload" doc:id="9367f57d-9998-4ed9-afe0-dfc13ab10b31" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"userEmail": vars.travelerDetails.userName,
+	"status":"F",
+	"reason": ((error.description default "") ++ if(error.errorMessage.payload.detail != null) " - " ++ ((error.errorMessage.payload.detail default "") ++ " - " ++ (error.errorMessage.payload.previousErrors.detail default "")) else ""),
+	"vendorId": vars.travelerDetails.vendorId,
+	"userTruncated": "N"
+}]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</parallel-foreach>
+		<ee:transform doc:name="gsm request payload" doc:id="fb8ca41b-9c8e-4b8e-a013-3076d8bce380" >
+			<ee:message >
+						<ee:set-payload resource="dwl/commons/travelerprofile_gsmstatus_payload.dwl" />
+			
+</ee:message>
+			<ee:variables >
+			
+</ee:variables>
+		
+</ee:transform>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;payload.items filter ($.status == "F" or $.userTruncated == "Y")]' doc:name="failure records" doc:id="ff29c729-9c01-421a-9ee5-f01b4c0a040d" variableName="failureRecords"/>
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId": vars.eventQueryParams.batchId&#10;}]' doc:name="gsm status query params sapi gsm" doc:id="88ddbaee-180b-4ce0-84f7-01ac9ef20817" variableName="statusQueryParams" />
+		<flow-ref doc:name="update traveler profiles status in gsm" doc:id="a6303933-d875-4754-8279-125d078ceb33" name="request-sapi-gsm-genericoutboundstatus" />
+		<choice doc:name="concur failure records send email" doc:id="778b25a4-06db-4356-aa42-22874a1c02a1">
+			<when expression="#[!isEmpty(vars.failureRecords)]">
+				<set-variable value='#[output application/json&#10;var tableStyle = "style = \"border: 2px solid black; border-collapse: collapse; padding: 5px\""&#10;---&#10;if(!isEmpty(vars.failureRecords)) "&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th " ++ tableStyle ++ "&gt;Email ID&lt;/th&gt;&lt;th " ++ tableStyle ++ "&gt;Error Code&lt;/th&gt;&lt;th " ++ tableStyle ++ "&gt;Batch ID&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;" ++ ((vars.failureRecords map (item) -&gt; "&lt;tr&gt;&lt;td " ++ tableStyle ++ "&gt;" ++ item.uniqueId ++ "&lt;/td&gt;&lt;td " ++ tableStyle ++ "&gt;" ++ (if(item.userTruncated == "Y" and item.status == "P") "Name field truncated" else item.reason) ++ "&lt;/td&gt;&lt;td " ++ tableStyle ++ "&gt;" ++ item.batchId ++ "&lt;/td&gt;&lt;/tr&gt;") joinBy "") ++ "&lt;/tbody&gt;&lt;/table&gt;" else ""]' doc:name="failure email list" doc:id="eadb83c1-848b-4d25-bf0d-41435fdece4f" variableName="emailList"/>
+						<set-variable value='#[%dw 2.0&#10;import * from dw::core::Strings&#10;output application/json&#10;---&#10;readUrl("classpath://dwl/mapping/" ++ vars.eventQueryParams.intName ++ "/" ++ vars.eventQueryParams.intId ++ "_email_content.dwl","application/dw")]' doc:name="email content details" doc:id="85cdeba2-40a4-4393-afff-091230f78301" variableName="emailContentDetails"/>
+				<ee:dynamic-evaluate doc:name="dynamic evaluate email contentdetails" doc:id="9972b4fc-9e28-4d16-8380-b99aac27e728" expression="#[vars.emailContentDetails]" target="emailContentDetails"/>
+						<ee:transform doc:name="create email body" doc:id="fcdfca86-a3a5-460c-9d20-2021ac54ae18">
+			<ee:message />
+			<ee:variables>
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+
+
+			
+
+</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="email trigger" doc:id="cd193703-ff92-448a-85ef-cb1371936c20" name="email-trigger" />
+				<logger level="INFO" doc:name="failure records available email sent" doc:id="2c36c779-28ba-4756-bca9-ced8739f1468" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failure Records available and email sent&quot; &#10;}]" />
+		
+
+
+</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no failure records" doc:id="49ce84e4-6a97-4e3a-9b03-e2557ec10f92" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No Failure Records&quot; &#10;}]" />
+			</otherwise>
+		
+</choice>
+</when>
+			<otherwise >
+				<logger level="INFO" doc:name="user unavailable in gsm" doc:id="389451cb-0afb-44bf-8ccc-4bc6b127b4d2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;User unavailable in GSM&quot; &#10;}]"/>
+			</otherwise>
+			</choice>
+		<set-payload value='#[output application/json&#10;---&#10;{&#10;    "typeobject": p("objecstoretypes." ++ vars.eventQueryParams.intName ++ ".postTime.typeobject"),&#10;    "uniquekey":  p("objecstoretypes." ++ vars.eventQueryParams.intName ++ ".postTime.uniquekey"),&#10;    "objectproperties":&#10;    {&#10;        "integrationid":  p("objecstoretypes." ++ vars.eventQueryParams.intName ++ ".postTime.integrationid"),&#10;        "lastdatetimerun": vars.currentDateTime,&#10;        "batchId": vars.eventQueryParams.batchId&#10;    } &#10;}]' doc:name="objectstore request body" doc:id="cbe9064d-bbe2-4023-8ab5-d0343474fe46" />
+		<flow-ref doc:name="store traveler profile last run date in object store" doc:id="9f94e58a-4f9a-4d24-8522-6d1a1b56aaa5" name="store-last-rundateTime-to-os"/>
+		<logger level="INFO" doc:name="end of gsm concur sync traveler profiles flow" doc:id="6b65b402-a957-4d44-a6a6-f318c55e6836" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of GSM to Concur &quot; ++ vars.eventQueryParams.intName ++ &quot; Flow&quot; &#10;}]"/>
+		<error-handler>
+		<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="fc300556-5efc-4481-a23e-7a5663694b74" >
+			<logger level="INFO" doc:name="inside exception" doc:id="2b4d20f8-82ee-4c51-9789-8378d40e4eb0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed to process records with Error Message: &quot; ++ (error.description default &quot;&quot;)&#10;}]"/>	
+		<choice doc:name="store current run date?" doc:id="1c5749a0-9642-4ff6-8354-8831857c6b68" >
+					<when expression="#[(vars.gsmResponseFlag != null ) and (vars.gsmResponseFlag)]">
+						<set-payload value='#[output application/json&#10;---&#10;{&#10;    "typeobject": p("objecstoretypes." ++ vars.eventQueryParams.intName ++ ".postTime.typeobject"),&#10;    "uniquekey":  p("objecstoretypes." ++ vars.eventQueryParams.intName ++ ".postTime.uniquekey"),&#10;    "objectproperties":&#10;    {&#10;        "integrationid":  p("objecstoretypes." ++ vars.eventQueryParams.intName ++ ".postTime.integrationid"),&#10;        "lastdatetimerun": vars.currentDateTime,&#10;        "batchId": vars.eventQueryParams.batchId&#10;    } &#10;}]' doc:name="objectstore request body" doc:id="1e2f77a2-b387-42ef-a289-e849988c4c30" />
+						<flow-ref doc:name="store traveler profile last run date in object store" doc:id="d596778d-3ebe-47db-80bb-f2894941c242" name="store-last-rundateTime-to-os" />
+						<logger level="INFO" doc:name="current run date updated in objectstore" doc:id="6c215835-9df0-4948-b6c7-294d1fbf1fb3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Current Run Date is updated in ObjectStore&quot;&#10;}]"/>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="current run date is not updated in objectstore" doc:id="6b961f22-8b9b-4866-817b-0b1c90c26dee" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Current Run Date is not updated in ObjectStore&quot;&#10;}]"/>
+					</otherwise>
+				</choice>						
+				<set-variable value='#[%dw 2.0&#10;import * from dw::core::Strings&#10;output application/json&#10;---&#10;readUrl("classpath://dwl/mapping/" ++ vars.eventQueryParams.intName ++ "/" ++ vars.eventQueryParams.intId ++ "_email_content.dwl")]' doc:name="email content details" doc:id="031a53c7-432d-4870-87c0-145554c3cae3" variableName="emailContentDetails"/>
+		<ee:dynamic-evaluate doc:name="dynamic evaluate email contentdetails" doc:id="2434d590-4292-4a6b-a903-e85122198780" expression="#[vars.emailContentdetails]" target="emailContentDetails"/>
+				<ee:transform doc:name="create email body" doc:id="9c0b7776-255a-424c-b72b-38c019568a79">
+			<ee:message />
+			<ee:variables>
+						<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="email trigger" doc:id="6a2497f7-5c37-4f53-9c1b-cb495726532c" name="email-trigger" />
+				<logger level="INFO" doc:name="email notfication sent" doc:id="dc903ce9-241e-4b04-8940-f31548773d62" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Email Notification sent&quot;&#10;}]" />
+		
+			
+</on-error-propagate>
+		</error-handler>
+	</flow>
+	<flow name="email-trigger" doc:id="98e41834-8e05-412a-a5bf-50b4cda9138b" >
+		<set-variable value="#[output application/json&#10;---&#10;(&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.eventQueryParams.intId ++ &quot;] &quot;) ++ (if(vars.eventQueryParams.intId == &quot;1046&quot;) &quot;[Traveler Profile - Staff]&quot; else if (vars.eventQueryParams.intId == &quot;1047&quot;) &quot;[Traveller Profile - Staff Dependants]&quot; else &quot;&quot;) ++ &quot; [Error]&quot;]" doc:name="email subject" doc:id="240b9cfe-dbb9-4f8b-9d11-7220110624a3" variableName="emailSubject" />
+		<set-variable value='#[output application/json&#10;---&#10;p("email." ++ vars.eventQueryParams.intName ++ ".fromaddress")]' doc:name="email from address" doc:id="832a49f3-37e9-4c33-9e64-44cedd9bf8c3" variableName="fromAddress" />
+		<set-variable value="#[output application/json&#10;---&#10;(if(vars.eventQueryParams.intId == &quot;1046&quot;) (vars.globalconfigvariable.Notifications.SAP.staffTravelerProfilesMuleToAddress default &quot;&quot;) else if (vars.eventQueryParams.intId == &quot;1047&quot;) (vars.globalconfigvariable.Notifications.SAP.staffDependantTravelerProfilesMuleToAddress default &quot;&quot;) else &quot;&quot;) ++ (if(!isEmpty(vars.failureRecords) and vars.eventQueryParams.intId == &quot;1046&quot;) (&quot;;&quot; ++ vars.globalconfigvariable.Notifications.SAP.staffTravelerProfilesConcurToAddress default &quot;&quot;) else if (!isEmpty(vars.failureRecords) and vars.eventQueryParams.intId == &quot;1047&quot;) (&quot;;&quot; ++ vars.globalconfigvariable.Notifications.SAP.staffDependantTravelerProfilesConcurToAddress default &quot;&quot;) else &quot;&quot;) as String splitBy(';')]" doc:name="email to address" doc:id="7e47260a-09d3-485d-b50b-cf37fe9bc222" variableName="toAddress" />
+		<flow-ref doc:name="send email" doc:id="f263fc8f-7ca7-444e-9bb1-f5a900fefc75" name="sendEmail" />
+	</flow>
+</mule>

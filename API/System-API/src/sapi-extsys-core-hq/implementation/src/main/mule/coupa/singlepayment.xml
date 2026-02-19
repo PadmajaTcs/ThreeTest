@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="coupa-single-payment" doc:id="69329641-1982-4125-a630-cf84c909bf8c" >
+		<flow-ref doc:name="Get Token" doc:id="a53dd870-b083-45cd-9bc9-67838d81f495" name="get-coupa-token" target="coupaToken" />
+		<http:request method="GET" doc:name="Get Single Payment Coupa" doc:id="ececf0c5-b96c-41fd-ba46-ab26baf14a92" config-ref="CoupaCtm_HTTP_Request_configuration" path="${coupa.config.singlepayment.path}" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Bearer " ++ vars.coupaToken
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	("executionDate[gt]": vars.eventQueryParams."executionDate[gt]") if (!isEmpty(vars.eventQueryParams."executionDate[gt]")),
+	("beneficiaryName[starts_with]": vars.eventQueryParams."beneficiaryName[starts_with]") if (!isEmpty(vars.eventQueryParams."beneficiaryName[starts_with]")),
+	("entity[abbreviation]": vars.eventQueryParams."entity[abbreviation]") if (!isEmpty(vars.eventQueryParams."entity[abbreviation]")),
+	("transmissionStatus": vars.eventQueryParams."transmissionStatus") if(!isEmpty(vars.eventQueryParams."transmissionStatus")),
+	(offset: vars.eventQueryParams.offset) if (!isEmpty(vars.eventQueryParams.offset))
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="Mask sensitive attributes" doc:id="a2bf830c-a65d-4e9a-ad8e-bc0c23460264" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20250611 - Aurelia Cadar - Mask sensitive attributes to not be logged
+ */
+output application/json
+---
+payload map (item) -> 
+  item update {
+    case .account.iban -> "***"
+    case .account.accountNumber -> "***"
+  }]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+</mule>

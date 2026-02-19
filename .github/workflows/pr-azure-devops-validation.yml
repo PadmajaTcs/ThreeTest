@@ -1,0 +1,98 @@
+---
+name: Validate Azure DevOps Work Item Reference
+
+"on":
+  pull_request:
+    types: [opened, edited, synchronize]
+    paths:
+      - 'API/API-Tests/**'
+      - '.github/actions/code-check/**'
+
+jobs:
+  validate-azure-devops-reference:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Azure DevOps Work Item Reference
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prBody = context.payload.pull_request.body || '';
+            const prTitle = context.payload.pull_request.title || '';
+
+            // Check for AB# pattern or Azure DevOps URLs in PR body or title
+            const content = prBody + ' ' + prTitle;
+            
+            // Pattern for AB#12345 format
+            const abPattern = /AB#(\d+)/gi;
+            const abMatches = [...content.matchAll(abPattern)];
+            
+            // Pattern for Azure DevOps URLs
+            const azureUrlPattern = /https:\/\/(?:dev\.azure\.com\/[^\/]+\/[^\/]+|[^\.]+\.visualstudio\.com\/[^\/]+)\/_workitems\/edit\/(\d+)/gi;
+            const urlMatches = [...content.matchAll(azureUrlPattern)];
+
+            if (abMatches.length === 0 && urlMatches.length === 0) {
+              core.setFailed(
+                '❌ Azure DevOps work item reference is missing. ' +
+                'Please add either an "AB#12345" reference or a full Azure DevOps work item URL ' +
+                'to your PR title or description.'
+              );
+              return;
+            }
+
+            // Extract and log work item references
+            const abNumbers = abMatches.map(match => `AB#${match[1]}`);
+            const urlNumbers = urlMatches.map(match => `Work Item #${match[1]}`);
+            const allReferences = [...abNumbers, ...urlNumbers];
+            
+            console.log(
+              `✅ Found Azure DevOps work item reference(s): ` +
+              `${allReferences.join(', ')}`
+            );
+
+            // Check if checkboxes are checked in PR body (optional validation)
+            const checkboxPattern =
+              /- \[x\] \*\*Azure DevOps Work Item\*\*: (?:AB#\d+|https:\/\/(?:dev\.azure\.com\/[^\/]+\/[^\/]+|[^\.]+\.visualstudio\.com\/[^\/]+)\/_workitems\/edit\/\d+)/i;
+            const confirmationPattern = new RegExp(
+              '- \\[x\\] \\*\\*I have confirmed that the Azure DevOps ' +
+              'work item links back to this GitHub PR\\*\\*',
+              'i'
+            );
+
+            const hasWorkItemCheckbox = checkboxPattern.test(prBody);
+            const hasConfirmationCheckbox = confirmationPattern.test(prBody);
+
+            if (!hasWorkItemCheckbox || !hasConfirmationCheckbox) {
+              console.log(
+                '⚠️  Note: Consider checking the checkboxes in the PR ' +
+                'template to confirm:'
+              );
+              console.log('   1. Azure DevOps Work Item reference (AB# format or URL) is provided');
+              console.log(
+                '   2. Azure DevOps work item links back to this ' +
+                'GitHub PR'
+              );
+              console.log('');
+              console.log(
+                'This is informational - the PR validation passes as long ' +
+                'as AB# reference is present.'
+              );
+            } else {
+              console.log(
+                '✅ All Azure DevOps validation checkboxes are checked.'
+              );
+            }
+
+            console.log('');
+            console.log('📋 Next steps:');
+            console.log(
+              '1. Verify that your Azure DevOps work item(s) contain ' +
+              'links back to this GitHub PR'
+            );
+            console.log(
+              '2. Ensure the work item status is updated appropriately ' +
+              'when this PR is merged'
+            );

@@ -1,0 +1,747 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd">
+  <flow name="position-abolished" doc:id="b034f189-2f27-4afe-837a-dea53bb407ba">
+    <logger level="INFO" doc:name="Start" doc:id="834a88ad-a525-4839-8279-3ccecc36162a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Position Abolished&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping" doc:id="5d549b77-bfde-4f82-bf0f-7dfc14adfa7f">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20241101 Aurelia Cadar - Adjusted Workday mapping
+ */
+output application/xml
+ns wd urn:com.workday/bsvc
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns xsd http://www.w3.org/2001/XMLSchema
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+---
+{
+	env#Envelope @("xmlns:wd":wd, "xmlns:xsd":xsd): {
+		    env#Header:{
+        wsse#Security @("env:mustUnderstand":"1"): {
+                "wsse:UsernameToken": {
+                    "wsse:Username": "",
+                    "wsse:Password": ""
+                }
+        }
+    },
+		env#Body: {
+			wd#Close_Position_Request @("wd:version": "v42.0"): {
+				wd#Business_Process_Parameters: {
+					wd#Auto_Complete: true,
+					wd#Run_Now: true
+				},
+				wd#Close_Restriction_Data: {
+					wd#Position_Reference: {
+						wd#ID @("wd:type": "Position_ID"): payload.data.payload."SPM_Name__c"
+					},
+					wd#Close_Event_Data: {
+						wd#Reason_Reference: {
+							wd#ID @("wd:type": "General_Event_Subcategory_ID"): p("closePosition.workday.generalEventSubcategoryId")
+						},
+						wd#Close_Date: payload.data.payload."SPM_EffectiveDate__c"
+					}
+				}
+			}
+		}
+	}
+}]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Workday" doc:id="2a03bad4-8795-45a1-9532-a16d9cd1d8b3" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.closePosition.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="98023da8-8032-49ea-9ab1-285454e44e75" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Position Abolished&quot; &#10;}]"/>
+  </flow>
+  <!-- [STUDIO:"create-project-activity-workplan-or-workforce-plan"]<sub-flow name="create-project-activity-workplan-or-workforce-plan" doc:id="adbf7375-9184-4c86-ab9b-ece8718b5842" >
+		<logger level="INFO" doc:name="Start" doc:id="7473d2b6-763a-437d-8f94-a00283ba8950" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Create Project&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Mapping" doc:id="f4f45aad-3d3c-4885-88db-87a9ee2bdacf" >
+			<ee:message >
+				<ee:set-payload resource="dwl/create-inactive-project.dwl" />
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="Post SAPI Workday" doc:id="f9934a58-5c45-4b9b-acfc-4d3d7626ecb6" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.createProject.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}&#93;&#93;&#93;></http:headers>
+	</http:request>
+		<logger level="INFO" doc:name="End Completed" doc:id="7a8510d0-a995-4a7c-ae0b-4161c5387bed" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Create/Inactive Project&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"assign-role"]<sub-flow name="assign-role" doc:id="e902aa19-30c2-4fcf-ba95-292ee7f54626" >
+		<logger level="INFO" doc:name="Start" doc:id="f7296b18-10ba-4952-a751-47c0041e3c2c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Assign Role&quot; &#10;}&#93;" />
+		<choice doc:name="Call assign task responsible officer or assign project manager/financial" doc:id="19fb1d3f-6b61-4914-b3eb-5646927ee6da" >
+			<when expression='#[(vars.eventTypeFromSalesforce) == "Assign Task Responsible Officer"&#93;'>
+				<ee:transform doc:name="Mapping" doc:id="5657dc71-2ded-4a59-8967-d60cbfaf5bb4" >
+					<ee:message >
+						<ee:set-payload resource="dwl/assign-task-responsible-officer.dwl" />
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<ee:transform doc:name="Mapping" doc:id="8ec6631b-2784-4a0b-b242-d8c528a6791c">
+					<ee:message>
+						<ee:set-payload resource="dwl/assign-role.dwl" />
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+		<http:request method="POST" doc:name="Post SAPI Workday" doc:id="68e5b78b-f91d-4d6f-a96e-1a3888f658f8" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.assignUnassignRole.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+					<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}&#93;&#93;&#93;></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End Completed" doc:id="b2fbf539-a880-49e8-bb94-66ca197a10d9" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Assign Role&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"unassign-role"]<sub-flow name="unassign-role" doc:id="808fcf00-d2ef-4daa-9b67-4b1790c1d480" >
+		<logger level="INFO" doc:name="Start" doc:id="4bab6a65-0a42-4129-accf-4ae1ab6a1a6a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Unassign Role&quot; &#10;}&#93;" />
+		<choice doc:name="Call unassign task responsible office or unassign project manager/financial" doc:id="5f5f572b-41e5-418f-b3c3-982e6c0f1290">
+			<when expression='#[(vars.eventTypeFromSalesforce) == "Unassign Task Responsible Officer"&#93;'>
+				<ee:transform doc:name="Mapping" doc:id="d6347a3e-38c0-403e-a403-3934e55633e8" >
+					<ee:message >
+						<ee:set-payload resource="dwl/unassign-task-responsible-officer.dwl" />
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise>
+				<ee:transform doc:name="Mapping" doc:id="fd35229a-dd5b-43a7-8fb9-4a122cfdc1e0">
+			<ee:message>
+				<ee:set-payload resource="dwl/unassign-role.dwl" />
+			</ee:message>
+		</ee:transform>
+			</otherwise>
+		</choice>
+		<http:request method="POST" doc:name="Post SAPI Workday" doc:id="ccfdb829-61eb-4880-b313-cf40013b9325" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.assignUnassignRole.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}&#93;&#93;&#93;></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End Completed" doc:id="88df5b1a-cde3-4bb9-a72a-0227f11794f3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Unassign Role&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+  <sub-flow name="get-positions" doc:id="527a78f6-39fb-4248-9d1f-3498dccb2669">
+    <logger level="INFO" doc:name="Start Get Positions" doc:id="39833775-2ea5-48b6-83ad-8eecf0e5d27d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Edit Restriction&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Post Sapi Wd Position" doc:id="d51e8727-e2d0-4112-ad73-d1f9777b8447" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.getPositions.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.salesforceEntries]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Get Positions" doc:id="c59f1fde-74e2-45ed-9d35-6790c99c20c4" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Get Positions&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="edit-restriction" doc:id="95bfba89-995b-45f3-bc13-0ec2da4ab7e8">
+    <logger level="INFO" doc:name="Start Edit Restriction" doc:id="8cdeecd7-2abe-468e-a655-d4899c22340e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Edit Restriction&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Post Sapi Wd Restrictions" doc:id="9715cadc-ad14-4a4b-ac61-4e6833277670" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.editRestriction.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.salesforceEntries]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Edit Restriction" doc:id="daaa4076-3fbf-4775-9500-077cf4e8ef54" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Edit Restriction&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="org-assignment" doc:id="7a083180-7bdb-416e-b0d5-ac794c27193d">
+    <logger level="INFO" doc:name="Start Org Assignment" doc:id="92082e11-8d74-4f39-bfbc-d056f2b7a27e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Org Assignment&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Post Sapi Wd Assigments" doc:id="24b6a02b-2353-4a8e-8c9b-9b0c2d86acc5" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.orgAssignments.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.salesforceEntries]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Org Assignment" doc:id="d13505c4-a929-4afc-b91d-c48a1b79d295" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Org Assignment&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="add-update-top-task" doc:id="341646c9-627c-4283-9e39-ae456c72130e">
+    <logger level="INFO" doc:name="Start" doc:id="f265bd30-5a11-41c5-b2b9-80faaacd293c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Add Update Top Task&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping" doc:id="bba738e9-2c60-49ec-9ff5-64647ae4c912">
+      <ee:message>
+        <ee:set-payload resource="dwl/add-update-top-task.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Workday" doc:id="9d116f44-6a95-4ea7-99b0-c94e73476257" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.addUpdateTaskInOrg.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="f159c3d1-acbd-4bd9-b4ca-a2905d07183c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Add Update Top Task&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="move-worker" doc:id="1479f2da-8df0-45cb-8722-366d561031a1">
+    <logger level="INFO" doc:name="Start Move Worker" doc:id="bf155b71-bc72-402f-b5d2-21070e3c060a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Move Worker&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Post Sapi Wd Worker" doc:id="dc54e7ac-e71f-423f-9f8c-5905fbeb2a4a" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.moveWorker.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[%dw 2.0
+output application/json
+---
+vars.salesforceEntries]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Move Worker" doc:id="83f23773-26c6-4e1e-a8a8-03332883a551" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Move Worker&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="add-update-workplan-task" doc:id="a697badf-5152-4c10-94f3-cbe95b003a13">
+    <logger level="INFO" doc:name="Start" doc:id="1f6dca32-ff41-4968-8a45-5ff8ac69f732" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Add Update Workplan Task&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping" doc:id="5d33c72e-3351-4e49-99cd-1b8f6fca71ed">
+      <ee:message>
+        <ee:set-payload resource="dwl/add-update-workplan-task.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Workday" doc:id="df1d0922-a236-4781-94e7-d204579f4052" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.addUpdateTaskInOrg.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="3c14247c-2141-4946-8aab-1c1960b66f1f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Add Update Workplan Task&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="add-update-workplan-task-hierarchy" doc:id="22322a9a-da0f-4903-b2c6-e1a2f3ad313b">
+    <logger level="INFO" doc:name="Start" doc:id="cb95b6cf-435c-441b-90a5-02147712b682" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Add Update Workplan Task Hierarchy&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping" doc:id="ed8a894b-f820-473e-bdab-b79174f4a09d">
+      <ee:message>
+        <ee:set-payload resource="dwl/add-update-workplan-task-hierarchy.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Workday" doc:id="a3574558-43da-4f1f-abce-90f058a14482" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.addUpdateTaskInOrg.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="a81473d5-e4c0-4dfb-824b-f6a2c4c9abb6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Add Update Workplan Task Hierarchy&quot; &#10;}]"/>
+  </sub-flow>
+  <!-- [STUDIO:"put-related-worktags-top-task"]<sub-flow name="put-related-worktags-top-task" doc:id="971d194d-0234-419e-88c6-d4b8b6ca108d" >
+		<logger level="INFO" doc:name="Start" doc:id="044b16da-89f3-413d-8607-c22ef9712ae1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Put Related Worktags Top Task&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Mapping" doc:id="d32d2ede-6a09-4505-8936-05ef20435106" >
+			<ee:message >
+				<ee:set-payload resource="dwl/put-related-worktags-top-task.dwl" />
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="Post SAPI Workday" doc:id="1527c2e9-3812-445a-80be-20154ede3fb1" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.putRelatedWorktags.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}&#93;&#93;&#93;></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End Completed" doc:id="ad3f24f2-c9e0-4f99-93a6-f65c546b565b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Put Related Worktags Top Task&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"put-related-worktags-workplan-task"]<sub-flow name="put-related-worktags-workplan-task" doc:id="e05bdcfd-8734-4062-9fb0-e228eb2bb509" >
+		<logger level="INFO" doc:name="Start" doc:id="54144f91-6e07-4d57-bb64-8f3af7b76512" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Put Related Worktags Workplan Task&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Mapping" doc:id="cbecbf71-3d2d-4af0-ae95-3e9da11a90c3" >
+			<ee:message >
+				<ee:set-payload resource="dwl/put-related-worktags-workplan-task.dwl" />
+			</ee:message>
+		</ee:transform>
+		<http:request method="POST" doc:name="Post SAPI Workday" doc:id="8a90ab52-7d21-4005-9d34-795f18f2eabd" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.putRelatedWorktags.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}&#93;&#93;&#93;></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End Completed" doc:id="c3afbda5-706d-498c-81ae-5e8652ccb3c6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Put Related Worktags Workplan Task&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+  <sub-flow name="create-org-unit" doc:id="58d1a155-5c35-4258-974b-7ca6c9329712">
+    <logger level="INFO" doc:name="Start" doc:id="0166e207-ba33-419d-975b-e642f27f5687" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Create Org Unit&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping" doc:id="ded5bc0b-6db4-4d18-bb46-d95052a3e4a0">
+      <ee:message>
+        <ee:set-payload resource="dwl/create-org-unit.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Workday" doc:id="2f26f12a-2909-449a-8ce9-7b5bdc0a10a6" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.createOrg.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="9f872c68-969b-481b-9b48-342e3c62c818" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Create Org Unit&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="create-position" doc:id="d28964fa-bafb-48a3-a3f4-979915199ea5">
+    <logger level="INFO" doc:name="Start" doc:id="3d622ada-fe26-4c52-a1d2-b5758c9b72db" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Create Position&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping" doc:id="6fefd9f4-3b9f-4956-8135-e96d6675889d">
+      <ee:message>
+        <ee:set-payload resource="dwl/create-position.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Workday" doc:id="5eda057b-d675-4ea6-a9d6-24f642f49419" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.createPosition.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="2278b528-8f91-439f-8b69-a024b7c6bdd1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Create Position&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="find-org-unit" doc:id="6255422e-3724-48eb-a34b-71e6848bb94c">
+    <logger level="INFO" doc:name="Start" doc:id="53fa1990-b670-4457-b12a-11d5b08d9e5b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Find Org&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping" doc:id="b169c7c9-95ed-4aa5-a778-2afd290b38d2">
+      <ee:message>
+        <ee:set-payload resource="dwl/find-org-unit.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Workday" doc:id="d79efd15-ffd1-4321-84ef-106c4b3278d1" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.findOrgUnit.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="8e2bd9a2-a2da-4ef6-ac3f-0eee847c51a7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Create Position&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="users-employee" doc:id="dee6d4bd-d106-422e-831a-f96c8e69b233">
+    <logger level="INFO" doc:name="Start" doc:id="fc55bcfc-ee80-41c2-984e-1d13672af609" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Users by Employee&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping User Employee" doc:id="c0dcdaee-1d1b-4bbe-b2bf-ec8540e8e800">
+      <ee:message>
+        <ee:set-payload><![CDATA[payload]]></ee:set-payload>
+      </ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="queryId"><![CDATA[%dw 2.0
+output application/json
+---
+'employeeNumber eq '  ++ payload.data.payload.SPM_SupplierID__c default '']]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <http:request method="GET" doc:name="Post SAPI Sap" doc:id="554e1906-9549-4f7f-b03b-969ce6460338" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sap.resources.usersbyemployee.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[{
+	filter: vars.queryId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="74bc0010-7ec0-4508-b6d7-b53f464bf019" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Users by Employee&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="travel-request" doc:id="2d159417-9192-4995-826a-a0deb2d12653">
+    <logger level="INFO" doc:name="Start" doc:id="4ee7045a-1e8b-420a-aec7-9cd5fdf62021" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Travel Request by Id&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping Travel Requests" doc:id="f09f874f-7e58-46c4-abce-6c227121386b">
+      <ee:message>
+        <ee:set-payload resource="dwl/travel-request-userid.dwl"/>
+      </ee:message>
+      <ee:variables>
+			</ee:variables>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Sap" doc:id="0accc7b1-3a58-4bfa-a4b4-ecd2c0b963c7" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sap.resources.travelrequestsbyuser.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[{
+	userId: vars.idRef
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End Completed" doc:id="8bb9a73c-2a62-48f9-8927-6ab02cad172a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Travel Request by Id&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="sap-task-and-grant" doc:id="0bc6eee3-dcba-4a71-95bb-351c29943df8">
+    <http:request method="GET" doc:name="request sapi sap for task" doc:id="b95511c8-d484-4109-9dad-56364731ea5f" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sap.resources.itemchildren.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="concurTask">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:uri-params><![CDATA[#[output application/java
+---
+{
+	itemId : vars.customIds[0].custom2Id
+}]]]></http:uri-params>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	listId : p("travelPlan.sap.listId"),
+	shortCode : vars.entries[0].SPM_All_Planning_Element__r.SPM_TaskNumber__c
+}]]]></http:query-params>
+    </http:request>
+    <choice doc:name="Choice" doc:id="230f5239-68ab-4433-b21b-ebb338ea365b">
+      <when expression="#[!isEmpty(vars.concurTask.content[0].id)]">
+        <http:request method="GET" doc:name="request sapi sap for grant" doc:id="c5091738-bb92-4dd5-87b5-d58511e38e77" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sap.resources.itemchildren.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="concurGrant">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+          <http:uri-params><![CDATA[#[output application/java
+---
+{
+	itemId : vars.concurTask.content[0].id
+}]]]></http:uri-params>
+          <http:query-params><![CDATA[#[output application/java
+---
+{
+	listId : p("travelPlan.sap.listId"),
+	shortCode : vars.entries[0].SPM_ProposedAwardNumber__c
+}]]]></http:query-params>
+        </http:request>
+      </when>
+    </choice>
+  </sub-flow>
+  <sub-flow name="travel-expenses" doc:id="b9e6e1ec-134f-41d2-b668-de0b795342dd">
+    <logger level="INFO" doc:name="Start" doc:id="bd1dc318-b254-40da-9033-2959b1bee0ad" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start travel request expenses&quot; &#10;}]"/>
+    <ee:transform doc:name="Mapping Travel Expenses" doc:id="65d5b178-63a0-47ce-a31a-f16397692e01">
+      <ee:message>
+        <ee:set-payload resource="dwl/travel-expenses.dwl"/>
+      </ee:message>
+    </ee:transform>
+    <http:request method="POST" doc:name="Post SAPI Sap" doc:id="85b408c3-ac10-479c-a803-261d9e083669" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sap.resources.travelexpenses.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:uri-params><![CDATA[#[{
+	id: vars.travel.id
+}]]]></http:uri-params>
+    </http:request>
+    <ee:transform doc:name="Mapping Response" doc:id="9964905e-b76c-4b3c-ae22-529bcbee36a4">
+      <ee:message>
+        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+vars.travel]]></ee:set-payload>
+      </ee:message>
+    </ee:transform>
+    <logger level="INFO" doc:name="End Completed" doc:id="dfd96ed1-085f-42ec-9763-e9c2b3f70f54" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End travel request expenses&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="get-sponsors" doc:id="7ebecc9c-1ca7-4464-b04d-d07cddaecc35">
+    <logger level="INFO" doc:name="Start Get Sponsors" doc:id="70ab2e04-4d17-466a-ac7f-e2965d47a814" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Get Sponsors&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Post Sapi Wd Sponsors" doc:id="e4bf509b-727d-472b-8f2c-3afb0639901a" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.sponsor.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"sponsorId" : 'SPN-' ++ (payload.data.payload.CEM_Award_Contributor_External_ID__c default '')
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End Get Sponsors" doc:id="d02baeb8-06c8-4add-9d38-e5aff0163f7f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Get Sponsors&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="put-sponsor" doc:id="4a03deb6-b347-46d6-aece-e4bbbf21c963">
+    <logger level="INFO" doc:name="Start Put Sponsor" doc:id="111a4e49-21d1-4add-90b5-d194e255d955" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Put Sponsor&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Post Sapi Wd Sponsor" doc:id="e2dfff3b-046d-4879-939e-f0fbf6b8ac9d" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.sponsor.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Put Sponsor" doc:id="113a93f0-76cc-407d-afb3-63eaebb5b6c3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Put Sponsor&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="get-grants" doc:id="854e74bb-ff5a-4283-b5bd-82d900314955">
+    <logger level="INFO" doc:name="Start Get Grants" doc:id="61846505-29f9-40b4-9d0a-b6a1dba64c48" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Get Grants&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Post Sapi Wd Grants" doc:id="3240c141-2877-4f77-b564-5b81380e3564" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.grant.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[%dw 2.0
+import * from dw::core::Strings
+output application/java
+---
+{
+	"grantId" : 'A' ++ (payload.data.payload.CEM_Award_SF_Number__c default '') ++ (payload.data.payload.Name default '') ++ (substringBefore(payload.data.payload.CEM_EndDate__c, "-") default '') ++ (substringBefore(payload.data.payload.CEM_StartDate__c, "-") default '')
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End Get Grants" doc:id="9deb2a6d-7a47-4e02-be08-7d70f94a1bc5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Get Grants&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="put-grant" doc:id="610a987b-c3d5-4852-9433-ba1a728d2174">
+    <logger level="INFO" doc:name="Start Put Grant" doc:id="5ddb2edb-0a8f-4a3f-87f6-abb65262abbc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Put Grant&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Post Sapi Wd Grant" doc:id="df39bf82-bbaf-4977-a863-c2ba50c1f521" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.grant.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Put Grant" doc:id="45619429-f569-46ea-9404-c848a4a4422c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Put Grant&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="get-awards" doc:id="23227a49-f8dd-4bcf-98ee-e5db9fd1f9c1">
+    <logger level="INFO" doc:name="Start Get Awards" doc:id="8e8425fe-82b3-462d-9b17-250865af44fa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Get Awards&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Post Sapi Wd Awards" doc:id="9700d0fb-84dc-4cb5-bbd7-a0eacad3cec0" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.award.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"awardId" : payload.data.payload.CEM_AwardLongTitle__c 
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End Get Awards" doc:id="630381c6-fe3a-4b8c-9ba4-840f9409fa6f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Get Awards&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="put-award" doc:id="cfcb2512-510f-4a39-bcec-29bc36aa0176">
+    <logger level="INFO" doc:name="Start Put Award" doc:id="f4caaae8-72fd-4d23-ab8e-4cc909c4d2d6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Put Award&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Post Sapi Wd Award" doc:id="647c1a44-f142-45f5-8b7f-aff4d317d401" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.award.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Put Award" doc:id="65175985-dfc7-47fc-bdda-11843618fbd8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Put Award&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="get-award-schedules" doc:id="428e00ea-23ff-479b-bfce-65137b922c9d">
+    <logger level="INFO" doc:name="Start Get Award Schedules" doc:id="b2158209-3b3c-4de1-b8fb-23a1edeca3f1" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Get Award Schedules&quot; &#10;}]"/>
+    <http:request method="GET" doc:name="Post Sapi Wd  Award Schedules" doc:id="e7a61af5-2936-4bc3-bc4a-1c4beea9aa54" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.awardSchedule.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"awardScheduleId" : 'AWD_' ++ (payload.data.payload.CEM_Award_Name__c default '')
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="End Get Award Schedules" doc:id="a94d131a-7110-4e8a-847e-a38c3430fee9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Get Award Schedules&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="put-award-schedule" doc:id="3734df52-4183-43d9-ba0f-aab9399d55de">
+    <logger level="INFO" doc:name="Start Put Award Schedule" doc:id="99c16971-ce17-4f2a-a11a-d111ac75cb81" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Flow Put Award Schedule&quot; &#10;}]"/>
+    <http:request method="POST" doc:name="Post Sapi Wd Award Schedule" doc:id="d7f65521-e1c5-4e62-93c2-52d6bc2b8de4" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.awardSchedule.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : p("secure::papi.salesforceplatformeventsCore.config.clientSecret"),
+    "x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+    "client_id" : p("secure::papi.salesforceplatformeventsCore.config.clientId")
+}]]]></http:headers>
+    </http:request>
+    <logger level="INFO" doc:name="End Put Award Schedule" doc:id="e97ab2c8-32a9-43e6-bdcd-d7b1a5eb259e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Flow Put Award Schedule&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="error-financial-approval" doc:id="c8a5b478-7feb-49eb-8c99-7729dd18bc9b">
+    <logger level="INFO" doc:name="Start error financial approval" doc:id="b76598f7-ff4a-4ad6-8fdd-badce6082593" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start error financial approval&quot; &#10;}]"/>
+    <flow-ref doc:name="Flow send email" doc:id="255b6232-4f06-4170-b7f1-29392536998e" name="genericPrepareAndSendEmail"/>
+    <logger level="INFO" doc:name="End error financial approval" doc:id="153c9cdf-3e89-4ffb-a1f5-64902fb9f206" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End error financial approval&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="error-event-spm-plan" doc:id="5c7218bd-6308-405c-8c32-b5da67361c1c">
+    <logger level="INFO" doc:name="Start error event spm plan" doc:id="43e1b274-9c34-4d6a-af15-85acbb32820c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start error event spm plan&quot; &#10;}]"/>
+    <flow-ref doc:name="Flow send email" doc:id="0e2cd76c-b0f6-4043-b10f-55741bc36eab" name="genericPrepareAndSendEmail"/>
+    <choice doc:name="Choice" doc:id="19a3b870-220f-4d7c-8d4b-85dc26a14f91" >
+			<when expression="#[1&gt;0]">
+				<ee:transform doc:name="set payload for integration status" doc:id="713d8e0a-d0b9-423d-a486-8934ceae58ee">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+[
+  {
+    "spmProjInterfaceId": vars.initData.data.event.EventUuid,
+    "spmProjRecordId": vars.initData.data.payload.SPM_RecordID__c,
+    "projectId": ""
+  }
+]]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<flow-ref doc:name="Flow status of integration" doc:id="fcd7745f-452c-4c24-b70d-d5b16bfd4df2" name="inform-salesforce-of-integration-status" />
+			</when>
+			<otherwise>
+				<flow-ref doc:name="flow queue label" doc:id="56ae12b2-53ee-41e3-8f00-b830a2ac8a17" name="spm-gsm-common-queue-label" />
+			</otherwise>
+		</choice>
+    <logger level="INFO" doc:name="End error event spm plan" doc:id="aa3c0699-4a09-4c21-a6ab-956280a60981" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End error event spm plan&quot; &#10;}]"/>
+  </sub-flow>
+  <sub-flow name="send-message-to-queue" doc:id="3dd24b54-992a-4081-ac11-c6e9909e78fe">
+    <ee:transform doc:name="messageId" doc:id="fa51a7f3-65ae-4c92-ad99-77910cd8196c">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="messageId" ><![CDATA[%dw 2.0
+output application/java
+---
+uuid()]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Start send message" doc:id="ea62a02d-c3cf-45b3-a3ff-bb81a167f906" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Start to send message to queue. Queue Name:&quot; ++ (vars.queueName default &quot;&quot;)&#10;}]"/>
+		<azure-service-bus-messaging:send destinationName="#[Mule::p(vars.queueName)]" doc:name="send message event queue" doc:id="fc17a5b7-6980-400d-b2fe-f90e9c51f787" config-ref="Azure_Service_Bus_Messaging_Connector_Config" label="#[vars.label default 1]" scheduledEnqueueTimeUtc="#[vars.scheduledEnqueue]" messageId="#[vars.messageId]">
+      <reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}"/>
+      <azure-service-bus-messaging:body><![CDATA[#[%dw 2.0
+output application/java
+---
+write(payload, "application/json") as Binary]]]></azure-service-bus-messaging:body>
+    </azure-service-bus-messaging:send>
+    <logger level="INFO" doc:name="End send message" doc:id="520102c8-383f-40cd-9962-ee5ace642402" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End to send message to queue. Queue Name:&quot; ++ (vars.queueName default &quot;&quot;)&#10;}]"/>
+  </sub-flow>
+  <sub-flow name="receive-message-queue" doc:id="88f783d2-2e31-49c9-899b-3fad92aba832">
+    <logger level="INFO" doc:name="Start receive message" doc:id="9d829b32-56cd-4451-98f3-7c82867ea258" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Receive to send message to queue&quot; &#10;}]"/>
+    <azure-service-bus-messaging:receive doc:name="Receive message event" doc:id="779668af-a173-4bb2-b05b-4140753092ca" config-ref="Azure_Service_Bus_Messaging_Connector_Config" destinationName="#[Mule::p(vars.queueName)]">
+      <reconnect frequency="${azureServiceBusConnector.properties.reconnectionFrequency}" count="${azureServiceBusConnector.properties.reconnectionAttempts}"/>
+    </azure-service-bus-messaging:receive>
+    <logger level="INFO" doc:name="End receive message" doc:id="7d94d0e7-dcaa-4bd4-ad2b-cc47803ccf27" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End to receive message queue&quot;&#10;}]"/>
+  </sub-flow>
+</mule>

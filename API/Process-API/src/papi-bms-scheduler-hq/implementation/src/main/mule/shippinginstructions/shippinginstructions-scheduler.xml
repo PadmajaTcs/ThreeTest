@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="one2ff-shippinginstructions-scheduler" doc:id="66b19663-e9ac-4cc9-a150-e78701ef86e0" maxConcurrency="1">
+    <scheduler doc:name="Shipping Instructions to FF" doc:id="cc6b5c9d-0ff3-411c-b859-8c3a61b04d4f">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.one2ff.shippinginstructions}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="a7e57b28-9e42-44ce-b29b-c8b4a761958a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="9f71b3ae-4bb8-4268-bd89-df3602493f64">
+      <when expression="#[vars.globalconfigvariable.Schedulers.ONE.ShippingInstructions as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Post Invoices to ONE" doc:id="26416dbc-dac2-4a6a-b513-791eb18ea2a5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Post PDf Invoices to One&quot; &#10;}]"/>
+        <!-- [STUDIO:"Do not add record in Azure Table , the flow will add it only if there are files to process (this is to limit the number of records in the azure table)"]				<logger level="INFO" doc:name="Do not add record in Azure Table , the flow will add it only if there are files to process (this is to limit the number of records in the azure table)" doc:id="8878bb55-475f-4b49-99ee-a93a8042c016" /> [STUDIO] -->
+        <!-- [STUDIO:"Build info to be loged in Azure Table INT484"]				<ee:transform doc:name="Build info to be loged in Azure Table INT484" doc:id="6a7252f3-67e2-4c0a-98d7-0da69fbc0d6e" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="azurestorageDATA" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	"intid": "INT484",
+	"action": "Shipping Instructions to FF",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/shippinginstructions/shippinginstructions-scheduler.xml",
+	"message": ""
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Set defaultapplicationid with papi-bms-scheduler"]<set-variable value='${defaultApplicationId.papi-bms-scheduler-hq}' doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="6dda7257-5e33-4009-9fcd-0ebf485d2d78" variableName="defaultapplicationid" /> [STUDIO] -->
+        <!-- [STUDIO:"Add record in Azure Table"]				<flow-ref doc:name="Add record in Azure Table" doc:id="3363934a-b4a2-4fa5-b74f-77df4cea19fa" name="azurestorageFlow" /> [STUDIO] -->
+        <http:request method="GET" doc:name="call processAzureFactoryJobs in papi-connector" doc:id="74b4a2d2-d7bf-4055-8185-e49e4af71463" config-ref="HTTP_Request_configuration_PAPI_CONNECTORS" path="${papi.connectors.resources.processShippingInstructions.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+        </http:request>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Post Invoices to ONE" doc:id="ecb646b3-977f-41eb-bbe8-8a2c8a4ab4f5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute POST Invoices to ONE&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="843e89a7-dedd-4162-99ae-4075c42cdb5a">
+        <logger level="INFO" doc:name="Logger" doc:id="4ef2d8c1-0f5c-458c-af42-9f0877f2df24" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Error in one2ff-shippinginstructions-scheduler&quot; &#10;}]"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

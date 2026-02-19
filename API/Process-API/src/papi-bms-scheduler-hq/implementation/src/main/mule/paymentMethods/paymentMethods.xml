@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="payment-methods-scheduler" doc:id="5dd5f32b-e8c3-4e43-a1ca-db32bb3f865b" maxConcurrency="1">
+    <scheduler doc:name="payment methods scheduler" doc:id="710e4921-2dcb-4a5e-b332-8e97c3842f3b">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.paymentMethods}" timeZone="CET"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="002500a0-cf33-446a-8c81-56efe631188a">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="27f8c3df-9d2a-4b9e-8e1a-eed8ae412b47">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.paymentMethods as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler payment methods" doc:id="1994c0ff-cb16-4368-b115-c845b6ecc609" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of flow Scheduled Payment Methods&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT293AA" doc:id="3141a7c5-d04a-4295-8c1a-5f0bb479f365">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT293AA",
+	"action": "Sync payment method updates from GSM to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/paymentMethods/paymentMethods.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="d1b09bd1-a5f7-443c-9525-744dd353a331" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="f89407c7-227e-43e5-b50d-028c3c1815d3" name="azurestorageFlow"/>
+        <flow-ref doc:name="payment methods flow reference" doc:id="d8a685e0-8743-40c2-938e-279cd87abfe3" name="payment-methods-subflow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler payment methods" doc:id="29abe27e-a4b6-4aff-9c83-980ca40359cb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled Payment Methods because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <logger level="INFO" doc:name="end scheduler payment methods" doc:id="541b5c4f-e814-4a17-87d0-1970086acd20" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of flow Scheduled Payment Methods&quot; &#10;}]"/>
+  </flow>
+  <sub-flow name="payment-methods-subflow" doc:id="ff6e8d43-8401-418b-956d-61f063f58dc7">
+    <logger level="INFO" doc:name="start payment methods sub flow" doc:id="714223d5-f5b9-4768-bd37-e9638226d03c" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Payment Methods sub flow&quot; &#10;}]"/>
+    <set-variable value="${integrationId.293aa}" doc:name="integration id" doc:id="0990975a-479b-4cf2-b133-333a951e32d4" variableName="intId"/>
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="fe3c7c2c-ef4b-4c9f-91e8-94f9f79a4b98" variableName="batchId"/>
+    <http:request method="POST" doc:name="request to papi bms core" doc:id="7c577f2a-7c96-4775-ab75-518d53cc9a39" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.paymentMethods.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[output application/json
+---
+[]]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId,
+	"batchId": vars.batchId
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end payment methods sub flow" doc:id="84fe520d-86e8-4b8e-90bc-54ac9376b4b8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Payment Methods sub flow&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

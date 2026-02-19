@@ -1,0 +1,2 @@
+{call apps.XXPRT_FREIGHT_INVOICE_IB_PKG.XXCREATE_FREIGHT_INV_PROC (:P_BATCH_ID, :P_STATUS , :P_ERR_MESG )}
+                                                                                                                                          

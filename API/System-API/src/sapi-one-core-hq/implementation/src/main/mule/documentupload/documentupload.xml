@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="documentupload" doc:id="6aeb77ca-0b62-4f9d-a447-4e571781b712" >
+		<choice doc:name="Choice" doc:id="f857f6b0-c140-4d50-808f-c3ab3ffebd53">
+			<when expression="#[isEmpty(attributes.queryParams.loginToken)]">
+				<flow-ref doc:name="getToken" doc:id="45ac7530-9039-4bec-a716-8791339b053b" target="accessToken" targetValue='#["Bearer " ++ payload.objectproperties.access_token[0]]' name="getToken" />
+			</when>
+			<otherwise>
+				<ee:transform doc:name="set token" doc:id="e076bf5d-7348-4b4e-b760-5ceabba23b4d">
+					<ee:message>
+					</ee:message>
+					<ee:variables>
+						<ee:set-variable variableName="accessToken"><![CDATA[%dw 2.0
+output application/java
+---
+attributes.queryParams.loginToken]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="request" doc:id="1bd769b0-b5fe-4cd2-be24-cbf5beb40bbd">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+	modelLevel : payload.modelLevel,
+	owner : write(payload.owner, 'application/json'),
+	fieldName : payload.fieldName,
+	attachments:  write(payload.attachments, 'application/json'),
+	documentInfo: write(payload.documentInfo, 'application/json'),
+	writeInfo: write(payload.writeInfo, 'application/json')
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="One Network Call To Post Document" doc:id="ac7257b1-015a-42d1-b4ef-94f0b8e5a0f4" config-ref="OneNetwork_HTTP_Request_configuration" path="${onenetwork.invoicedocument.attachmentPath}">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/json
+---
+{
+	Authorization : vars.accessToken
+}]]]></http:headers>
+		</http:request>
+	</sub-flow>
+	<sub-flow name="getToken" doc:id="e540e763-6724-4a72-8a53-3d8ef7a39136" >
+		<http:request method="GET" doc:name="papi-bms-core-hq Call To Get Token" doc:id="8dc175c5-86f6-433f-a3ff-e77f673f9f32" config-ref="HTTP_Request_configuration_PAPI_BMS_CORE" path="${papi.bms-core.resources.objstorePath}" correlationId="#[correlationId]" sendCorrelationId="ALWAYS">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.oneCore.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.oneCore.config.clientId"),
+"original_client_id" : (vars.eventHeaders.'original_client_id' default "")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"objecttype": p("objecstoretypes.onenetwork.type"),
+	"action": p("objecstoretypes.onenetwork.targetsystem")
+}]]]></http:query-params>
+		</http:request>
+	</sub-flow>
+</mule>

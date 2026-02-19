@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="generic-os-expired-entries-removal-process" doc:id="61ec1f05-96f4-4b56-b062-cf3e80ea7a18" >
+		<flow-ref doc:name="Get entries from object store" doc:id="2b7dd392-b275-47b2-9f5c-9a159eb4d9be" name="get-entries-from-objectstore"/>
+		<foreach doc:name="For Each" doc:id="113cebe2-f1c9-4ad2-a906-d052d921f53e" >
+			<choice doc:name="Choice" doc:id="4ed31eb6-c82e-429b-a1eb-956287fb4a09" >
+				<when expression='#[(payload.dateadded as Date == (now() - ((vars.osExpirationPeriod default |P6M|) as Period) + ((vars.reminderPeriod default |P1M|) as Period)) as Date) and payload.objectproperties.reminder != "yes"]'>
+					<flow-ref doc:name="Send Notification Emai" doc:id="c8d0bd4c-9811-4ed5-bae5-165981d53a97" name="#[vars.sendEmailFlow]" />
+					<ee:transform doc:name="Set payload for adding into object store reminder" doc:id="f707f27c-8e28-49de-b794-ef3d66ab2c3c" >
+						<ee:message >
+							<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "typeobject": payload.typeobject,
+  "uniquekey" : payload.uniquekey,
+  "objectproperties": payload.objectproperties ++ {
+  	"reminder": "yes"
+  }
+}]]></ee:set-payload>
+						</ee:message>
+						<ee:variables />
+					</ee:transform>
+					<flow-ref doc:name="Update Object Store" doc:id="5cfbe5c2-f3d7-4634-ab0e-1aa2452755ce" name="post-entries-in-objectstore"/>
+				</when>
+				<when expression="#[payload.dateadded as Date == (now() - (vars.osExpirationPeriod default |P6M|) as Period) as Date]">
+					<flow-ref doc:name="Delete Expired Entries" doc:id="2d2135a7-2756-4580-a0af-842d6f855ef4" name="delete-entries-from-objectstore" target="deleteResponse"/>
+					<flow-ref doc:name="Send Notification Email" doc:id="0b315487-c89a-494e-aeb6-b599daf8e5da" name="#[vars.sendEmailFlow]" />
+				</when>
+			</choice>
+		</foreach>
+	</sub-flow>
+	<sub-flow name="get-entries-from-objectstore" doc:id="f5fe7608-c9e6-4638-8da4-32e55b5ee3d2" >
+		<logger level="INFO" doc:name="Start subflow get-entries-from-objectstore" doc:id="d05e8547-bb2e-4cab-a8c6-fdd956cffe48" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Get &quot; ++ vars.objecttype ++ &quot; entries from object store.&quot;&#10;}]" />
+		<http:request method="GET" doc:name="GET PAPI BMS CORE HQ /objstore" doc:id="d04ec5dd-b657-44f9-b7c8-a06f6bad6ede" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"objecttype": vars.objecttype
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End subflow get-entries-from-objectstore" doc:id="2913ccbf-14ce-47c4-bfda-1f77dd438e88" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End get &quot; ++ vars.objecttype ++ &quot; entries from object store.&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="delete-entries-from-objectstore" doc:id="41f0a74b-bc03-4ca8-b68a-7eecb49498af" >
+		<logger level="INFO" doc:name="Start subflow delete-entries-from-objectstore" doc:id="3a480795-ae7f-4692-b3c3-3d2a6b377a88" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start delete &quot; ++ vars.objecttype ++ &quot; entries from object store.&quot; &#10;}]" />
+		<http:request method="GET" doc:name="GET PAPI BMS CORE HQ /objstore action delete" doc:id="24054a81-5140-49d7-948d-f2aab765f85c" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": "delete",
+	"propertyvalue": payload.uid
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End subflow delete-backgroundCheck-from-objectstore" doc:id="ed0fb671-9407-49b1-a5d3-0c76ae59e688" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End delete &quot; ++ vars.objecttype ++ &quot; entries from object store.&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="post-entries-in-objectstore" doc:id="e5ab1767-3201-4847-abf2-a8c7359f60af" >
+		<logger level="INFO" doc:name="Start subflow post-entries-in-objectstore" doc:id="80722abf-c07a-4eac-b57b-cf7dac6807fd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start insert &quot; ++ vars.objecttype ++ &quot; entry in object store.&quot; &#10;}]" />
+		<http:request method="POST" doc:name="POST PAPI BMS CORE HQ /objstore action insert" doc:id="683f182b-974f-43a9-a654-8f4886bbdc9d" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End subflow post-entries-in-objectstore" doc:id="55df9fe5-978a-424f-b183-fe6114778431" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End insert &quot; ++ vars.objecttype ++ &quot; entry in object store.&quot; &#10;}]" />
+	</sub-flow>
+</mule>

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="updatewdtodostepapi-flow" doc:id="3b551324-8a17-4be4-9797-f3396a56eae6" >
+		<logger level="INFO" doc:name="start logger" doc:id="792c356d-a65e-4f73-9382-bad19edbded8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;update workday change order fund check flow start&quot; &#10;}]"/>
+		<http:request method="GET" doc:name="papi call to get token" doc:id="1dfac07d-5c7c-489f-bb01-f8a9af6f4712" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstorePath}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" target="accessToken" targetValue="#[payload[0].objectproperties.access_token]">
+			<reconnect frequency="${poPaymentsAndInvoices.reconnection.frequency}" count="${poPaymentsAndInvoices.reconnection.attempts}" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::sapi.workday.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::sapi.workday.config.clientId"),
+"original_client_id" : (vars.eventHeaders.'original_client_id' default "")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"objecttype": p("objecstoretypes.coFundCheck.type"),
+	"action": p("objecstoretypes.coFundCheck.targetSystem")
+}]]]></http:query-params>
+		</http:request>
+		<set-variable value="#[[]]" doc:name="workday response" doc:id="b11ff93b-8820-450a-bfce-77b4ca8a5f43" variableName="workdayResponse" />
+		<foreach doc:name="for each record" doc:id="607d1b26-d010-4716-ab9a-8801752cbf17" collection="#[payload]">
+			<set-variable value="#[payload]" doc:name="foreach payload" doc:id="4a9df874-bfab-4136-95db-5bb942fd2275" variableName="requestPayload"/>
+			<try doc:name="Try" doc:id="fa8aaf4b-2602-4f82-83cb-22514e0728ed" >
+				<try doc:name="Try" doc:id="f41b3789-5c1e-4e62-a6f5-e5222cd293eb" >
+					<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;readUrl("classpath://dwl/mapping/coFundCheck/" ++ vars.eventQueryParams.intId ++ "/" ++ vars.eventQueryParams.transactionName ++ "_customobj_request_mapping.dwl", "text/plain")]' doc:name="set api request payload" doc:id="5b08e6ec-5122-4728-b835-dc65d3b89144" variableName="customObjectRequest"/>
+					<ee:dynamic-evaluate doc:name="evaluate request payload" doc:id="07d2a0d1-515a-4f1f-ba10-3575c8362959" expression="#[vars.customObjectRequest]" target="customObjectPayload"/>
+					<http:request method="PUT" doc:name="change order details" doc:id="d0863e54-a107-405e-9043-897ff9c539a4" config-ref="HTTP_Request_configuration_CoFundCheck" path="#[p('workday.changeOrderDetails.path') ++ vars.requestPayload.poNumber]">
+				<http:body><![CDATA[#[vars.customObjectPayload]]]></http:body>
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	Authorization : "Bearer " ++ vars.accessToken
+}]]]></http:headers>
+			</http:request>
+					<error-handler >
+						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="a8013e6e-dd5a-4d09-a45d-14a73d960cb1" >
+							<set-variable value='#["Workday Custom Object API call failed - " ++ (error.description default "unknown error")]' doc:name="bp step error response" doc:id="cf2af8d3-c762-4bd4-872e-39ba51fa6c5d" variableName="bpStepErrorResponse" />
+						</on-error-propagate>
+					</error-handler>
+				</try>
+				<try doc:name="Try" doc:id="9a7c491e-49db-481e-925e-a763cc0b6fad" >
+					<set-variable value='#[%dw 2.0&#10;output application/java&#10;---&#10;readUrl("classpath://dwl/mapping/coFundCheck/" ++ vars.eventQueryParams.intId ++ "/" ++ vars.eventQueryParams.transactionName ++ "_todoapi_request_mapping.dwl", "text/plain")]' doc:name="set api request payload" doc:id="7bb768f2-e88a-43dd-9d7b-59c7aef0c3cb" variableName="toDoApiRequest"/>
+					<ee:dynamic-evaluate doc:name="evaluate request payload" doc:id="0c032cd4-4e83-437e-a15c-20fbb568de0e" expression="#[vars.toDoApiRequest]" target="toDoApiPayload"/>
+					<http:request method="POST" doc:name="todo api" doc:id="f065f8fb-d38e-4558-bd37-bd2b8b56baa3" config-ref="HTTP_Request_configuration_CoFundCheck" path="${workday.toDoApi.path}">
+				<http:body><![CDATA[#[vars.toDoApiPayload]]]></http:body>
+				<http:headers><![CDATA[#[output application/java
+---
+{
+	Authorization : "Bearer " ++ vars.accessToken
+}]]]></http:headers>
+				<http:uri-params><![CDATA[#[output application/java
+---
+{
+	eventWid : vars.requestPayload.eventWid
+}]]]></http:uri-params>
+			</http:request>
+					<error-handler >
+						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="72997481-b4bf-4806-9e2d-a41b04c6a41f" >
+							<set-variable value='#["Workday ToDo API call failed - " ++ (error.description default "unknown error")]' doc:name="bp step error response" doc:id="ca975b52-8ba5-4540-b202-4928bf603f0c" variableName="bpStepErrorResponse" />
+						</on-error-propagate>
+					</error-handler>
+				</try>
+				<ee:transform doc:name="workday success response" doc:id="c6f321b0-eaf0-485c-90c6-8e008e0bba61" >
+					<ee:variables >
+						<ee:set-variable resource="dwl/mapping/coFundCheck/workdayResponse.dwl" variableName="workdayResponse" />
+					</ee:variables>
+				</ee:transform>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="c645fbed-b54c-413b-8022-4553d1ec2935" >
+						<ee:transform doc:name="workday error response mapping" doc:id="7074e53c-2dea-4c86-b5fc-c0eda69b60a4" >
+							<ee:message />
+							<ee:variables >
+								<ee:set-variable resource="dwl/mapping/coFundCheck/workday_error_response.dwl" variableName="workdayResponse" />
+							</ee:variables>
+						</ee:transform>
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</foreach>
+		<set-payload value="#[vars.workdayResponse]" doc:name="set response payload" doc:id="e222f2e0-f86a-4f7c-a35b-4c48a3ece08b" />
+		<logger level="INFO" doc:name="end logger for workday call" doc:id="9645eb86-9057-4335-b527-43138a7d2387" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call. Response is &quot; ++ write(payload, &quot;application/json&quot;) &#10;}]" />
+	</flow>
+</mule>

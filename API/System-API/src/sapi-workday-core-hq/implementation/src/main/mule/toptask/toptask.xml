@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" 
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+	<sub-flow name="toptaskSubFlow" doc:id="863d071c-a806-4174-9dec-32d7bc1f7ade" >
+		<set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="aafe0f01-aaee-4986-b7d2-0f3255bc6f4f" variableName="eventQueryParams" />
+		<logger level="INFO" doc:name="Start Flow Request Purchase Order from Workday" doc:id="6000d957-390e-45e6-adf4-d2d65a1280a2" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start toptaskSubFlow&quot; &#10;}]" />
+		<ee:transform doc:name="Create XML body for Workday call" doc:id="815f4ed9-990c-4a2b-a6f7-0695c00f9c0d" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+---
+{
+    env#Envelope: {
+        env#Header: {
+            wsse#Security @("env:mustUnderstand":"1"): {
+                "wsse:UsernameToken": {
+                    "wsse:Username": p("workday.toptask.username"),
+                    "wsse:Password": p("secure::workday.toptask.password")
+                }
+            }
+        },
+        env#Body: {
+            wd#Get_Default_Values_for_Worktags_Request  @("wd:version": "v42.1"): {
+                wd#Request_References: {
+                	wd#Related_Worktag_Reference: {
+                		wd#ID @("wd:type": "Organization_Reference_ID"): vars.eventQueryParams.orgReferenceId
+                	}
+                },
+                wd#Response_Group: {
+                    wd#Include_Reference: true
+                }
+            }
+        }
+    }
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Log payload before call to Workday" doc:id="7593f144-04eb-4c01-96e3-215c22238d1c" message="#[%dw 2.0&#10;var maskPayload = payload update {&#10;    case .Envelope.Header.Security.UsernameToken.Password -&gt; &quot;***&quot;&#10;}&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before call to Workday to get top task results, payload is &quot; ++ write(maskPayload, &quot;application/xml&quot;) &#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="fd7228ea-667a-4a0d-914b-e8d769430715" variableName="calculateduration_startTime" />
+		<http:request method="POST" doc:name="Request Workday Top Task" doc:id="4d656139-c96e-4d6b-b3a3-a4bbf298c2ea" config-ref="HTTP_Request_Workday_AssessmentResults" path="${workday.toptask.path}" >
+			<reconnect count="3" />
+		</http:request>
+		<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="5cac2cdf-eaa0-421e-883f-67ace49a2285" variableName="calculateduration_endTime" />
+		<logger level="INFO" doc:name="End Workday Call" doc:id="2ec28fc1-cef2-4fc8-8ca8-9ada61a1fbae" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Workday Call. Response is &quot; ++ write(payload, &quot;application/xml&quot;) &#10;}]" />
+		<ee:transform doc:name="Extract Top Task" doc:id="0f8f5c58-f242-4abd-aebc-786939ba4629" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+import first from dw::core::Strings
+output application/json
+var data =Mule::p('workday.toptask.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+var defaultdate = now()
+---
+{
+	"tenant": (result default[])[0],
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"toptask": (payload.Envelope.Body.Get_Default_Values_for_Worktags_Response.Response_Data.Default_Values_for_Worktag.Default_Values_for_Worktag_Data.Default_Worktags.*Worktags_Reference filter (value) -> (value.*ID[?($.@"type" == "Organization_Reference_ID")][0] first 2) == "TT")[0].*ID[?($.@"type" == "Organization_Reference_ID")][0] default null
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</sub-flow>
+</mule>

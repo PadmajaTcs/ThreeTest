@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" 
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:batch="http://www.mulesoft.org/schema/mule/batch" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+ 
+http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+	<!-- [STUDIO:"sftp-generic-workday-batch-process"]<flow name="sftp-generic-workday-batch-process" doc:id="0364ec8a-715e-49e8-b082-222c97d44af4">
+		<flow-ref doc:name="generic-batch-get-and-process-workday-data" doc:id="9757e179-bbac-40b8-b595-7094a795c35f" name="sftp-workday-spm-mapping-and-writing"/>
+		<batch:job jobName="sftp-workday-generic-batch-job" doc:id="a069883c-2659-46c2-8a7a-8aea44f3d560" maxFailedRecords="-1" maxConcurrency="1" blockSize="25">
+			<batch:history >
+				<batch:expiration maxAge="1" ageUnit="DAYS" />
+			</batch:history>
+			<batch:process-records >
+				<batch:step name="Batch_Step_1_Mapping_and_Writing" doc:id="02f3dc0b-fb57-44f5-a77a-f4ab45b997a1" acceptPolicy="ALL">
+					<batch:aggregator doc:name="Bulk Processing &amp; Writting to Salesforce" doc:id="c3ca203f-9a51-46f9-b99d-f1b6f529a2ec" size="25">
+						<flow-ref doc:name="generic-salesforce-bulk-processing-and-writing" doc:id="19b8133a-002b-43c2-b880-000e3e6f936a" name="sftp-salesforce-bulk-processing-and-writing-data"/>
+					</batch:aggregator>
+					<salesforce:query doc:name="Query top task" doc:id="f3edf32e-f9cf-4311-b3bb-211046ce8093" config-ref="Salesforce_Config" target="salesforceEntries">
+					<salesforce:salesforce-query><![CDATA[SELECT ID, name, SPM_TaskNumber__c, SPM_WD_WorkplanTopTask_ID__c FROM ampi_Activity__c where SPM_WD_WorkplanTopTask_ID__c = ':customOrgId'&#93;&#93;></salesforce:salesforce-query>
+					<salesforce:parameters><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	customOrgId : payload.Top_Task
+}&#93;&#93;&#93;></salesforce:parameters>
+				</salesforce:query>
+					<salesforce:query doc:name="Query funding Source Id" doc:id="45f3a254-b0f9-4d22-ae56-da21d917cd8c" config-ref="Salesforce_Config" target="fundingSourceId">
+			<salesforce:salesforce-query><![CDATA[SELECT ID FROM SPM_FundingSource__c where ((SPM_PlanningElement__r.SPM_WD_WorkplanTopTask_ID__c = ':orgReferenceId' OR SPM_PlanningElement__r.SPM_WD_WorkplanTopTask_ID__c = ':customOrgReferenceId)) AND SPM_Award__r.CEM_AwardNumber__c = ':grantId'&#93;&#93;></salesforce:salesforce-query>
+			<salesforce:parameters><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	grantId : payload.SPM_Workday_Grant_ID__c,
+	customOrgReferenceId : payload.SPM_PlanningElement__c,
+	orgReferenceId : payload.SPM_TaskName__c
+}&#93;&#93;&#93;></salesforce:parameters>
+		</salesforce:query>
+					<flow-ref doc:name="generic-batch-mapping-and-writing" doc:id="1bdd5be7-9031-4882-b34b-6475ed73d8a7" name="sftp-workday-spm-mapping-and-writing" />
+				</batch:step>
+				<batch:step name="Batch_Step_Failed_Records" doc:id="aa8c7078-ba40-4c69-a9ff-960adaa5b5d5" acceptPolicy="ONLY_FAILURES">
+					<batch:aggregator doc:name="Batch Aggregator" doc:id="bc579957-2e4a-4960-9005-faca58b38804" streaming="true">
+						<ee:transform doc:name="AggregatedErrorMessage" doc:id="0bdce33a-cf9e-47d2-bc62-129fa065d963" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload&#93;&#93;></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+<!&#45;&#45; 						<set-variable value="#[payload&#93;" doc:name="emailAttachment" doc:id="425c41f5-7f62-4e82-89db-1b58db72cc5b" variableName="emailAttachment" /> &#45;&#45;>
+<!&#45;&#45; 						<set-variable value='#["Payload"&#93;' doc:name="attachmentName" doc:id="9fcf5b87-858f-4519-b46c-dfaa444c0b17" variableName="attachmentName" /> &#45;&#45;>
+						<flow-ref doc:name="end-of-flow-with-errors" doc:id="9aa85399-4954-4c04-8b11-892db7951ad2" name="sftp-end-of-flow-with-errors"/>
+					</batch:aggregator>
+<!&#45;&#45; 					<set-variable value="#[Batch::getStepExceptions()[0&#93;.message&#93;" doc:name="Get Step Exceptions Variable" doc:id="642d0486-81d1-4c23-80d3-5fc1add494e0" variableName="err"/> &#45;&#45;>
+					<ee:transform doc:name="CreateErrorMessage" doc:id="ccb79cad-8de4-4e28-83b6-99bfdd63879b">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	error:Batch::getStepExceptions()[0&#93;.message, 
+	payload:payload
+}
+&#93;&#93;></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+<!&#45;&#45; 					<set-payload value="#[Batch::getStepExceptions()[0&#93;.message ++ payload&#93;" doc:name="Failed Records and Exceptions" doc:id="b735a859-b20f-406d-a4ac-7bde607ed06d"/> &#45;&#45;>
+				</batch:step>
+			
+</batch:process-records>
+			<batch:on-complete >
+				<flow-ref doc:name="generic-batch-on-complete" doc:id="22ba2916-9e5c-4133-9c0c-314663a3b677" name="sftp-generic-workday-batch-on-complete"/>
+			</batch:on-complete>
+		</batch:job>
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"sftp-workday-spm-mapping-and-writing"]<sub-flow name="sftp-workday-spm-mapping-and-writing" doc:id="387b42b4-1c7b-426d-be2e-830bbd6d0097" >
+		<ee:dynamic-evaluate doc:name="SFTP Workday-&gt;SPM Mapping" doc:id="5690a24e-dcb9-4db8-8eb8-e5a521ef7fad" expression="#[vars.mappingLogic&#93;" />
+	</sub-flow> [STUDIO] -->
+	<!-- [STUDIO:"sftp-salesforce-bulk-processing-and-writing-data"]<sub-flow name="sftp-salesforce-bulk-processing-and-writing-data" doc:id="076eaa69-4010-4773-a767-bb9079bbcd26" >
+		<logger level="INFO" doc:name="Start of upsert to SF" doc:id="0b4a82b1-5c2b-46fb-8683-d69ed7385d21" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Upserting 25 records to SF&quot; &#10;}&#93;" />
+		<choice doc:name="Process records that contain Grant Id, Project ID, Top Task Id and Spend Category as Worktag" doc:id="1ddb669d-5b94-4927-b7dc-65915e90d4b1" >
+			<when expression="#[!isEmpty(payload.SPM_Workday_Grant_ID__c) and !isEmpty(payload.Project) and !isEmpty(payload.Top_Task) and !isEmpty(payload.Spend_Category_as_Worktag)&#93;">
+				<salesforce:upsert objectType="#[vars.spmObjectType&#93;" externalIdFieldName="#[vars.spmExternalId&#93;" doc:name="Bulk Upsert" doc:id="94f00ab4-32de-4738-88a3-16e6b6745fdd" config-ref="Salesforce_Config">
+			<salesforce:records><![CDATA[#[flatten(payload)&#93;&#93;&#93;></salesforce:records>
+		</salesforce:upsert>
+				<ee:transform doc:name="Payload to JSON" doc:id="0d979594-bf10-493e-a680-05f9dc757cb6">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+				<logger level="INFO" doc:name="End of upsert to SF" doc:id="773ee1d4-e6d3-4aa0-8510-35445967b381" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Result of upsert to SF&quot; &#10;}&#93;" />
+			</when>
+			<otherwise >
+				<raise-error doc:name="Raise error" doc:id="723f75b8-c293-4773-b1a4-6cc2ee916393" type="WHO:MISSING_INFO" description="Grant Id, Project Id, Top Task Id or Spend Category missing from report entry"/>
+			</otherwise>
+		</choice>
+	</sub-flow> [STUDIO] -->
+	<!-- [STUDIO:"sftp-generic-workday-batch-on-complete"]<sub-flow name="sftp-generic-workday-batch-on-complete" doc:id="efc8957d-0329-428a-a865-4a2417d0466f" >
+		<ee:transform doc:name="Payload to JSON" doc:id="76001304-927c-4640-9e0c-93914b4250f5" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Post Processing" doc:id="718f944e-f497-49af-a7fc-ac32bc458376" name="sftp-batch-successful-end-of-flow" />
+	</sub-flow> [STUDIO] -->
+	<!-- [STUDIO:"sftp-batch-successful-end-of-flow"]<flow name="sftp-batch-successful-end-of-flow" doc:id="86c7c859-6f1d-4043-ae84-db129a9e932c" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [SUP&#93; [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;&#93; [Success&#93;&quot;&#93;" doc:name="emailSubject" doc:id="9d97d860-706f-44ac-9e49-54f59dc3bd24" variableName="emailSubject" />
+		<set-variable value="${email.actualsCommitmentsObligations.fromaddress}" doc:name="emailFromAddress" doc:id="8aa37e10-a218-4700-9aaf-1c99cb8b0856" variableName="fromAddress" />
+		<ee:transform doc:name="emailToAddress" doc:id="d45bc62b-63e0-4f54-9ef5-aa7c9c2f3c49" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/workday2spm/emailToAddress.dwl" variableName="toAddress" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Prepare email body" doc:id="7edb04d5-c3ad-4b77-836e-1a5fc46870ad" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Info",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Process completed",
+	MessageDetails: "Number of processed records: " ++ payload.totalRecords ++ " " ++ "Successful Records: " ++ payload.successfulRecords,
+	TransactionDetails: "",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/workday2spm/commons/genericprocesses/sftp-generic-batch-process.xml",
+	MessageUniqueId: "124f504f-04bc-4443-957e-73024c974359"
+	                  
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="61003395-548e-479c-ba06-8f455b00b19e" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="68cebe6d-da80-4a94-8ec3-caa9d9c9c6c4" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended successfully" doc:id="3fc435d3-5410-4234-b7a2-5997daeaff7c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended successfully&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+	<!-- [STUDIO:"sftp-end-of-flow-with-errors"]<flow name="sftp-end-of-flow-with-errors" doc:id="556b9d99-1f85-4479-b00b-f303f8cb9e12" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [SUP&#93; [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;&#93; [Error&#93;&quot;&#93;" doc:name="emailSubject" doc:id="2a7c6af2-f2fa-4c6f-8d0d-27d348059581" variableName="emailSubject" />
+		<set-variable value="${email.actualsCommitmentsObligations.fromaddress}" doc:name="emailFromAddress" doc:id="a6cb4cd2-76f3-4616-b048-422ff727b92a" variableName="fromAddress" />
+		<ee:transform doc:name="emailToAddress" doc:id="851e876f-c308-49df-81e3-6140d442aea1" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/workday2spm/emailToAddress.dwl" variableName="toAddress" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Prepare email body" doc:id="6df5013e-f728-42d0-9965-704b615b495c" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Process completed with errors",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/workday2spm/commons/genericprocesses/sftp-generic-batch-process.xml",
+	MessageUniqueId: "c2a8d04a-bbae-43d7-b571-1a120c026b16"
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="5685e76d-673e-4a97-ac93-2a3a8d366c4a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="bbc560bd-5904-4ece-b611-aab2e491c2d6" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="fb06b066-f5b6-409d-9f7a-5f07635024a8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}&#93;" />
+	</flow> [STUDIO] -->
+</mule>

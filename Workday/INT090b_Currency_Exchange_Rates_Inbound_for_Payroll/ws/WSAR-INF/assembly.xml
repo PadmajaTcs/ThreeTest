@@ -1,0 +1,380 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:r1="urn:com.workday.report/INT090B_Last_Time_Stamp"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2021.34">
+        <cc:workday-in id="StartHere" routes-to="Init">
+            <cc:integration-system name="INT090b Currency Exchange Rates Inbound for Payroll">
+        <cloud:param name="As of Date">
+          <cloud:type>
+            <cloud:simple-type>datetime</cloud:simple-type>
+          </cloud:type>
+          <cloud:default>
+            <cloud:class-report-field description="Today" type="WID">76fc5555bd7b4a49b2c6cf1b66b99f51</cloud:class-report-field>
+          </cloud:default>
+          <cloud:launch-option>required</cloud:launch-option>
+        </cloud:param>
+        <cloud:attribute-map-service name="Integration Attributes">
+          <cloud:attribute name="Debug Mode">
+            <cloud:type>
+              <cloud:simple-type>boolean</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Document Retention in Days">
+            <cloud:type>
+              <cloud:simple-type>number</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Call API">
+            <cloud:type>
+              <cloud:simple-type>boolean</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Version">
+            <cloud:type>
+              <cloud:class-report-field description="Web Service Version" type="WID" singular="true">526a88b70875488183e1b80f52481ee8</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:attribute-map-service name="Table Setup Attributes">
+          <cloud:attribute name="Advanced Lookup Table">
+            <cloud:type>
+              <cloud:class-report-field description="Lookup Table" type="WID" singular="true">b6d77478bef44838bee487df78f74432</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Rate Type">
+            <cloud:type>
+              <cloud:class-report-field description="Currency Rate Type" type="WID" singular="true">b8494e67fd554990b5f8efe529dd74ea</cloud:class-report-field>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT090b_rpt_svc">
+          <cloud:report-alias description="INT090B Last Time Stamp" name="LastTimeStamp">
+            <cloud:report-reference description="INT090B Last Time Stamp" type="WID">d66fa920ffc71001a3c68464964c0000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:sync-mediation id="Init" routes-to="WorkdayOutRest">
+            <cc:request-steps>
+                <cc:cloud-log id="CloudLog" level="info" message="Integration" message-details="Integration initialization started."/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['ia.Debug'] = intsys.getAttributeAsBoolean('Debug Mode')</cc:expression>
+                    <cc:expression>props['ia.api.version'] = intsys.getAttributeReferenceData('Version', 'Version')</cc:expression>
+                    <cc:expression>props['ia.document.retention'] = intsys.getAttribute('Document Retention in Days')</cc:expression>
+                    <cc:expression>props['ia.document.retention']=props['ia.document.retention']>180?'P180D':'P'+props['ia.document.retention']+'D'</cc:expression>
+                    <cc:expression>props['ia.advanced.table.wid'] = intsys.getAttributeReferenceData('Advanced Lookup Table', 'WID')</cc:expression>
+                    <cc:expression>props['ia.advanced.table.refid'] = intsys.getAttributeReferenceData('Advanced Lookup Table', 'Advanced_Lookup_Table_ID')</cc:expression>
+                    <cc:expression>props['ia.CallAPI'] = intsys.getAttributeAsBoolean('Call API')</cc:expression>
+                    <cc:expression>props['ia.rateType'] = intsys.getAttributeReferenceData('Rate Type', 'WID')</cc:expression>
+                    <cc:expression>props['lp.AsofDate']=lp.getSimpleData('As of Date')</cc:expression>
+                    <cc:expression>props['p.EntMoment']=java.time.LocalDateTime.now().toString();</cc:expression>
+                    <cc:expression>props['p.ErrorCnt'] = 0</cc:expression>
+                    <cc:expression>props['p.EffTimeStamp']=&quot;&quot;</cc:expression>
+                    <cc:expression>props['p.CntRates'] = 0</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Initialize Properties ******************&#xD;
+&#xD;
+-- Attributes --&#xD;
+props['ia.Debug']: @{props['ia.Debug']}&#xD;
+props['ia.api.version']: @{props['ia.api.version']}&#xD;
+props['ia.document.retention']: @{props['ia.document.retention']}&#xD;
+props['ia.advanced.table.wid']: @{props['ia.advanced.table.wid']}&#xD;
+props['ia.rateType']: @{props['ia.rateType']}&#xD;
+props['ia.CallAPI']: @{props['ia.CallAPI']}&#xD;
+&#xD;
+-- Launch Parameters --&#xD;
+props['lp.AsofDate']: @{props['lp.AsofDate']}&#xD;
+&#xD;
+-- Predefined properties --&#xD;
+props['p.EntMoment']: @{props['p.EntMoment']}&#xD;
+***********************************************************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:store id="Store" input="variable" input-variable="cloud-log-content" createDocumentReference="true" expiresIn="@{props['ia.document.retention']}" title="CloudLog.html"/>
+                <cc:cloud-log id="Closing" level="info" message="Integration" message-details="Integration Completed. @{props['p.CntRates']} found and processed as of @{props['lp.AsofDate']}"/>
+                <cc:cloud-log execute-when="props['p.CntRates'] == 0 || props['p.EffTimeStamp']==&quot;&quot;" id="NoRates" level="warning" message="No rates found." message-details="No rates found as of @{props['lp.AsofDate']}"/>
+            </cc:response-steps>
+        </cc:sync-mediation>
+        <cc:aggregator id="Agg" collate-when="props['collate']" force-batch-when="props['batch']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater xpath="@{props['xpath']}">
+        <cc:header-text>&lt;@{props['element']}></cc:header-text>
+        <cc:footer-text>&lt;/@{props['element']}></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="Aggregate" routes-to="Agg" icon="agg-icon.png">
+            <cc:parameter name="collate" type="boolean"/>
+            <cc:parameter name="batch" type="boolean"/>
+            <cc:parameter name="xpath" required="false"/>
+            <cc:parameter name="element" required="true"/>
+        </cc:local-in>
+        <cc:local-out id="AggXRates" store-message="none" execute-when="props['p.EffTimeStamp']!=&quot;&quot;" routes-response-to="AdvLookup" endpoint="vm://INT090b_Currency_Exchange_Rates_Inbound_for_Payroll/Aggregate"><cc:set name="collate" value="true"/><cc:set name="batch" value="false"/><cc:set name="element" value="'Agg'"/></cc:local-out>
+        <cc:local-out id="AggAdvLookup" store-message="none" execute-when="props['p.CntRates'] > 0" routes-response-to="StoreAgg" endpoint="vm://INT090b_Currency_Exchange_Rates_Inbound_for_Payroll/Aggregate">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="true"/>
+            <cc:set name="element" value="'Agg'"/>
+        </cc:local-out>
+        <cc:async-mediation id="StoreAgg" routes-to="CallSoap" execute-steps-when="props['p.CntRates'] > 0">
+            <cc:steps>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store" output="variable" output-variable="v.Stored" expiresIn="@{props['ia.document.retention']}" title="Agg.xml"/>
+                <cc:xslt-plus id="PutAdvLook" url="CreatePutAdvLookup.xsl"/>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store0" output="variable" output-variable="v.Stored" expiresIn="@{props['ia.document.retention']}" title="PutAdvLookups.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="StoreResp">
+            <cc:steps>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store" output="variable" output-mimetype="text/csv" output-variable="v.stored" expiresIn="@{props['ia.document.retention']}" title="@{props['p.WSOperation']}_Rsp.xml"/>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* @{props['p.WSOperation']} Complete ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PagedGet" routes-response-to="StoreResp" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.application" value="props[&quot;p.application&quot;]"/>
+            <cc:set name="is.paged.get.version" value="props['ia.api.version']"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="true"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Data/*'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;' + props['p.ElementName'] + '>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/' + props['p.ElementName'] + '>'"/>
+        </cc:local-out>
+        <cc:sync-mediation id="GetWorkers" routes-to="PagedGet">
+            <cc:request-steps>
+                <cc:log id="StartDeps">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Starting @{props['p.WSOperation']} ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:store execute-when="props['ia.Debug']==true" id="Store0" output="variable" output-mimetype="text/csv" output-variable="v.stored" expiresIn="@{props['ia.document.retention']}" title="@{props['p.WSOperation']}_Rqst.xml"/>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:log id="EndDeps">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Finishing @{props['p.WSOperation']} ******************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="ErrorLogging"/>
+        </cc:sync-mediation>
+        <cc:local-in id="GetWS" routes-to="GetWorkers" icon="Squares.png"><cc:parameter name="p.application" required="true"/><cc:parameter name="p.WSOperation" required="true"/><cc:parameter name="p.ElementName" required="true"/></cc:local-in>
+        <cc:local-out id="GetXRates" store-message="none" execute-when="props['p.EffTimeStamp']!=&quot;&quot;" routes-response-to="AggXRates" endpoint="vm://INT090b_Currency_Exchange_Rates_Inbound_for_Payroll/GetWS"><cc:set name="p.application" value="'Financial_Management'"/><cc:set name="p.WSOperation" value="props['p.WSOperation']"/><cc:set name="p.ElementName" value="'XRates'"/></cc:local-out>
+        <cc:async-mediation id="WriteXRates" routes-to="GetXRates">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="v.stored" title="TimeStampResponse.xml"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.WSOperation'] = &quot;Get_Currency_Conversion_Rates&quot; // used for logging in errors</cc:expression>
+                    <cc:expression>props['p.EffTimeStamp'] = parts[0].xpath(&quot;r1:Report_Data/r1:Report_Entry[1]/r1:Currency_Rate_Timestamp&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:text>******************* Minimum TimeStamp ******************&#xD;
+props['p.EffTimeStamp']: @{props['p.EffTimeStamp']}&#xD;
+props['ia.rateType']: @{props['ia.rateType']}&#xD;
+***********************************************************</cc:text>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="XRates">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;wd:Get_Currency_Conversion_Rates_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;@{props['ia.api.version']}&quot;>&#xD;
+    &lt;wd:Request_Criteria>&#xD;
+        &lt;wd:Effective_Timestamp>@{props['p.EffTimeStamp']}&lt;/wd:Effective_Timestamp>&#xD;
+        &lt;wd:Source_Currencies_Reference>&#xD;
+            &lt;wd:ID wd:type=&quot;Currency_ID&quot;>USD&lt;/wd:ID>&#xD;
+        &lt;/wd:Source_Currencies_Reference>&#xD;
+        &lt;wd:Currency_Rate_Type_Reference>&#xD;
+            &lt;wd:ID wd:type=&quot;WID&quot;>@{props['ia.rateType']}&lt;/wd:ID>&#xD;
+        &lt;/wd:Currency_Rate_Type_Reference>&#xD;
+    &lt;/wd:Request_Criteria>&#xD;
+    &lt;wd:Response_Filter>&#xD;
+        &lt;!--&lt;wd:As_Of_Entry_DateTime>@{props['lp.AsofDate']}&lt;/wd:As_Of_Entry_DateTime>-->&#xD;
+        &lt;wd:Page>1&lt;/wd:Page>&#xD;
+    &lt;/wd:Response_Filter>&#xD;
+&lt;/wd:Get_Currency_Conversion_Rates_Request></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="GetAdvLookup" store-message="none" execute-when="props['p.CntRates'] > 0" routes-response-to="IndexDate" endpoint="vm://INT090b_Currency_Exchange_Rates_Inbound_for_Payroll/GetWS">
+            <cc:set name="p.application" value="'Payroll'"/>
+        <cc:set name="p.WSOperation" value="props['p.WSOperation']"/><cc:set name="p.ElementName" value="'AdvLookup'"/></cc:local-out>
+        <cc:local-out id="IntMsg" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="props['p.MsgType']"/>
+            <cc:set name="is.message.summary" value="props['p.MsgSummary']"/>
+            <cc:set name="is.message.detail" value="props['p.MsgDetail']"/>
+        </cc:local-out>
+        <cc:async-mediation id="StoreErrors" routes-to="IntMsg">
+            <cc:steps>
+                <cc:cloud-log id="ErrLog" level="props['p.MsgType']" message="@{props['p.MsgSummary']}" message-details="@{props['p.MsgDetail']}"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="StoreErrorLog" routes-to="StoreErrors" icon="PaperAirplane.png">
+            <cc:parameter name="p.MsgType" type="string"/>
+            <cc:parameter name="p.MsgSummary" type="string"/>
+            <cc:parameter name="p.MsgDetail" type="string"/>
+        </cc:local-in>
+        <cc:async-mediation id="ErrorLogging" routes-to="CallErr">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.MsgDetail']=context.getErrorMessage()</cc:expression>
+                    <cc:expression>props['p.MsgSummary']=&quot;Paged Get Failed&quot;</cc:expression>
+                    <cc:expression>props['p.ErrorCnt']= props['p.ErrorCnt'] + 1</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallErr" store-message="none" endpoint="vm://INT090b_Currency_Exchange_Rates_Inbound_for_Payroll/StoreErrorLog"><cc:set name="p.MsgType" value="'ERROR'"/><cc:set name="p.MsgSummary"/><cc:set name="p.MsgDetail"/></cc:local-out>
+        <cc:local-in id="SoapRqsts" routes-to="AsyncMediation" icon="Cloud Connect.png"/>
+        <cc:splitter id="Rqsts" no-split-message-error="true">
+            <cc:sub-route name="Rqst" routes-to="Log"/>
+            <cc:xml-stream-splitter xpath="/Agg/wd:Put_Advanced_Lookup_Table_Request"/>
+        </cc:splitter>
+        <cc:sync-mediation id="Log" routes-to="PutAdvLookup" handle-downstream-errors="true">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.LookupID'] = parts[0].xpath(&quot;/wd:Advanced_Lookup_Table_Reference/wd:ID[wd:type='Advanced_Lookup_Table_ID']&quot;)</cc:expression>
+                    <cc:expression>props['p.LookupWID'] = parts[0].xpath(&quot;/wd:Advanced_Lookup_Table_Reference/wd:ID[wd:type='WID']&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* In Loop ******************&#xD;
+props['p.AttemptedCnt']: @{props['p.AttemptedCnt']}&#xD;
+props['p.LookupID']: @{props['p.LookupID']}&#xD;
+props['p.LookupWID']: @{props['p.LookupWID']}&#xD;
+***********************************************************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:store execute-when="props['ia.Debug']==true" id="Rqst0" output="variable" output-variable="v.Stored" expiresIn="@{props['ia.document.retention']}" title="RqstB4Soap.xml"/>
+                <cc:wrap-soap id="WrapSoap"/>
+                <cc:store execute-when="props['ia.Debug']==true" id="Rqst" output="variable" output-variable="v.Stored" expiresIn="@{props['ia.document.retention']}" title="SoapRqst.xml"/>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:cloud-log id="SoapResp" level="props['p.Status']" message="Lookup Table  @{props['p.LookupID']} updated successfully." reference-id="props['p.RespWID']"/>
+                <cc:eval id="Eval0">
+                    <cc:expression>props['p.Status'] = &quot;INFO&quot;</cc:expression>
+                </cc:eval>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="TransErr"/>
+        </cc:sync-mediation>
+        <cc:local-out id="CallSoap" store-message="none" execute-when="props['ia.CallAPI']==true &amp;&amp; props['p.CntRates'] > 0" endpoint="vm://INT090b_Currency_Exchange_Rates_Inbound_for_Payroll/SoapRqsts"/>
+        <cc:workday-out-soap id="PutAdvLookup" routes-response-to="Resp" application="Payroll" version="@{props['ia.api.version']}"/>
+        <cc:local-out id="TransErrOut" endpoint="vm://INT090b_Currency_Exchange_Rates_Inbound_for_Payroll/StoreErrorLog">
+            <cc:set name="p.MsgType" value="&quot;ERROR&quot;"/>
+            <cc:set name="p.MsgSummary" value="props['p.MsgSummary']"/>
+            <cc:set name="p.MsgDetail" value="props['p.MsgDetail']"/>
+        </cc:local-out>
+        <cc:async-mediation id="TransErr" routes-to="TransErrOut">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.MsgType']=&quot;ERROR&quot;</cc:expression>
+                    <cc:expression>props['p.MsgSummary']=&quot;Put Advanced Lookup Error&quot;</cc:expression>
+                    <cc:expression>props['p.MsgDetail']=context.getErrorMessage()</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="Resp">
+            <cc:steps>
+                <cc:store execute-when="props['ia.Debug']==true" id="Rqst" output="variable" output-variable="v.Stored" expiresIn="@{props['ia.document.retention']}" title="Rsp.xml"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.RespWID'] = parts[0].xpath(&quot;/env:Envelope/env:Body/wd:Put_Advanced_Lookup_Table_Response/wd:Advanced_Lookup_Table_Reference/wd:ID[@wd:type='WID']&quot;)</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="AsyncMediation" routes-to="Rqsts" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.LookupID']=&quot;&quot;</cc:expression>
+                    <cc:expression>props['p.LookupWID']=&quot;&quot;</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="NoSplit"/>
+        </cc:async-mediation>
+        <cc:local-out id="NoXRates" endpoint="vm://INT090b_Currency_Exchange_Rates_Inbound_for_Payroll/StoreErrorLog">
+            <cc:set name="p.MsgType" value="&quot;INFO&quot;"/>
+            <cc:set name="p.MsgSummary" value="props['p.MsgSummary']"/>
+            <cc:set name="p.MsgDetail" value="props['p.MsgDetail']"/>
+        </cc:local-out>
+        <cc:async-mediation id="NoSplit" routes-to="NoXRates" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.MsgType']=&quot;INFO&quot;</cc:expression>
+                    <cc:expression>props['p.MsgSummary']=&quot;No exchange rates to process&quot;</cc:expression>
+                    <cc:expression>props['p.MsgDetail']=&quot;No new exchange rates created since last run on &quot; + props['lp.AsofDate'] + &quot;.&quot;</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="IndexDate" routes-to="AggAdvLookup" execute-steps-when="props['p.CntRates'] > 0">
+            <cc:steps>
+                <cc:xslt-plus id="IndexDate" url="IndexDate.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-rest id="WorkdayOutRest" routes-response-to="WriteXRates" extra-path="@{intsys.reportService.getExtrapath('LastTimeStamp')}?Currency_Rate_Types!WID=@{props['ia.rateType']}&amp;Last_Functionally_Updated=@{props['lp.AsofDate']}"/>
+        <cc:async-mediation id="AdvLookup" routes-to="GetAdvLookup" execute-steps-when="props['p.EffTimeStamp']!=&quot;&quot;">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.WSOperation'] = &quot;Get_Advanced_Lookup_Tables&quot; // used for logging in errors</cc:expression>
+                    <cc:expression>props['p.CntRates'] = parts[0].xpath(&quot;count(XRates/wd:Currency_Conversion_Rate/wd:Currency_Conversion_Rate_Data[wd:Currency_Rate != 0])&quot;)</cc:expression>
+                </cc:eval>
+                <cc:log id="Log">
+                    <cc:log-message>
+                        <cc:line-separator/>
+                        <cc:text>******************* Advanced Lookup ******************&#xD;
+props['p.CntRates']: @{props['p.CntRates']}&#xD;
+props['lp.AsofDate']: @{props['lp.AsofDate']}&#xD;
+***********************************************************</cc:text>
+                        <cc:line-separator/>
+                    </cc:log-message>
+                </cc:log>
+                <cc:write id="AdvLook">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+        &lt;wd:Get_Advanced_Lookup_Tables_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;@{props['ia.api.version']}&quot;>&#xD;
+            &lt;wd:Request_References>&#xD;
+                &lt;wd:Advanced_Lookup_Table_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{props['ia.advanced.table.wid']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Advanced_Lookup_Table_Reference>&#xD;
+            &lt;/wd:Request_References>&#xD;
+            &lt;wd:Response_Group>&#xD;
+                &lt;wd:Include_Reference>true&lt;/wd:Include_Reference>&#xD;
+            &lt;/wd:Response_Group>&#xD;
+        &lt;/wd:Get_Advanced_Lookup_Tables_Request></cc:text>
+                    </cc:message>
+                </cc:write></cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

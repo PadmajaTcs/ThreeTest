@@ -1,0 +1,1021 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:mdti="urn:com.workday/multiDocumentTransform/Input"
+     xmlns:mdto="urn:com.workday/multiDocumentTransform/Output"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2020.36">
+        <cc:local-in id="CloudLogETVXSLTMessages" routes-to="CloudLogXSLTMessages-Tidy" access="public">
+        <cc:parameter documentation="An instance of java.util.List which contains the messages" name="xsltstepMessages" required="false" validation="(props['xsltstepMessages'] == null) || (props['xsltstepMessages'] instanceof java.util.List )"/>
+            <cc:parameter default="true" documentation="Specifies whether the xsltstepMessages List should be cleared after it is output to the cloud-log.  The default is to be cleared" name="xsltstepClearMessages" required="false"/><cc:parameter documentation="An instance of ETVInfoCollection" name="etvMessages" required="false" validation="(props['etvMessages'] == null) || (props['etvMessages'] instanceof com.workday.mediation.impl.mediators.etv.ETVInfoCollection)"/>
+            <cc:parameter default="false" documentation="When complete, clears the messages from the collection." name="etvClearMessages" required="false" type="boolean"/>
+            <cc:parameter default="'INFO'" documentation="Mininum severlty level to be reported.  Defaults to INFO" name="etvMinSeverity" required="false" validation="['INFO','WARNING','ERROR','CRITICAL'] contains props['etvMinSeverity']"/>
+            
+            <cc:parameter default="'debug'" documentation="The minimum level for which messages will be output.  If no value is given a default of debug will be used" name="cloudLogMinLevel" required="false" validation="['debug','info','warn','error','fatal'] contains props['cloudLogMinLevel'].trim().toLowerCase()"/><cc:parameter default="'html'" name="cloudLogFormat" required="false" validation="[ 'html','csv','xlsx'] contains props['cloudLogFormat']"/>
+            <cc:parameter default="'P7D'" documentation="An ISO-8601 duration specifying the retention period" name="cloudLogRetentionPeriod" required="false"/>
+            <cc:parameter documentation="Summary text for file to be attached to integration event" name="cloudLogSummary" required="false"/>
+            <cc:parameter default="'ValidationLog.' # props['cloudLogFormat']" documentation="The filename for the cloud-log file attached to the integration event" name="cloudLogFilename" required="false"/>
+            <cc:parameter name="cloudLogLabels" required="false"/>
+            <cc:parameter default="false" documentation="Controls whether the log file is marked as deliverable or not.  The default is not deliverable" name="cloudLogDeliverable" required="false" type="boolean"/><cc:parameter default="true" documentation="Determines whether the subassembly will handle its own errors or whether this should be left to the caller" name="handleError" required="false" type="boolean"/><cc:parameter documentation="Provides the capability of overriding the severity detected in the log messages.  Can you used to output the log at ERROR or above if a transform error occurred even when all logged messages are below that level" name="cloudLogSeverity" required="false"/><cc:parameter documentation="Detail text for file to be attached to integration event" name="cloudLogDetail" required="false"/><cc:parameter default="false" name="cloudLogRetrieved" required="false" type="boolean"/><cc:parameter name="cloudLogTargets" required="false"/><cc:parameter name="cloudLogTargetType" required="false"/><cc:parameter name="cloudLogSecuredInstanceReferences" required="false"/><cc:parameter name="cloudLogSecuredInstanceReferenceType" required="false"/>
+        </cc:local-in>
+        <cc:sync-mediation id="CloudLogXSLTMessages-Tidy" routes-to="doOutputXsltMessagesToCloudLog">
+            <cc:request-steps/>
+            <cc:response-steps>
+                <cc:eval id="TidyUp"><cc:expression>if (props['xsltstepClearMessages'] &amp;&amp; (props['xsltstepMessages'] != null ) ) { props['xsltstepMessages'].clear() }</cc:expression>
+                    <cc:expression>if (props['etvClearMessages'] &amp;&amp; ( props['etvMessages'] != null ) ) { props['etvMessages'].clear() }</cc:expression></cc:eval>
+            </cc:response-steps>
+            <cc:send-error id="SendError" routes-to="reportMessageCloudLogError">
+                <cc:condition-expression>props['handleError']</cc:condition-expression>
+            </cc:send-error>
+        </cc:sync-mediation>
+        <cc:local-out id="reportNoAttachment" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'Unable to extract attachment from integration system: ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="ExtractIntegrationAttachment">
+            <cc:steps>
+                <cc:eval id="GetFilename">
+                    <cc:expression>// Retrieve the attachment filename irrespective of whether we are given a SOAP-wrapped or unwrapped messagge
+// We make the assumption the the message can safely be held in memory for XPath evaluation
+predicate = ( props['integrationSystemWID'] != empty ) ? &quot;wd:Integration_System_Reference/wd:ID[@wd:type='WID']='&quot; # props['integrationSystemWID'] # &quot;'&quot;:&quot;1&quot;;
+
+props._attachment_filename = parts[0].xpath('(/env:Envelope/env:Body/wd:Get_Integration_Systems_Response | /wd:Get_Integration_Systems_Response)/wd:Response_Data/wd:Integration_System[' # predicate # ']/wd:Integration_System_Data/wd:Integration_Service_Data/wd:Integration_Attachment_Service_Data/wd:Attachment_Data/wd:FileName')</cc:expression>
+                </cc:eval>
+                <cc:xslt-plus id="ExtractAttachment" output-mimetype="application/base64" url="xslt3/ExtractIntegrationServiceAttachment.xsl"/>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="No integration service attachment was found in the specified integration system">message.length > 0</cc:expression>
+                </cc:validate-exp>
+                <cc:base64-decode id="Base64Decode" output="message"/>
+                <cc:eval id="SetDestination">
+                    <cc:expression>if ( props['variableName'] == empty ) {
+  util.setCurrentFilename( props._attachment_filename );
+} else {
+  vars[ props.variableName ] = [ parts[0].source, parts[0].mimeType ];
+  vars[ props.variableName ].setFileName( props._attachment_filename );
+}
+props._attachment_filename = null;</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="reportNoAttachment">
+                <cc:condition-expression>props['handleError']</cc:condition-expression>
+            </cc:send-error>
+        </cc:async-mediation>
+        <cc:local-in id="GetAttachmentFromIS" routes-to="ExtractIntegrationAttachment" access="public"><cc:parameter default="true" documentation="Indicates whether the subassembly should trap and handle any error.  By default it will catch the error, report it in a PIM and abort processing" name="handleError" required="false" type="boolean"/><cc:parameter documentation="The name of the variable to receive the attachment.  If no variable name is given then the attachment is placed in the current message" name="variableName" required="false"/><cc:parameter documentation="If specified, the attachment will be extracted from the integration system with the specified WID.  If not provided the attachment will be taken from the first encountered integration system" name="integrationSystemWID" required="false"/></cc:local-in>
+        <cc:local-in id="PutCloudLogHTMLMessage" routes-to="CloudLog-HTML" access="public"><cc:parameter default="'INFO'" name="is.message.severity" required="false"/><cc:parameter name="is.message.summary" required="true"/><cc:parameter name="is.message.detail" required="false"/><cc:parameter name="is.message.targets" required="false"/></cc:local-in>
+        <cc:async-mediation id="CloudLog-HTML">
+            <cc:steps>
+                <cc:cloud-log id="CloudLog" level="[ 'info':'info', 'warning':'warn', 'error':'error', 'critical':'fatal' ].get ( props['is.message.severity'].toLowerCase() )" message="@{props['is.message.summary']}" message-details="@{props['is.message.detail']}" reference-id="props['is.message.targets']"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="CloudLogXLSX">
+            <cc:steps>
+                <cc:eval id="MsgInfo"><cc:expression>msg = props['log_message'] = props['log_itr'].next();
+props['_cloudLogLevelSet'].add( msg.level.toString() );
+props['_cloudLogCount'].increment( msg.level )</cc:expression></cc:eval>
+                <cc:cloud-log id="CloudLog" level="props['log_message'].level.toString()" message="@{ ( ( msg = props['log_message'].message) != null) ? msg : ''}" message-details="@{ ( ( details = props['log_message'].details) != null ) ? details : ''}" output-file-type="XLSX" reference-id="props['log_message'].referenceId" variable-name="CloudLog-Variable"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="LoopOverXLSXMessages">
+            <cc:loop-strategy condition="props['log_itr'].hasNext()"/>
+            <cc:sub-route name="Loop" routes-to="CloudLogXLSX"/>
+        </cc:route>
+        <cc:async-mediation id="CloudLogCSV">
+            <cc:steps>
+                <cc:eval id="MsgInfo"><cc:expression>msg = props['log_message'] = props['log_itr'].next();
+props['_cloudLogLevelSet'].add( msg.level.toString() );
+props['_cloudLogCount'].increment( msg.level )</cc:expression></cc:eval>
+                <cc:cloud-log id="CloudLog" level="props['log_message'].level.toString()" message="@{ ( ( msg = props['log_message'].message) != null) ? msg : ''}" message-details="@{ ( ( details = props['log_message'].details) != null ) ? details : ''}" output-file-type="CSV" reference-id="props['log_message'].referenceId" variable-name="CloudLog-Variable"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="LoopOverCSVMessages">
+            <cc:loop-strategy condition="props['log_itr'].hasNext()"/>
+            <cc:sub-route name="Loop" routes-to="CloudLogCSV"/>
+        </cc:route>
+        <cc:async-mediation id="CloudLogHTML">
+            <cc:steps>
+                <cc:eval id="MsgInfo"><cc:expression>msg = props['log_message'] = props['log_itr'].next();
+props['_cloudLogLevelSet'].add( msg.level.toString() );
+props['_cloudLogCount'].increment( msg.level )</cc:expression></cc:eval>
+                <cc:cloud-log id="CloudLog" level="props['log_message'].level.toString()" message="@{ ( ( msg = props['log_message'].message) != null) ? msg : ''}" message-details="@{ ( ( details = props['log_message'].details) != null ) ? details : ''}" output-file-type="HTML" reference-id="props['log_message'].referenceId" variable-name="CloudLog-Variable"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="LoopOverHTMLMessages">
+            <cc:loop-strategy condition="props['log_itr'].hasNext()"/>
+            <cc:sub-route name="Loop" routes-to="CloudLogHTML"/>
+        </cc:route>
+        <cc:route id="CloudLogRoute">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['cloudLogFormat'] == 'html'" route="html"/>
+                <cc:choose-route expression="props['cloudLogFormat'] == 'csv'" route="csv"/>
+                <cc:choose-route expression="props['cloudLogFormat'] == 'xslx'" route="xslx"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="html" routes-to="LoopOverHTMLMessages"/>
+            <cc:sub-route name="csv" routes-to="LoopOverCSVMessages"/>
+            <cc:sub-route name="xslx" routes-to="LoopOverXLSXMessages"/>
+        </cc:route>
+        <cc:sync-mediation id="CloudLogMessages-Store" routes-to="CloudLogRoute" execute-steps-when="props['log_has_messages']" routes-response-to="CloudLogMessages-ReportAttachment">
+            <cc:request-steps/>
+            <cc:response-steps>
+                <cc:xslt-plus id="XsltPlus" messages-property="store.messages" url="xslt3/CreateLogPIM.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>counts = props['_cloudLogCount'];
+props.log_debugCount = counts.getCount( 'debug' );
+props.log_infoCount = counts.getCount( 'info' );
+props.log_warningCount = counts.getCount( 'warn' );
+props.log_errorCount = counts.getCount( 'error' );
+props.log_fatalCount = counts.getCount( 'fatal' )</cc:expression>
+                </cc:eval>
+                <cc:store id="Store" output="message" input="variable" input-variable="CloudLog-Variable" createDocumentReference="false" expiresIn="@{props['cloudLogRetentionPeriod']}" summary="@{props['cloudLogSummary']}" title="@{props['cloudLogFilename']}"/>
+            </cc:response-steps>
+        </cc:sync-mediation>
+        <cc:sync-mediation id="CloudLogMessages-Init" routes-to="CloudLogMessages-Store" handle-downstream-errors="true">
+            <cc:request-steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props.log_itr = new com.workday.custom.util.ObjectIterator( props.cloudLogIterator )</cc:expression>
+                    <cc:expression>props.log_has_messages = props.log_itr.hasNext()</cc:expression>
+                    <cc:expression>props['_cloudLogLevelSet'] = new java.util.HashSet()</cc:expression>
+                    <cc:expression>props['_cloudLogCount'] = new com.workday.custom.logging.CloudLogCount()</cc:expression>
+                </cc:eval>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:eval id="TidyUp"><cc:expression>foreach (name: {'log_has_messages', 'log_message', 'log_itr', 'log_debugCount','log_infoCount', 'log_warnCount', 'log_errorCount', 'log_fatalCount', '_cloudLogCount', '_cloudLogLevelSet'}) { context.removeProperty(name) } </cc:expression>
+                    <cc:expression>vars['CloudLog-Variable'] = null</cc:expression></cc:eval>
+            </cc:response-steps>
+            <cc:send-error id="eh" routes-to="ReportCloudLogError"/>
+        </cc:sync-mediation>
+        <cc:local-in id="CloudLogMessages" routes-to="CloudLogMessages-Init" access="public">
+            <cc:parameter documentation="An instance of Iterator&lt;CloudLogAdapter> which will be used to iterate over all the messages to be placed in the cloud-log" name="cloudLogIterator" required="true"/>
+            <cc:parameter default="'html'" name="cloudLogFormat" required="false" validation="[ 'html','csv','xlsx'] contains props['cloudLogFormat']"/>
+            <cc:parameter default="'P7D'" documentation="An ISO-8601 duration specifying the retention period" name="cloudLogRetentionPeriod" required="false"/>
+            <cc:parameter documentation="Summary text for file to be attached to integration event" name="cloudLogSummary" required="false"/>
+            <cc:parameter default="'ValidationLog.' # props['cloudLogFormat']" documentation="The filename for the cloud-log file attached to the integration event" name="cloudLogFilename" required="false"/>
+            <cc:parameter name="cloudLogLabels" required="false"/>
+            <cc:parameter default="false" documentation="Controls whether the log file is marked as deliverable or not.  The default is not deliverable" name="cloudLogDeliverable" required="false" type="boolean"/><cc:parameter documentation="If specified, this will over-ride the severity used when reporting the attachment of the integration event" name="cloudLogSeverity" required="false"/><cc:parameter documentation="Detail text for file to be attached to integration event" name="cloudLogDetail" required="false"/><cc:parameter name="cloudLogTargets" required="false"/><cc:parameter documentation="The reference type to be used for any reference IDs passed in the cloudLogTargets parameter" name="cloudLogTargetsType" required="false"/><cc:parameter documentation="A comma separated list of reference IDs against which the log will be secured if that functionality is provided by the template for the integration system of the cloudLogEventWID" name="cloudLogSecuredInstanceReferences" required="false"/><cc:parameter documentation="The ID type to be used for any reference IDs specified in the cloudLogSecuredInstanceReferences parameter" name="cloudLogSecuredInstanceReferencesType" required="false"/><cc:parameter default="lp.integrationEventWID" documentation="The WID of the integration event to which the cloud-log is to be attached" name="cloudLogEventWID" required="false"/><cc:parameter default="false" documentation="Controls whether the log file is marked as deliverable or not.  The default is not deliverable" name="cloudLogRetrieved" required="false" type="boolean"/><cc:parameter documentation="The reference ID for the account to be set as the owner of this log" name="cloudLogOwner" required="false"/><cc:parameter default="'WID'" documentation="'The reference idtype for the reference ID specifed in the cloudLogOwner parameter'" name="cloudLogOwnerType" required="false"/>
+        </cc:local-in>
+        <cc:async-mediation id="Abort">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>context.setAbort( true )</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutErrorMessage" routes-response-to="Abort" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="props['ErrorMessage']"/>
+            <cc:set name="is.message.storage.enabled" value="false"/>
+            <cc:set name="is.message.targets" value="props['TargetIDs']"/>
+            <cc:set name="is.message.targets.type" value="props['TargetIDType']"/>
+        <cc:set name="is.message.detail" value="props['DetailMessage']"/></cc:local-out>
+        <cc:local-in id="ReportError" routes-to="PutErrorMessage" access="public" icon="icons/error-24.png" tooltip="Reports an error and aborts processing">
+            <cc:parameter name="ErrorMessage" type="string"/>
+            <cc:parameter name="TargetIDs" required="false"/>
+            <cc:parameter default="'WID'" name="TargetIDType" required="false"/><cc:parameter name="DetailMessage" required="false"/>
+        </cc:local-in>
+        <cc:local-out id="doOutputXsltMessagesToCloudLog" store-message="none" endpoint="vm://mdtUtilities/CloudLogMessages"><cc:set name="cloudLogIterator" value="xsl_itr = (props['xsltstepMessages'] == null) ? null : com.workday.custom.logging.CloudLogXsltStepIterator.getIterator( props['xsltstepMessages'], props['cloudLogMinLevel'] );&#xA;etv_itr = (props['etvMessages'] == null ) ? null : com.workday.custom.logging.CloudLogETVIterator.getIterator( props['etvMessages'], props['etvMinSeverity'] );&#xA;list = [ xsl_itr, etv_itr ];&#xA;new com.workday.custom.logging.CloudLogGroupIterator( list );"/></cc:local-out>
+        <cc:local-out id="reportMessageCloudLogError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'An error occurred saving XSLT messages to the cloud-log: ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-in id="EventDocumentRetrieval" routes-to="FilterAndSortDocuments" access="public">
+        		<cc:parameter documentation="Provides a comma separated list of document tag WIDs.  A repository document must be tagged with all these in order to be retrieved by the integration.  This configuration duplicates that of the doc-iterator" name="allDocumentTags" required="false"/>
+        		<cc:parameter documentation="A comma separed list of document tag WIDs" name="anyDocumentTags" required="false"/>
+        		<cc:parameter default="'Empty.xsl'" documentation="An optional XSLT which can be used to enhance/replace the default processing of the Get_Event_Documents message" name="xsltURL" required="false"/>
+        		<cc:parameter documentation="An instance of com.workday.custom.util.FileUtils.TempDirectory specifying the temporary directory into which non-XML attachments should be written" name="tempDirectory" required="true"/></cc:local-in>
+        <cc:async-mediation id="FilterAndSortDocuments" routes-to="doParallelRetrieval" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="Transform" url="xslt3/ProcessGetEventDocuments.xsl"/>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="reportEventDocumentsTransform"/>
+        </cc:async-mediation>
+        <cc:local-out id="doParallelRetrieval" store-message="none" execute-when="parts[0].xstreamB( '/*/wd:Repository_Document' )" routes-response-to="Route0" endpoint="vm://wcc/ParallelSubroutine"><cc:set name="parallel.processing.aggregation.endpoint" value="'vm://mdtUtilities/ParallelInputAggregation'"/><cc:set name="parallel.processing.worker.endpoint" value="'vm://mdtUtilities/ParallelInputRetrieval'"/><cc:set name="parallel.processing.splitter" value="spring.getBean( 'ParallelBlockSplitter' )"/><cc:set name="parallel.processing.worker.count" value="4"/><cc:set name="parallel.processing.worker.timeout" value="5400"/><cc:set name="parallel.processing.timeout" value="7000"/></cc:local-out>
+        <cc:async-mediation id="Child2Parent" routes-to="Aggregator" execute-steps-when="props['aggregator.destination.force.collate']">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="c2pMdtiInputDocument"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="ParallelInputAggregation" routes-to="Child2Parent"/>
+        <cc:aggregator id="Aggregator" collate-when="props['aggregator.destination.force.collate']" force-batch-on-last-message="false" force-batch-when="props['aggregator.destination.force.batch']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater output="variable" output-variable="c2pAggregatedInputDocuments">
+        <cc:header-text>&lt;mdti:EventFiles xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot;></cc:header-text>
+        <cc:footer-text>&lt;/mdti:EventFiles></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="ParallelInputRetrieval" routes-to="doRetrieveDocument"/>
+        <cc:async-mediation id="GetFile" routes-to="RouteInputByContentType">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>doc_id = props['documentId'];
+slash_idx = doc_id.indexOf( '/' );
+props._pir_collection = doc_id.substring(0, slash_idx);
+props._pir_entry = doc_id.substring(slash_idx + 1 );</cc:expression>
+                </cc:eval>
+                <cc:retrieve description="Retrieving filename &quot;@{props['fileName']}&quot; from documentId @{props['documentId']} with @{props['wss.usernametoken.username']} and @{props['wss.usernametoken.password']}" id="Retrieve" output="message" collection="@{props._pir_collection}" entry="@{props._pir_entry}"/>
+                <cc:eval id="GetFileMetaData">
+                    <cc:expression>content_type = props['contentType'];
+props.mdti_contentType = (content_type != empty ) ? content_type: parts[0].mimeType</cc:expression>
+                    <cc:expression>// Set the configuration to remove any BOMs on the input document and if necessary convert to UTF-8
+//
+config = spring.getBean(&quot;InputCharacterEncodingConfiguration&quot;);
+config.setRemoveBOM( true ); config.setAddBOM( false );
+config.setTargetContentType( props.mdti_contentType );
+props.mdt_inputCharacterEncoding = config</cc:expression>
+                    <cc:expression>default_filename = util.currentFilename;
+if ( default_filename == empty ) default_filename = 'noname';
+props.mdti_filename = ( props['fileName'] != empty ) ? props.fileName : default_filename</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="PrepareNonXML">
+            <cc:steps>
+                <cc:custom id="ChangeInputEncoding" method-name="processText" ref="ChangeInputCharacterEncoding"/>
+                <cc:eval id="Eval">
+                    <cc:expression>// Create the temporary file to hold the file
+props.tempFile = props.tempDirectory.createTempFile( &quot;attachment&quot;, &quot;.att&quot;);
+props.tempFile.copyToFile( parts[0].source );</cc:expression>
+                </cc:eval>
+                <cc:write id="Write" output="variable" output-variable="c2pMdtiInputDocument">
+                    <cc:message>
+                        <cc:text>&lt;mdti:File mdti:filename=&quot;@{ util.cleanString( props.mdti_filename) }&quot; xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot; mdti:href=&quot;@{props.tempFile.getURI()}&quot; mdti:contentType=&quot;@{props.mdti_contentType}&quot;/></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="PrepareXML">
+            <cc:steps>
+                <cc:custom id="ChangeInputEncoding" method-name="processXml" ref="ChangeInputCharacterEncoding"/>
+                <cc:write id="Write" output="variable" output-variable="c2pMdtiInputDocument">
+                    <cc:message>
+                        <cc:text>&lt;mdti:File xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot; mdti:filename=&quot;@{util.cleanString( props.mdti_filename )}&quot; mdti:contentType=&quot;@{ util.cleanString( props.mdti_contentType )}&quot;></cc:text>
+                        <cc:xml-stream xpath="/*"/>
+                        <cc:text>&lt;/mdti:File></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="RouteInputByContentType">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="parts[0].isXml()" route="XML"/>
+                <cc:choose-route expression="true" route="NotXML"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="XML" routes-to="PrepareXML"/>
+            <cc:sub-route name="NotXML" routes-to="PrepareNonXML"/>
+        </cc:route>
+        <cc:local-out id="reportEventDocumentsTransform" store-message="none" endpoint="vm://mdtUtilities/ReportError"><cc:set name="ErrorMessage" value="'An error occurred retrieving and aggregating the documents attached to the integration event.  The reported problem was ' # context.errorMessage"/></cc:local-out>
+        <cc:async-mediation id="GetInputAsCurrent">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="c2pAggregatedInputDocuments"/>
+                <cc:eval id="Eval">
+                    <cc:expression>vars['c2pAggregatedInputDocuments'] = null</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="GetEvents" routes-to="PrepareGetEvents" access="public">
+            <cc:parameter documentation="Provides a List of WIDs of sibling events for which launch event information is to be retrieved" name="siblingEventWIDs" required="true" validation="list = props['siblingEventWIDs'];&#xA;( list != empty ) &amp;&amp; ( list instanceof java.util.List )"/>
+        </cc:local-in>
+        <cc:local-in id="CreateMDTInputDocument" routes-to="InitForInputDoc" access="public">
+        		<cc:parameter documentation="Optional local-in endpoint used to retrieve data which should be placed in the MDT input file prior to the EventFiles element.  This would typically be used to provide application-specific lookup data which must be processed by the stylesheet before the EventFiles information" name="getLookupDataEndpoint" required="false"/>
+        		<cc:parameter documentation="Optional local-in endpoint which, if specified, will be used to provide information to be stored after the SpecifiedFiles in the MDT input document" name="getAdditionalDataEndpoint" required="false"/>
+        		<cc:parameter documentation="Provides a comma separated list of document tags.  A repository document must be tagged with all these in order to be retrieved by the integration.  This configuration duplicates that of the doc-iterator" name="allDocumentTags" required="false"/>
+        		<cc:parameter documentation="A comma separed list of document tags" name="anyDocumentTags" required="false"/>
+        		<cc:parameter default="'Empty.xsl'" documentation="An optional XSLT which can be used to enhance/replace the default processing of the Get_Event_Documents message" name="xsltURL" required="false"/><cc:parameter documentation="An optional java.util.List containing the Document_IDs of any documents to be loaded" name="attachmentList" required="false" validation="(props['attachmentList'] != null) &amp;&amp; (props['attachmentList'] instanceof java.util.List)"/>
+        </cc:local-in>
+        <cc:local-out id="doGetSpecifiedFiles" store-message="none" execute-when="( props['attachmentList'] != null ) &amp;&amp; ( !props['attachmentList'].isEmpty() )" routes-response-to="aggSpecifiedFiles" endpoint="vm://mdtUtilities/GetSpecifiedAttachments">
+            <cc:set name="attachmentList" value="props.attachmentList"/>
+        </cc:local-out>
+        <cc:local-out id="doGetAttachedFiles" store-message="none" routes-response-to="aggEventFiles" endpoint="vm://mdtUtilities/GetAttachedFiles"><cc:set name="anyDocumentTags" value="props['anyDocumentTags']"/><cc:set name="allDocumentTags" value="props['allDocumentTags']"/><cc:set name="xsltURL" value="props['xsltURL']"/><cc:set name="tempDirectory" value="props.tempDirectory = props.mdt_tempInput"/><cc:set name="documentEventWID" value="props['mdt_documentEventWID']"/></cc:local-out>
+        <cc:local-out id="aggIntSys" store-message="none" routes-response-to="doGetWorktags" endpoint="vm://mdtUtilities/AggregateInput">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:async-mediation id="WrapIntSys" routes-to="aggIntSys">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="mdt_intsys"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="aggSiblingEvents" store-message="none" execute-when="props['mdt_siblingEventWIDs'] != empty" routes-response-to="WrapIntSys" endpoint="vm://mdtUtilities/AggregateInput">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="aggMdtLaunch" store-message="none" routes-response-to="doGetSiblingEvents" endpoint="vm://mdtUtilities/AggregateInput">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:async-mediation id="WrapMDTLaunchParameters" routes-to="aggMdtLaunch">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props.wrapperEltName = 'MdtLaunchParameters'</cc:expression>
+                </cc:eval>
+                <cc:xslt-plus description="Wrap Parent Launch Event" id="XsltPlus" input="variable" input-variable="wd.launchparameters" url="xslt3/WrapLaunchParameters.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="doGenerateComposite" store-message="none" endpoint="vm://mdtUtilities/AggregateInput">
+            <cc:set name="collate" value="false"/>
+            <cc:set name="batch" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="getOptionalLookup" store-message="none" execute-when="props['getLookupDataEndpoint'] != empty" routes-response-to="aggOptionalLookup" endpoint="@{props['getLookupDataEndpoint']}"/>
+        <cc:local-out id="aggOptionalLookup" store-message="none" execute-when="props['getLookupDataEndpoint'] != empty" routes-response-to="doGetLookupFiles" endpoint="vm://mdtUtilities/AggregateInput">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="aggAdditionData" store-message="none" execute-when="props['getAdditionalDataEndpoint'] != empty" routes-response-to="doGenerateComposite" endpoint="vm://mdtUtilities/AggregateInput">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="getAdditionalData" store-message="none" execute-when="props['getAdditionalDataEndpoint'] != empty" routes-response-to="aggAdditionData" endpoint="@{props['getAdditionalDataEndpoint']}"/>
+        <cc:local-out id="ReportRetrieveError" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'An error occurred retrieving an attachment&quot;: ' # context.errorMessage"/>
+        </cc:local-out>
+        <cc:route id="GetEachSpecifiedAttachment">
+            <cc:loop-strategy condition="props['_specified_itr'].hasNext()" init="props['_specified_itr'] = new com.workday.cc.util.ObjectIterator( props['attachment_list'] )"/>
+            <cc:sub-route name="SubRoute" routes-to="doRetrieveSpecified"/>
+        </cc:route>
+        <cc:local-in id="GetSpecifiedAttachments" routes-to="SpecifiedTidy" access="public">
+            <cc:parameter documentation="A java.util.List containing the blobitory references for the attachments to be loaded" name="attachmentList" required="true" validation="props['attachment_list'] instanceof java.util.List"/>
+        </cc:local-in>
+        <cc:local-out id="doSelectAndRetrieveAttachedFiles" store-message="none" endpoint="vm://mdtUtilities/EventDocumentRetrieval">
+            <cc:set name="allDocumentTags" value="props['allDocumentTags']"/>
+            <cc:set name="anyDocumentTags" value="props['anyDocumentTags']"/>
+            <cc:set name="xsltURL" value="props['xsltURL']"/>
+            <cc:set name="tempDirectory" value="props.mdt_tempInput"/>
+        </cc:local-out>
+        <cc:local-in id="GetAttachedFiles" routes-to="GED_EH" access="public"><cc:parameter name="anyDocumentTags" required="false"/><cc:parameter name="allDocumentTags" required="false"/><cc:parameter name="xsltURL"/><cc:parameter name="tempDirectory"/><cc:parameter documentation="The WID of the integration event which will supply the attachments" name="documentEventWID" required="true" validation="props['documentEventWID'] != empty"/></cc:local-in>
+        <cc:aggregator id="SpecifiedFileAggregator" force-batch-on-last-message="false" force-batch-when="!props['_specified_itr'].hasNext()">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;mdti:SpecifiedFiles xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot;></cc:header-text>
+        <cc:footer-text>&lt;/mdti:Files></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="aggEventFiles" store-message="none" execute-when="(message.length > 0)" routes-response-to="generateFiles" endpoint="vm://mdtUtilities/AggregateInputFiles">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="aggSpecifiedFiles" store-message="none" execute-when="( props['attachmentList'] != null ) &amp;&amp; ( !props['attachmentList'].isEmpty() )" routes-response-to="doGetAttachedFiles" endpoint="vm://mdtUtilities/AggregateInputFiles">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:sync-mediation id="SpecifiedTidy" routes-to="GetEachSpecifiedAttachment" handle-downstream-errors="true">
+            <cc:request-steps>
+            </cc:request-steps>
+            <cc:response-steps>
+                <cc:eval id="TidyUp">
+                    <cc:expression>// Remove properties local to this subassembly
+foreach(name: ['blobitoryCollection','blobitoryEntry', '_specified_itr'] )
+   context.removeProperty( name );</cc:expression>
+                </cc:eval></cc:response-steps>
+            <cc:send-error id="eh" routes-to="ReportRetrieveError"/>
+        </cc:sync-mediation>
+        <cc:local-in id="RetrieveDocument" routes-to="GetFile" access="public"><cc:parameter name="documentId" required="true" validation="props['documentId'] != empty"/><cc:parameter documentation="The name to be used for the file.  If not specified then the subassembly will try to obtain the filename from the content-disposition header of the retrieved blobitory entry." name="fileName" required="false"/><cc:parameter name="contentType" required="false"/></cc:local-in>
+        <cc:local-out id="doRetrieveDocument" store-message="none" endpoint="vm://mdtUtilities/RetrieveDocument"><cc:set name="documentId" value="parts[0].xpath( '/*/wd:Repository_Document/wd:Repository_Document_Data/@wd:Document_ID' )"/><cc:set name="fileName" value="parts[0].xpath( '/*/wd:Repository_Document/wd:Repository_Document_Data/@wd:File_Name' )"/><cc:set name="contentType" value="parts[0].xpath( '/*/wd:Repository_Document/wd:Repository_Document_Data/(wd:Content_Type_Reference/wd:ID[@wd:type=&quot;wd:Content_Type_ID&quot;] | wd:Content_Type)')"/></cc:local-out>
+        <cc:local-out id="doRetrieveSpecified" store-message="none" routes-response-to="CopyWrappedSpecified" endpoint="vm://mdtUtilities/RetrieveDocument"><cc:set name="documentId" value="props._specified_itr.next()"/><cc:set name="fileName" value="null"/></cc:local-out>
+        <cc:async-mediation id="CopyWrappedSpecified" routes-to="SpecifiedFileAggregator">
+            <cc:steps>
+                <cc:copy id="Copy" input="variable" input-variable="c2pMdtiInputDocument"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="ReportInputStorage" execute-when="props.mdt_storeInputData" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'MDT Transformation input document'"/>
+            <cc:set name="is.document.variable.name" value="'store.blob'"/>
+            <cc:set name="is.message.storage.enabled" value="false"/>
+            <cc:set name="is.event.wid" value="props['mdt_attachEvent']"/>
+        <cc:set name="is.document.deliverable" value="'false'"/></cc:local-out>
+        <cc:async-mediation id="StoreInput" routes-to="ReportInputStorage" execute-steps-when="props.mdt_storeInputData">
+            <cc:steps>
+                <cc:store id="Store" output="variable" output-variable="store.blob" input="variable" input-variable="mdt_inputDocument" createDocumentReference="false" expiresIn="P7D" summary="MDT Transformation input document" title="TransformInput.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:aggregator id="InputAggregator" routes-to="StoreInput" collate-when="props['collate']" force-batch-on-last-message="false" force-batch-when="props['batch']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater output="variable" output-variable="mdt_inputDocument">
+        <cc:header-text>&lt;mdti:Input xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot;></cc:header-text>
+        <cc:footer-text>&lt;/mdti:Input></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-in id="AggregateInput" routes-to="InputAggregator">
+            <cc:parameter name="collate" type="boolean"/>
+            <cc:parameter name="batch" type="boolean"/>
+        </cc:local-in>
+        <cc:async-mediation id="LoadStylesheets">
+            <cc:steps>
+                <cc:write id="MDTCommon" output="variable" output-mimetype="text/xsl" output-variable="MDTCommon.xsl">
+                    <cc:message>
+                        <cc:static-file input-file="common/MDTCommon.xsl"/>
+                    </cc:message>
+                </cc:write>
+                <cc:write id="MDTCharMapASCII" output="variable" output-mimetype="text/xsl" output-variable="MDTCharMapASCII.xsl">
+                    <cc:message>
+                        <cc:static-file input-file="common/MDTCharMapASCII.xsl"/>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="LoadCommonStylesheets" routes-to="LoadStylesheets"/>
+        <cc:local-out id="doProcessDirectOutput" store-message="none" routes-response-to="doOutputStandardMessagesToCloudLog" endpoint="vm://mdtUtilities/ProcessXSLTOutput" propagate-abort="true"/>
+        <cc:async-mediation id="TransformNonClassic" routes-to="doProcessDirectOutput">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>// Create a temporary directory into which an XSLT can write documents using the xsl:result-document construct
+props.outputDirectory = com.workday.custom.util.FileUtils.createTempDirectory(context, &quot;XsltOutput&quot;);
+// Get the URL as a String to be passed to the XSLT transformartion
+props.mdt_outputDirectory = props.outputDirectory.toString()</cc:expression>
+                    <cc:expression>// Set the URL which the XSLT can use in order to make multiple passes over the input document
+props.mdt_inputURL = 'mctx:vars/mdt_inputDocument'</cc:expression>
+                    <cc:expression>// Clear the input message in order to free up a litte memory and disk space
+message.setRootPartAsText('')</cc:expression>
+                    <cc:expression>// Set a property with the directory for the common XSLTs
+props.mdt_common = context.baseURL + '/common';</cc:expression>
+                    <cc:expression>// Initialize the default output cloud log so as to get consistent default filename and message output
+com.workday.custom.mdt.MDTCloudLogs.getCloudLogs( context );</cc:expression>
+                </cc:eval>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="No stylesheet has been loaded into the variable 'xslt'">context.getVariables().isVariable( 'xslt' )</cc:expression>
+                </cc:validate-exp>
+                <cc:xslt-plus description="Transforming input with @{vars['xslt'].fileName}" id="XsltPlus" input="variable" input-variable="mdt_inputDocument" url="mctx:vars/xslt"/>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="GetErrorDetails"/>
+        </cc:async-mediation>
+        <cc:local-out id="doLoadCommon" store-message="none" routes-response-to="TransformNonClassic" endpoint="vm://mdtUtilities/LoadCommonStylesheets"/>
+        <cc:local-in id="TransformMDTInput" routes-to="doLoadCommon" access="public"/>
+        <cc:local-out id="ReportEmpty" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'The transform completed successfully but no file was generated'"/>
+            <cc:set name="is.message.storage.enabled" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="doSaveNonXML" store-message="none" endpoint="vm://mdtUtilities/StoreOutput">
+            <cc:set name="store_filename" value="'MDT-output.txt'"/>
+        <cc:set name="store_summary" value="'Transformed output document'"/><cc:set name="store_labels" value="props['mdt_outputTags']"/><cc:set name="store_eventWID" value="props.mdt_attachEvent"/></cc:local-out>
+        <cc:local-out id="doStoreClassicFromMDTOutput" store-message="none" endpoint="vm://mdtUtilities/StoreOutput">
+            <cc:set name="store_filename" value="( props['SequenceGeneratorValue'] != empty ) ? props.SequenceGeneratorValue : ('TransformedOutput.' # ( parts[0].isXml() ? 'xml':'txt' ) )"/>
+            <cc:set name="store_expiresIn" value="'P7D'"/>
+            <cc:set name="store_labels" value="props['mdt_outputTags']"/>
+            <cc:set name="store_deliverable" value="tags = props['mdt_outputTags'];&#xA;(tags != empty) ? tags.contains('Deliverable') : null"/>
+            <cc:set name="store_retrieved" value="tags = props['mdt_outputTags'];&#xA;(tags != empty) ? tags.contains('Retrieved') : null"/>
+        <cc:set name="store_eventWID" value="props.mdt_attachEvent"/></cc:local-out>
+        <cc:local-out id="transformPlainXMLFile" store-message="none" routes-response-to="doStoreClassicFromMDTOutput" endpoint="vm://mdtUtilities/ClassicDT">
+            <cc:set name="etvxtt_doXTT" value="false"/>
+            <cc:set name="etvxtt_doETV" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="doProcessMDTOFile" store-message="none" endpoint="vm://mdtUtilities/ProcessMDTOFile" propagate-abort="true"/>
+        <cc:splitter id="Splitter">
+            <cc:sub-route name="SubRoute" routes-to="doProcessMDTOFile"/>
+            <cc:xml-stream-splitter xpath="/mdto:Files/*"/>
+        </cc:splitter>
+        <cc:local-out id="ReportNoFiles" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'A MDT output wrapper was generated but it contained no output files'"/>
+            <cc:set name="is.message.storage.enabled" value="false"/>
+        </cc:local-out>
+        <cc:async-mediation id="MDTOXML" routes-to="Splitter" handle-downstream-errors="true">
+            <cc:steps>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="ReportNoFiles"/>
+        </cc:async-mediation>
+        <cc:route id="Route3">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="message.length == 0" route="Empty"/>
+                <cc:choose-route expression="parts[0].isXml() &amp;&amp; parts[0].xstreamB('/mdto:Files')" route="MDTXML"/>
+                <cc:choose-route expression="parts[0].isXml()" route="PlainXML"/>
+                <cc:choose-route expression="true" route="NotXML"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="MDTXML" routes-to="MDTOXML"/>
+            <cc:sub-route name="PlainXML" routes-to="transformPlainXMLFile"/>
+            <cc:sub-route name="NotXML" routes-to="doSaveNonXML"/>
+            <cc:sub-route name="Empty" routes-to="ReportEmpty"/>
+        </cc:route>
+        <cc:local-in id="ProcessXSLTOutput" routes-to="Route3"/>
+        <cc:local-out id="doStoreMDTO" store-message="none" execute-when="props.mdto_processOutput" endpoint="vm://mdtUtilities/StoreOutput">
+            <cc:set name="store_summary" value="description = props.mdto_attachmentDetails.description;&#xA;( description != empty) ? description : 'Transformed output document'"/>
+            <cc:set name="store_severity" value="severity = props.mdto_attachmentDetails.severity;&#xA;(severity != empty ) ? severity : 'INFO'"/>
+            <cc:set name="store_filename" value="props.mdto_attachmentDetails.filename"/>
+            <cc:set name="store_labels" value="props.mdto_attachmentDetails.labels"/>
+            <cc:set name="store_deliverable" value="props.mdto_attachmentDetails.isDeliverable()"/>
+            <cc:set name="store_retrieved" value="props.mdto_attachmentDetails.isRetrieved()"/>
+            <cc:set name="store_targets" value="props.mdto_attachmentDetails.targets"/>
+            <cc:set name="store_targetType" value="props.mdto_attachmentDetails.targetType"/>
+            <cc:set name="store_securedInstanceReferences" value="props.mdto_attachmentDetails.securedInstanceReferences"/>
+            <cc:set name="store_eventWID" value="event = props.mdto_attachmentDetails.eventWID;&#xA;( event != empty ) ? event : lp.integrationEventWID"/>
+            <cc:set name="store_securedInstanceReferencesType" value="props.mdto_attachmentDetails.securedInstanceReferenceType"/>
+            <cc:set name="store_retentionPeriod" value="props.mdto_attachmentDetails.retentionPeriod"/>
+            <cc:set name="store_contentType" value="(props['mdto_contentType'] != empty) ? props['mdto_contentType'] : 'text/xml;charset=utf-8'"/>
+            <cc:set name="store_addBOM" value="props.containsKey('mdto_addBOM') ? props['mdto_addBOM'] : false"/>
+        <cc:set name="store_ownerReference" value="props.mdto_attachmentDetails.ownerReference"/><cc:set name="store_ownerReferenceType" value="'WID'"/><cc:set name="store_detail" value="props.mdto_attachmentDetails.messageDetail"/></cc:local-out>
+        <cc:local-out id="doETVXTT" store-message="none" execute-when="props.mdto_processOutput" routes-response-to="doStoreMDTO" endpoint="vm://mdtUtilities/ClassicDT">
+            <cc:set name="etvxtt_doXTT" value="(props['mdto_applyXTT'] != null ) ? props.mdto_applyXTT : false"/>
+            <cc:set name="etvxtt_doETV" value="(props['mdto_applyETV'] != null ) ? props.mdto_applyETV : false"/>
+        </cc:local-out>
+        <cc:local-out id="ReportMDTOError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'An error occurred whilst processing the MDTO output file: ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="ProcessFile" routes-to="doETVXTT" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:custom id="ProcessMDTOFile" ref="ProcessMDTOFileBean"/>
+                <cc:eval id="eval">
+                    <cc:expression>discard = props['mdto_discard'];
+props.mdto_processOutput = props.mdto_hasOutput &amp;&amp; ( ( discard == null) || !discard)</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="ReportMDTOError"/>
+        </cc:async-mediation>
+        <cc:local-in id="ProcessMDTOFile" routes-to="ProcessFile">
+            <cc:out-parameter name="mdto_filename"/>
+            <cc:out-parameter name="mdto_href"/>
+            <cc:out-parameter name="mdto_contentType"/>
+            <cc:out-parameter name="mdto_labels"/>
+            <cc:out-parameter name="mdto_deliverable"/>
+            <cc:out-parameter name="mdto_retrieved"/>
+            <cc:out-parameter name="mdto_applyETV"/>
+            <cc:out-parameter name="mdto_applyXTT"/>
+            <cc:out-parameter name="mdto_securedInstanceReferences"/>
+            <cc:out-parameter name="mdto_securedInstanceReferenceType"/>
+        </cc:local-in>
+        <cc:async-mediation id="PruneIS">
+            <cc:steps>
+                <cc:xslt-plus id="PruneIntSys" output="variable" output-variable="mdt_intsys" url="xslt3/PruneIntSys.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="ReportGetConfigError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'An error occurred retrieving the configuration integration system: ' + context.errorMessage"/>
+            <cc:set name="TargetIDs" value="props['config_is']"/>
+        </cc:local-out>
+        <cc:async-mediation id="HandleConfigError" routes-to="GetIntegrationSystems" handle-downstream-errors="true">
+            <cc:steps>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="ReportGetConfigError"/>
+        </cc:async-mediation>
+        <cc:local-out id="getAttachmentFromTransformIS" store-message="none" execute-when="props['transformIntegrationSystem'] != empty" routes-response-to="HandleConfigError" endpoint="vm://mdtUtilities/GetAttachmentFromIS" propagate-abort="true">
+            <cc:set name="handleError" value="false"/>
+        <cc:set name="variableName" value="'xslt'"/></cc:local-out>
+        <cc:local-out id="ReportGetTransformError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'Unable to load XSLT from integration system: ' + context.errorMessage"/>
+            <cc:set name="TargetIDs" value="props['xform_is']"/>
+        </cc:local-out>
+        <cc:async-mediation id="HandleGetTransformError" routes-to="GetTransformIS" handle-downstream-errors="true">
+            <cc:steps>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="ReportGetTransformError"/>
+        </cc:async-mediation>
+        <cc:local-in id="GetIntegrationConfiguration" routes-to="HandleGetTransformError" access="public">
+            <cc:parameter documentation="The WID specifying the integration system from which the XSLT is to be extracted" name="transformIntegrationSystem" required="false"/>
+            <cc:parameter documentation="The WID, or List of WIDs, of the integration system(s) from which the configuration (attributes, maps) are to be extracted.  If not specified the current integration system will be used" name="configurationIntegrationSystems" required="false" validation="props['configurationIntegrationSystems'] != empty"/>
+        </cc:local-in>
+        <cc:route id="RouteTransformError">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="props['xsltstep.messages'] != empty" route="MessagesToReport"/>
+                <cc:choose-route expression="true" route="NoMessages"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="MessagesToReport" routes-to="ReportMessagesWithError"/>
+            <cc:sub-route name="NoMessages" routes-to="ReportTransformError"/>
+        </cc:route>
+        <cc:async-mediation id="GetErrorDetails" routes-to="RouteTransformError">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props._err_message = ( context.exception.cause instanceof java.lang.InstantiationException ) ?
+	'The stylesheet contains an error and cannot be compiled.  Please see the integration server log for more details'
+	:
+	'An error occurred transforming the input data: ' # context.errorMessage</cc:expression>
+                    <cc:expression>// If available, retrieve the XSLT and/or XPath error details
+builder = com.workday.custom.util.SaxonUtils.getErrorDetails(null, context.exception.cause);
+
+props._err_detail = ( builder.length() > 0) ? builder.toString() : null</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="ReportMessagesWithError" store-message="none" endpoint="vm://mdtUtilities/CloudLogETVXSLTMessages"><cc:set name="xsltstepMessages" value="props['xsltstep.messages']"/><cc:set name="cloudLogSummary" value="props._err_message"/><cc:set name="cloudLogSeverity" value="'ERROR'"/><cc:set name="cloudLogDetail" value="props[ '_err_detail' ]"/><cc:set name="cloudLogEventWID" value="props['mdt_attachEvent']"/></cc:local-out>
+        <cc:local-out id="ReportTransformError" store-message="none" endpoint="vm://mdtUtilities/ReportError"><cc:set name="ErrorMessage" value="props['_err_message']"/><cc:set name="DetailMessage" value="props['_err_detail']"/></cc:local-out>
+        <cc:local-out id="doOutputStandardMessagesToCloudLog" store-message="none" routes-response-to="doOutputOtherCloudLogs" endpoint="vm://mdtUtilities/CloudLogMessages">
+            <cc:set name="cloudLogIterator" value="cl = props['mdt_cloudLog'];&#xA;xsl_itr = (props['xsltstep.messages'] == null) ? null : com.workday.custom.logging.CloudLogXsltStepIterator.getIterator( props['xsltstep.messages'], (cl == null) ? 'debug':cl.getCloudLog(null).getMinSeverity() );&#xA;etv_itr = (props['etv.messages'] == null ) ? null : com.workday.custom.logging.CloudLogETVIterator.getIterator( props['etv.messages'], (cl == null) ? 'info': cl.getCloudLog(null).getMinLogLevel().getPimLevel() );&#xA;list = [ xsl_itr, etv_itr ];&#xA;if ( ( cl != null) &amp;&amp; cl.getCloudLog(null).hasMessages() ) {&#xA;&#x9;list.add( cl.getCloudLog(null).getMessages() ); // TODO Add filtering by minimum level&#xA;}&#xA;new com.workday.custom.logging.CloudLogGroupIterator( list );"/>
+        <cc:set name="cloudLogFormat" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? 'html': cl.getCloudLog(null).getType().toString()"/><cc:set name="cloudLogRetentionPeriod" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? 'P7D': cl.getCloudLog(null).getAttachmentConfiguration().retentionPeriod"/><cc:set name="cloudLogSummary" value="cl = props['mdt_cloudLog'];&#xA;return (cl != null) ? cl.getCloudLog(null).getAttachmentConfiguration().description : null"/><cc:set name="cloudLogFilename" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? 'cloud-log.' # props['cloudLogFormat']: cl.getCloudLog(null).getAttachmentConfiguration().filename"/><cc:set name="cloudLogLabels" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? null: cl.getCloudLog(null).getAttachmentConfiguration().labels"/><cc:set name="cloudLogDeliverable" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? false: cl.getCloudLog(null).getAttachmentConfiguration().isDeliverable()"/><cc:set name="cloudLogRetrieved" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? false: cl.getCloudLog(null).getAttachmentConfiguration().isRetrieved()"/><cc:set name="cloudLogSeverity" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? null: cl.getCloudLog(null).getAttachmentConfiguration().assignedSeverity"/><cc:set name="cloudLogTargets" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? null : cl.getCloudLog(null).getAttachmentConfiguration().targets"/><cc:set name="cloudLogTargetsType" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? 'WID': cl.getCloudLog(null).getAttachmentConfiguration().targetType"/><cc:set name="cloudLogSecuredInstanceReferences" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? null: cl.getCloudLog(null).getAttachmentConfiguration().securedInstanceReferences"/><cc:set name="cloudLogSecuredInstanceReferencesType" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? 'WID': cl.getCloudLog(null).getAttachmentConfiguration().securedInstanceReferenceType"/><cc:set name="cloudLogEventWID" value="cl = props['mdt_cloudLog'];&#xA;event = (cl == null) ? props['mdt_attachEvent'] : cl.getCloudLog(null).getAttachmentConfiguration().eventWID;&#xA;(event != null) ? event : props['mdt_attachEvent']"/><cc:set name="cloudLogOwnerType" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? 'WID' : cl.getCloudLog(null).getAttachmentConfiguration().ownerReferenceType"/><cc:set name="cloudLogOwner" value="cl = props['mdt_cloudLog'];&#xA;(cl == null) ? null : cl.getCloudLog(null).getAttachmentConfiguration().ownerReference"/><cc:set name="cloudLogDetail" value="cl = props['mdt_cloudLog'];&#xA;return (cl != null) ? cl.getCloudLog(null).getAttachmentConfiguration().messageDetail : null"/></cc:local-out>
+        <cc:async-mediation id="StoreInBlobitory" routes-to="ReportOutputStorage">
+            <cc:steps>
+                <cc:store id="Store" output="message" input="message" createDocumentReference="false" expiresIn="@{props['attachmentRetentionPeriod']}" summary="@{props['attachmentSummary']}" title="@{props['attachmentFilename']}"/>
+                <cc:xslt-plus id="XsltPlus" messages-property="store.messages" url="xslt3/CreateAttachmentPIM.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="ChangeContentTypeNonXML" routes-to="doAttachOutput">
+            <cc:steps>
+                <cc:custom id="ChangeContentType" method-name="processText" ref="ChangeOutputCharacterEncoding"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="ChangeContentTypeXML" routes-to="doAttachOutput">
+            <cc:steps>
+                <cc:custom id="ChangeContentType" method-name="processXml" ref="ChangeOutputCharacterEncoding"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="RouteForChangeEncoding">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="parts[0].isXml()" route="XML"/>
+                <cc:choose-route expression="true" route="NotXML"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="XML" routes-to="ChangeContentTypeXML"/>
+            <cc:sub-route name="NotXML" routes-to="ChangeContentTypeNonXML"/>
+        </cc:route>
+        <cc:async-mediation id="SetContentType" routes-to="RouteForChangeEncoding">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>config = spring.getBean( 'OutputCharacterEncodingConfiguration' );
+config.setTargetContentType( props['store_contentType'] );
+config.setAddBOM( props['store_addBOM'] );
+
+props['mdt_outputCharacterEncoding'] = config</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="reportStorageError"/>
+        </cc:async-mediation>
+        <cc:local-in id="StoreOutput" routes-to="SetContentType" access="public">
+            <cc:parameter default="'Transformed output document'" documentation="The summary message to be used when attaching the document to the integration event" name="store_summary" required="false"/>
+            <cc:parameter documentation="Optional detail for the integration message" name="store_detail" required="false"/><cc:parameter default="'INFO'" documentation="The severity level to be used in the integration message attaching the document to the integration event" name="store_severity" required="false"/>
+            <cc:parameter name="store_filename" required="true"/>
+            <cc:parameter default="'P7D'" documentation="The duration for the integration attachment" name="store_retentionPeriod" required="false"/>
+            <cc:parameter name="store_labels" required="false"/>
+            <cc:parameter default="false" name="store_deliverable" required="false" type="boolean"/>
+            <cc:parameter default="false" name="store_retrieved" required="false" type="boolean"/>
+            <cc:parameter name="store_targets" required="false"/>
+            <cc:parameter default="'WID'" name="store_targetType" required="false"/>
+            <cc:parameter name="store_securedInstanceReferences" required="false"/>
+            <cc:parameter default="'WID'" documentation="The type of the reference IDs containing in the store_securedInstanceReferences parameter" name="store_securedInstanceReferencesType" required="false"/>
+            <cc:parameter documentation="Specifies the WID of the Integration Event to which the document should be attached" name="store_eventWID" required="false"/>
+            <cc:parameter default="'text/xml;charset=utf-8'" documentation="The content-type of the message to be stored" name="store_contentType" required="false" type="string"/>
+            <cc:parameter default="false" documentation="Specifies whether or not a BOM should be added to the output message" name="store_addBOM" required="false" type="boolean"/><cc:parameter name="store_ownerReference" required="false"/><cc:parameter default="'WID'" name="store_ownerReferenceType" required="false"/>
+        </cc:local-in>
+        <cc:local-in id="OtherCloudLogs" routes-to="LoopOverCloudLogs"/>
+        <cc:route id="LoopOverCloudLogs">
+            <cc:loop-strategy condition="props['cloudLogItr'].hasNext()" init="props['cloudLogItr'] = new com.workday.custom.util.ObjectIterator( props['mdt_cloudLog'].iterateAllCloudLogs(false, true) )"/>
+            <cc:sub-route name="SubRoute" routes-to="GetCloudLog"/>
+        </cc:route>
+        <cc:async-mediation id="GetCloudLog" routes-to="doOutputLogMessages">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props.currentCloudLog = cl = props.cloudLogItr.next();
+props.currentAttachment = cl.getAttachmentConfiguration()</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="doOutputLogMessages" store-message="none" endpoint="vm://mdtUtilities/CloudLogMessages">
+            <cc:set name="cloudLogIterator" value="props['currentCloudLog'].getMessages()"/>
+            <cc:set name="cloudLogFormat" value="props['currentCloudLog'].getType().toString()"/>
+            <cc:set name="cloudLogRetentionPeriod" value="props.currentAttachment.getRetentionPeriod();"/>
+            <cc:set name="cloudLogSummary" value="props.currentAttachment.getDescription()"/>
+            <cc:set name="cloudLogFilename" value="props.currentAttachment.getFilename();"/>
+            <cc:set name="cloudLogLabels" value="props.currentAttachment.getLabels();"/>
+            <cc:set name="cloudLogDeliverable" value="props.currentAttachment.isDeliverable()"/>
+        <cc:set name="cloudLogTargets" value="props.currentAttachment.getTargets()"/><cc:set name="cloudLogTargetsType" value="props.currentAttachment.getTargetType()"/><cc:set name="cloudLogSecuredInstanceReferences" value="props.currentAttachment.getSecuredInstanceReferences()"/><cc:set name="cloudLogSecuredInstanceReferencesType" value="props.currentAttachment.getSecuredInstanceReferenceType()"/><cc:set name="cloudLogEventWID" value="event = props.currentAttachment.getEventWID();&#xA;( event != null ) ? event : props['mdt_attachEvent']"/><cc:set name="cloudLogSeverity" value="props.currentAttachment.getAssignedSeverity()"/><cc:set name="cloudLogOwnerType" value="props.currentAttachment.getOwnerReferenceType()"/><cc:set name="cloudLogOwner" value="props.currentAttachment.getOwnerReference()"/><cc:set name="cloudLogDetail" value="props.currentAttachment.getMessageDetail()"/></cc:local-out>
+        <cc:local-in id="GetIntegrationSystem" routes-to="AsyncMediation" access="public"><cc:parameter default="lp.integrationSystemRefWID" documentation="Must be either a String or a Collection specifying one or more WIDs for integration systems to be retrieved" name="is.system.wids" required="false" validation="props['is.system.wids'] != empty "/><cc:parameter default="true" documentation="Determines whether the returned response will be parsed into the ParsedIntegrationSystem object" name="is.system.parse" required="false" type="boolean"/><cc:parameter default="props['mdt_configEffectiveDate']" name="is.system.effDate" required="false"/><cc:parameter default="props['mdt_configEntryDateTime']" name="is.system.entryDate" required="false"/><cc:parameter default="true" name="is.handleError" required="false"/></cc:local-in>
+        <cc:async-mediation id="AsyncMediation" routes-to="GetIntegrationSystemPages">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot; standalone=&quot;no&quot;?>
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot; xmlns:wd=&quot;urn:com.workday/bsvc&quot;>
+    &lt;env:Header>
+    		&lt;wd:Include_Reference_Descriptors_In_Response>1&lt;/wd:Include_Reference_Descriptors_In_Response>
+    &lt;/env:Header>
+    &lt;env:Body>
+        &lt;wd:Get_Integration_Systems_Request wd:version=&quot;v27.0&quot; >
+            &lt;wd:Request_References>
+            @if{props['is.system.wids'] instanceof java.lang.Iterable}
+              @foreach{props['is.system.wids']}
+                &lt;wd:Integration_System_Reference>
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{item}&lt;/wd:ID>
+                &lt;/wd:Integration_System_Reference>
+                @end{}
+            @else{}
+                &lt;wd:Integration_System_Reference>
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{props['is.system.wids']}&lt;/wd:ID>
+                &lt;/wd:Integration_System_Reference>
+             @end{}
+            &lt;/wd:Request_References>
+            &lt;wd:Response_Filter>
+                &lt;wd:As_Of_Effective_Date>@{ props['is.system.effDate'] }&lt;/wd:As_Of_Effective_Date>
+                &lt;wd:As_Of_Entry_DateTime>@{ props['is.system.entryDate'] }&lt;/wd:As_Of_Entry_DateTime>
+                &lt;wd:Page>1&lt;/wd:Page>
+                &lt;wd:Count>100&lt;/wd:Count>
+            &lt;/wd:Response_Filter>
+            &lt;wd:Response_Group>
+                &lt;wd:Include_Reference>true&lt;/wd:Include_Reference>
+                &lt;wd:Show_Values_For_All_Environments>false&lt;/wd:Show_Values_For_All_Environments>
+            &lt;/wd:Response_Group>
+        &lt;/wd:Get_Integration_Systems_Request>
+    &lt;/env:Body>
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="ReportGetISError">
+                <cc:condition-expression>props['is.handleError']</cc:condition-expression>
+            </cc:send-error>
+        </cc:async-mediation>
+        <cc:local-out id="GetIntegrationSystemPages" routes-response-to="ParseIntegrationSystem" endpoint="vm://wcc/PagedGet"><cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/><cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/><cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/><cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/><cc:set name="is.paged.get.aggregate.xpath" value="'/env:Envelope/env:Body/wd:Get_Integration_Systems_Response/wd:Response_Data/wd:Integration_System'"/><cc:set name="is.paged.get.aggregate.header" value="'&lt;wd:Response_Data xmlns:wd=&quot;urn:com.workday/bsvc&quot;>'"/><cc:set name="is.paged.get.aggregate.footer" value="'&lt;/wd:Response_Data>'"/><cc:set name="is.paged.get.application" value="'Integrations'"/><cc:set name="is.paged.get.version" value="'v27.0'"/><cc:set name="is.paged.get.page.zero" value="false"/><cc:set name="is.paged.get.store.requests" value="true"/></cc:local-out>
+        <cc:async-mediation id="ParseIntegrationSystem" execute-steps-when="props['is.system.parse']">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['wd.int.sys'] = com.workday.esb.intsys.ParsedIntegrationSystems.loadIntegrationSystem( new org.xml.sax.InputSource( parts[0].source.getInputStream() ) )</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="GetTransformIS" store-message="none" execute-when="props['transformIntegrationSystem'] != empty" routes-response-to="getAttachmentFromTransformIS" endpoint="vm://mdtUtilities/GetIntegrationSystem"><cc:set name="is.system.wids" value="props['transformIntegrationSystem']"/><cc:set name="is.system.parse" value="false"/></cc:local-out>
+        <cc:local-out id="GetIntegrationSystems" store-message="none" routes-response-to="PruneIS" endpoint="vm://mdtUtilities/GetIntegrationSystem"><cc:set name="is.system.wids" value="props['configurationIntegrationSystems']"/></cc:local-out>
+        <cc:local-in id="GetWorktags" routes-to="CreateRequest" access="public"><cc:parameter default="true" documentation="If set false errors will not be handled by the subassembly" name="getworktags_handleError" required="false"/></cc:local-in>
+        <cc:async-mediation id="CreateRequest" routes-to="Route" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="xslt3/CreateGetIntgrationWorktagMappings.xsl"/>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="ReportGetWorktagsError">
+                <cc:condition-expression>props['getworktags_handlerError']</cc:condition-expression>
+            </cc:send-error>
+        </cc:async-mediation>
+        <cc:route id="Route">
+            <cc:mvel-strategy filter="true">
+                <cc:choose-route expression="message.length > 0" route="GetMappings"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="GetMappings" routes-to="GetIntegrationWorktagMappings"/>
+        </cc:route>
+        <cc:local-out id="GetIntegrationWorktagMappings" endpoint="vm://wcc/PagedGet">
+            <cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/>
+            <cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/>
+            <cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/>
+            <cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/>
+            <cc:set name="is.paged.get.aggregate.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Data/wd:Integration_Worktag_Mapping'"/>
+            <cc:set name="is.paged.get.aggregate.header" value="'&lt;mdti:WorktagMappings xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot;>'"/>
+            <cc:set name="is.paged.get.aggregate.footer" value="'&lt;/mdti:WorktagMappings>'"/>
+            <cc:set name="is.paged.get.application" value="'Financial_Management'"/>
+            <cc:set name="is.paged.get.version" value="version = props['mdt_wsVersion'];&#xA;(version != empty) ? version : 'v33.0'"/>
+            <cc:set name="is.paged.get.page.zero" value="false"/>
+            <cc:set name="is.paged.get.store.requests" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="ReportGetWorktagsError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'Unable to load XSLT from integration system: ' + context.errorMessage"/>
+            <cc:set name="TargetIDs" value="props['xform_is']"/>
+        </cc:local-out>
+        <cc:local-out id="doGetWorktags" store-message="none" routes-response-to="doAggWorktags" endpoint="vm://mdtUtilities/GetWorktags"/>
+        <cc:local-out id="doAggWorktags" store-message="none" execute-when="message.length > 0" routes-response-to="getOptionalLookup" endpoint="vm://mdtUtilities/AggregateInput">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:local-out id="ReportGetISError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'Unable to retrieve integration system(s): ' + context.errorMessage"/>
+            
+        </cc:local-out>
+        <cc:async-mediation id="XTT" execute-steps-when="// Execute the XTT step if this has been requested in the mode or the XML output by the ETV step contains XTT attributes&#xA;props['etvxtt_doXTT'] || props['etv.has.xtt']">
+            <cc:steps>
+                <cc:xtt id="Xtt" output-mimetype="text/plain" message-property="etv.messages"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="ETV" routes-to="XTT" execute-steps-when="props['etvxtt_doETV']">
+            <cc:steps>
+                <cc:etv id="Etv" message-property="etv.messages"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="InitXTT" routes-to="ETV">
+            <cc:steps>
+                <cc:eval id="Init">
+                    <cc:expression>props['etv.has.xtt'] = false</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="ClassicDT" routes-to="InitXTT">
+            <cc:parameter name="etvxtt_doETV" required="true" type="boolean"/>
+            <cc:parameter name="etvxtt_doXTT" required="true" type="boolean"/>
+            <cc:out-parameter name="etv.messages"/>
+        </cc:local-in>
+        <cc:local-in id="AggregateInputFiles" routes-to="InputFileAggregator"/>
+        <cc:aggregator id="InputFileAggregator" collate-when="props['collate']" force-batch-on-last-message="false" force-batch-when="props['batch']">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;mdti:Files xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot;></cc:header-text>
+        <cc:footer-text>&lt;/mdti:Files></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="generateFiles" store-message="none" routes-response-to="aggInputFiles" endpoint="vm://mdtUtilities/AggregateInputFiles">
+            <cc:set name="collate" value="false"/>
+            <cc:set name="batch" value="true"/>
+        </cc:local-out>
+        <cc:local-out id="aggInputFiles" store-message="none" routes-response-to="getAdditionalData" endpoint="vm://mdtUtilities/AggregateInput">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:route id="Route0">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="context.getVariables().isVariable( 'c2pAggregatedInputDocuments' )" route="HasContent"/>
+                <cc:choose-route expression="true" route="NoContent"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="HasContent" routes-to="GetInputAsCurrent"/>
+            <cc:sub-route name="NoContent" routes-to="SetNoContent"/>
+        </cc:route>
+        <cc:async-mediation id="SetNoContent">
+            <cc:steps>
+                <cc:write id="CreateEmpty" output-mimetype="text/plain">
+                    <cc:message>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="GetEventDocuments" routes-response-to="doSelectAndRetrieveAttachedFiles" endpoint="vm://wcc/GetEventDocuments">
+            <cc:set name="ie.event.wid" value="props['documentEventWID']"/>
+        </cc:local-out>
+        <cc:async-mediation id="InitForInputDoc" routes-to="WrapMDTLaunchParameters" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>// Create a temporary directory to hold any non-XML input documents
+props.mdt_tempInput = com.workday.custom.util.FileUtils.createTempDirectory(context, &quot;input&quot;)</cc:expression>
+                </cc:eval></cc:steps>
+            <cc:send-error id="eh" routes-to="ReportCreateInputError"/>
+        </cc:async-mediation>
+        <cc:local-out id="ReportCreateInputError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'An error occurred creating the input document: ' + context.errorMessage"/>
+            
+        </cc:local-out>
+        <cc:async-mediation id="GED_EH" routes-to="GetEventDocuments">
+            <cc:steps/>
+            <cc:send-error id="eh" routes-to="ReportEventDocsError"/>
+        </cc:async-mediation>
+        <cc:local-out id="ReportEventDocsError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'An error occurred retrieving event documents for event WID ' + props.documentEventWID + ' the reported error was: ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:async-mediation id="PrepareGetEvents" routes-to="PagedGet">
+            <cc:steps>
+                <cc:copy id="CopyLaunchparameters" output="variable" output-variable="mdt_launchparameters" input="variable" input-variable="wd.launchparameters" input-xpath="/*/*/wd:Launch_Integration_Event_Data" stream-xpath="true"/>
+                <cc:write id="CreateRequest">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot; ?>
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;>
+    &lt;env:Body>
+        &lt;wd:Get_Integration_Events_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;@{ props['mdt_wsVersion'] }&quot;>
+            &lt;wd:Request_References>
+                @foreach{ props['siblingEventWIDs'] }
+                &lt;wd:Integration_Event_Reference>
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{item}&lt;/wd:ID>
+                &lt;/wd:Integration_Event_Reference>
+                @end{}
+            &lt;/wd:Request_References>
+            &lt;wd:Response_Filter>
+                &lt;wd:As_Of_Effective_Date>@{ props['mdt_configEffectiveDate'] }&lt;/wd:As_Of_Effective_Date>
+                &lt;wd:As_Of_Entry_DateTime>@{ props['mdt_configEntryDateTime'] }&lt;/wd:As_Of_Entry_DateTime>
+                &lt;wd:Count>999&lt;/wd:Count>
+            &lt;/wd:Response_Filter>
+        &lt;/wd:Get_Integration_Events_Request>
+    &lt;/env:Body>
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="eh" routes-to="ReportGetEventsError"/>
+        </cc:async-mediation>
+        <cc:local-out id="ReportGetEventsError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'An error occurred retrieving the integration event information for sibling events: ' + context.errorMessage"/>
+            
+        <cc:set name="DetailMessage" value="'Attempted to retrieve events for the following WIDs: ' + util.listToCommaDelimString( props['siblingEventWIDs'] )"/></cc:local-out>
+        <cc:local-out id="PagedGet" endpoint="vm://wcc/PagedGet"><cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/><cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/><cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/><cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/><cc:set name="is.paged.get.aggregate.xpath" value="'/env:Envelope/env:Body/wd:Get_Integration_Events_Response/wd:Response_Data/wd:Integration_Event'"/><cc:set name="is.paged.get.aggregate.header" value="'&lt;mdti:IntegrationEvents xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot;>'"/><cc:set name="is.paged.get.aggregate.footer" value="'&lt;/mdti:IntegrationEvents>'"/><cc:set name="is.paged.get.application" value="'Integrations'"/><cc:set name="is.paged.get.version" value="props['mdt_wsVersion']"/><cc:set name="is.paged.get.page.zero" value="false"/><cc:set name="is.paged.get.store.requests" value="true"/></cc:local-out>
+        <cc:local-out id="doGetSiblingEvents" store-message="none" execute-when="props['mdt_siblingEventWIDs'] != empty" routes-response-to="aggSiblingEvents" endpoint="vm://mdtUtilities/GetEvents"><cc:set name="siblingEventWIDs" value="props.mdt_siblingEventWIDs"/></cc:local-out>
+        <cc:local-out id="TransformData" store-message="none" endpoint="vm://mdtUtilities/TransformMDTInput"/>
+        <cc:local-out id="CreateInputDocument" store-message="none" routes-response-to="TransformData" endpoint="vm://mdtUtilities/CreateMDTInputDocument">
+            <cc:set name="attachmentList" value="props.mdt_inputDocuments"/>
+            <cc:set name="allDocumentTags" value="util.listToCommaDelimString( props.mdt_allMatchingInputTags )"/>
+            <cc:set name="anyDocumentTags" value="util.listToCommaDelimString( props.mdt_anyMatchingInputTags )"/>
+        </cc:local-out>
+        <cc:local-in id="ProcessFiles" routes-to="CreateInputDocument" access="public"/>
+        <cc:local-out id="reportStorageError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'An error occurred saving output document &quot;' + props['store_filename'] + '&quot;: ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="doOutputOtherCloudLogs" store-message="none" endpoint="vm://mdtUtilities/OtherCloudLogs"/>
+        <cc:workday-out-soap id="CloudLogMessages-ReportAttachment" execute-when="props['log_has_messages']" application="Integrations" version="@{ props['mdt_wsVersion'] }"/>
+        <cc:local-out id="ReportCloudLogError" store-message="none" endpoint="vm://mdtUtilities/ReportError"><cc:set name="ErrorMessage" value="'An error occurred producing the cloud-log ' # props.cloudLogFilename # '. Validate that attachment event, and any targets or securable instances are valid references.  The reported problem was: ' # context.errorMessage"/></cc:local-out>
+        <cc:workday-out-soap id="ReportOutputStorage" application="Integrations" version="@{ props['mdt_wsVersion'] }"/>
+        <cc:local-in id="AttachFile" routes-to="StoreInBlobitory"><cc:parameter default="props['mdt_attachEvent']" name="attachmentEventWID" required="false"/><cc:parameter name="attachmentSummary" required="true"/><cc:parameter name="attachmentDetail" required="false"/><cc:parameter name="attachmentSeverity" required="false"/><cc:parameter name="attachmentFilename" required="true"/><cc:parameter name="attachmentDeliverable" required="true" type="boolean"/><cc:parameter name="attachmentRetrieved" required="true" type="boolean"/><cc:parameter name="attachmentLabels" required="false"/><cc:parameter name="attachmentTargets" required="false"/><cc:parameter default="'WID'" name="attachmentTargetsType" required="false"/><cc:parameter name="attachmentSecuredInstanceReferences" required="false"/><cc:parameter default="'WID'" name="attachmentSecuredInstanceReferencesType" required="false"/><cc:parameter name="attachmentOwnerReference" required="false"/><cc:parameter default="'WID'" name="attachmentOwnerReferenceType" required="false"/><cc:parameter default="'P7D'" name="attachmentRetentionPeriod" required="false"/></cc:local-in>
+        <cc:local-out id="doAttachOutput" store-message="none" endpoint="vm://mdtUtilities/AttachFile" unset-properties="true"><cc:set name="attachmentEventWID" value="props['store_eventWID']"/><cc:set name="attachmentRetentionPeriod" value="props['store_retentionPeriod']"/><cc:set name="attachmentSummary" value="props['store_summary']"/><cc:set name="attachmentDetail" value="props['store_detail']"/><cc:set name="attachmentSeverity" value="props.store_severity"/><cc:set name="attachmentFilename" value="props['store_filename']"/><cc:set name="attachmentDeliverable" value="props.store_deliverable"/><cc:set name="attachmentRetrieved" value="props.store_retrieved"/><cc:set name="attachmentLabels" value="props['store_labels']"/><cc:set name="attachmentTargets" value="props['store_targets']"/><cc:set name="attachmentTargetsType" value="props['store_targetType']"/><cc:set name="attachmentSecuredInstanceReferences" value="props['store_securedInstanceReferences']"/><cc:set name="attachmentSecuredInstanceReferencesType" value="props['store_securedInstanceReferencesType']"/><cc:set name="attachmentOwnerReference" value="props['store_ownerReference']"/><cc:set name="attachmentOwnerReferenceType" value="props['store_ownerReferenceType']"/></cc:local-out>
+        <cc:local-in id="RetrieveLookupData" routes-to="CreateGetISRequest"><cc:parameter documentation="List of integration system WIDs containing integration attachment data" name="integrationSystemWIDRefList" required="true" validation="islist = props['integrationSystemWIDRefList'];&#xA;islist instanceof java.util.List "/><cc:parameter default="true" documentation="Indicates whether the subassembly should trap and handle any error.  By default it will catch the error, report it in a PIM and abort processing" name="handleError" required="false" type="boolean"/><cc:parameter documentation="An instance of com.workday.custom.util.FileUtils.TempDirectory specifying the temporary directory into which non-XML attachments should be written" name="tempDirectory" required="true"/></cc:local-in>
+        <cc:local-in id="AggregateLookupData" routes-to="LookupAggregator"><cc:parameter default="false" name="collate" type="boolean"/><cc:parameter default="false" name="batch" type="boolean"/></cc:local-in>
+        <cc:aggregator id="LookupAggregator" collate-when="props.collate" force-batch-on-last-message="false" force-batch-when="props.batch">
+            <cc:size-batch-strategy/>
+            <cc:xml-message-content-collater>
+        <cc:header-text>&lt;mdti:LookupFiles xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot;></cc:header-text>
+        <cc:footer-text>&lt;/mdti:LookupFiles></cc:footer-text>
+      </cc:xml-message-content-collater>
+        </cc:aggregator>
+        <cc:local-out id="doGetLookupFiles" store-message="none" execute-when="props['mdt_lookupIntegrationSystems'] != empty" routes-response-to="aggLookupFiles" endpoint="vm://mdtUtilities/RetrieveLookupData"><cc:set name="integrationSystemWIDRefList" value="props.mdt_lookupIntegrationSystems"/><cc:set name="tempDirectory" value="props.mdt_tempInput"/></cc:local-out>
+        <cc:local-out id="GetISPages" routes-response-to="SplitAttachments" endpoint="vm://wcc/PagedGet"><cc:set name="is.paged.get.request.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Filter/wd:Page'"/><cc:set name="is.paged.get.response.current.page.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Page'"/><cc:set name="is.paged.get.response.total.pages.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Pages'"/><cc:set name="is.paged.get.response.total.results.xpath" value="'/env:Envelope/env:Body/*/wd:Response_Results/wd:Total_Results'"/><cc:set name="is.paged.get.application" value="'Integrations'"/><cc:set name="is.paged.get.version" value="props.mdt_wsVersion"/><cc:set name="is.paged.get.page.zero" value="false"/><cc:set name="is.paged.get.store.requests" value="false"/><cc:set name="is.paged.get.aggregate.xpath" value="'/env:Envelope/env:Body/wd:Get_Integration_Systems_Response/wd:Response_Data/wd:Integration_System/wd:Integration_System_Data/wd:Integration_Service_Data/wd:Integration_Attachment_Service_Data/wd:Attachment_Data'"/><cc:set name="is.paged.get.aggregate.header" value="'&lt;Attachments>'"/><cc:set name="is.paged.get.aggregate.footer" value="'&lt;/Attachments>'"/></cc:local-out>
+        <cc:splitter id="SplitAttachments">
+            <cc:sub-route name="ProcessAttachment" routes-to="ExtractAttachment"/>
+            <cc:xml-stream-splitter xpath="/*/*"/>
+        </cc:splitter>
+        <cc:async-mediation id="ExtractAttachment" routes-to="RouteByAttachmentType">
+            <cc:steps>
+                <cc:custom id="ExtractAttachment" output-mimetype="application/base64" ref="ExtractISAttachment"/>
+                <cc:base64-decode id="Base64Decode"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:route id="RouteByAttachmentType">
+            <cc:mvel-strategy>
+                <cc:choose-route expression="parts[0].isXml()" route="XML"/>
+                <cc:choose-route expression="true" route="NonXML"/>
+            </cc:mvel-strategy>
+            <cc:sub-route name="XML" routes-to="WrapAttachmentXML"/>
+            <cc:sub-route name="NonXML" routes-to="RefAttachmentNonXML"/>
+        </cc:route>
+        <cc:async-mediation id="WrapAttachmentXML" routes-to="doAggregateLookupXML">
+            <cc:steps>
+                <cc:eval id="SetContentType">
+                    <cc:expression>props.mdti_contentType = 'text/xml';
+props.mdt_inputCharacterEncoding.setTargetContentType( props.mdti_contentType )</cc:expression>
+                </cc:eval>
+                <cc:custom id="RemoveBOM" method-name="processXml" ref="ChangeInputCharacterEncoding"/>
+                <cc:xslt-plus id="XsltPlus" url="xslt3/CreateMDTWrapper.xsl"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="doAggregateLookupXML" store-message="none" endpoint="vm://mdtUtilities/AggregateLookupData"><cc:set name="collate" value="true"/><cc:set name="batch" value="false"/></cc:local-out>
+        <cc:async-mediation id="RefAttachmentNonXML" routes-to="doAggregateLookupXML">
+            <cc:steps>
+                <cc:eval id="SetContentType">
+                    <cc:expression>props.mdt_inputCharacterEncoding.setTargetContentType( 'application/octet-stream' );</cc:expression>
+                </cc:eval>
+                <cc:custom id="RemoveBOM" method-name="processText" ref="ChangeInputCharacterEncoding"/>
+                <cc:eval id="Eval">
+                    <cc:expression>// Create the temporary file to hold the file
+props.tempFile = props.tempDirectory.createTempFile( &quot;attachment&quot;, &quot;.att&quot;);
+props.tempFile.copyToFile( parts[0].source );</cc:expression>
+                </cc:eval>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;mdti:File mdti:filename=&quot;@{ util.cleanString( props.mdti_filename ) }&quot; xmlns:mdti=&quot;urn:com.workday/multiDocumentTransform/Input&quot; mdti:href=&quot;@{props.tempFile.getURI()}&quot; /></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:sync-mediation id="CreateGetISRequest" routes-to="GetISPages" handle-downstream-errors="true" routes-response-to="doGenerateLookupData">
+            <cc:request-steps>
+                <cc:eval id="Init">
+                    <cc:expression>// Set the configuration to remove any BOMs on the input document and if necessary convert to UTF-8
+//
+config = spring.getBean(&quot;InputCharacterEncodingConfiguration&quot;);
+config.setRemoveBOM( true ); config.setAddBOM( false );
+props.mdt_inputCharacterEncoding = config</cc:expression>
+                </cc:eval>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot; standalone=&quot;no&quot;?>
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;>
+    &lt;env:Body>
+        &lt;wd:Get_Integration_Systems_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;@{ props.mdt_wsVersion }&quot;>
+            &lt;wd:Request_References>
+            	@foreach{ props.integrationSystemWIDRefList }
+                &lt;wd:Integration_System_Reference>
+                    &lt;wd:ID wd:type=&quot;WID&quot;>@{ item.toString() }&lt;/wd:ID>
+                &lt;/wd:Integration_System_Reference>
+                @end{}
+            &lt;/wd:Request_References>
+            &lt;wd:Response_Filter>
+                &lt;wd:As_Of_Effective_Date>@{ props.mdt_configEffectiveDate }&lt;/wd:As_Of_Effective_Date>
+                &lt;wd:As_Of_Entry_DateTime>@{ props.mdt_configEntryDateTime }&lt;/wd:As_Of_Entry_DateTime>
+                &lt;wd:Page>1&lt;/wd:Page>
+                &lt;wd:Count>999&lt;/wd:Count>
+            &lt;/wd:Response_Filter>
+            &lt;wd:Response_Group>
+                &lt;wd:Include_Reference>false&lt;/wd:Include_Reference>
+                &lt;wd:Show_Values_For_All_Environments>false&lt;/wd:Show_Values_For_All_Environments>
+            &lt;/wd:Response_Group>
+        &lt;/wd:Get_Integration_Systems_Request>
+    &lt;/env:Body>
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:request-steps>
+            <cc:response-steps/>
+            <cc:send-error id="SendError" routes-to="reportLookupError">
+                <cc:condition-expression>props['handleError']</cc:condition-expression>
+            </cc:send-error>
+        </cc:sync-mediation>
+        <cc:local-out id="reportLookupError" store-message="none" endpoint="vm://mdtUtilities/ReportError">
+            <cc:set name="ErrorMessage" value="'Unable to extract lookup data attachment from integration system: ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:local-out id="doGenerateLookupData" store-message="none" endpoint="vm://mdtUtilities/AggregateLookupData"><cc:set name="collate" value="false"/><cc:set name="batch" value="true"/></cc:local-out>
+        <cc:local-out id="aggLookupFiles" store-message="none" execute-when="props['mdt_lookupIntegrationSystems'] != empty" routes-response-to="doGetSpecifiedFiles" endpoint="vm://mdtUtilities/AggregateInputFiles">
+            <cc:set name="collate" value="true"/>
+            <cc:set name="batch" value="false"/>
+        </cc:local-out>
+        <cc:async-mediation id="SaveMdtWrap">
+            <cc:steps>
+                <cc:xslt-plus id="MdtWrap" output="variable" output-variable="c2pMdtiInputDocument" input="message" url="xslt3/CreateMDTWrapper.xsl"/></cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+	<bean id="ParallelBlockSplitter" class="com.workday.custom.splitter.ParallelBlockSplitter">
+		<property name="blockSize" value="1"/>
+	</bean>
+	<bean id="ProcessMDTOFileBean" class="com.workday.custom.mdt.ProcessMDTOFile" scope="prototype"/>
+    <bean id="ChangeInputCharacterEncoding" class="com.workday.custom.step.ChangeCharacterEncoding" scope="prototype">
+    		<property name="ConfigurationPropertyName" value="mdt_inputCharacterEncoding"/>
+    </bean>
+    <bean id="InputCharacterEncodingConfiguration" class="com.workday.custom.step.ChangeCharacterEncoding.Configuration" scope="prototype"/>
+    <bean id="ChangeOutputCharacterEncoding" class="com.workday.custom.step.ChangeCharacterEncoding" scope="prototype">
+    		<property name="Configuration" ref="OutputCharacterEncodingConfiguration"/>
+    </bean>
+    <bean id="OutputCharacterEncodingConfiguration" class="com.workday.custom.step.ChangeCharacterEncoding.Configuration" scope="singleton"/>
+    <bean id="ExtractISAttachment" class="com.workday.custom.mdt.ExtractISAttachment" scope="prototype"/>
+</beans>

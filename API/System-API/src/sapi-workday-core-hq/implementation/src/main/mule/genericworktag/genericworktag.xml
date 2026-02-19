@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="genericworktagFlow" doc:id="ff099f8b-0256-420e-8389-2dc99edac24c" >
+		<logger level="INFO" doc:name="Start Generic Worktag" doc:id="2378cbb4-d248-4402-86e9-aa95ccf7f436" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Generic Worktag&quot; &#10;}]" />
+		<ee:transform doc:name="TranslateWorktagTypesWID" doc:id="ae89e2e1-cc55-4167-9277-28cf5b274070">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="WorktagTypesID"><![CDATA[%dw 2.0
+output application/json
+var WorktagTypesOriginal = vars.eventQueryParams."Worktag_Types!Enum"
+var WorktagTypeID = vars.eventQueryParams."Worktag_Types!Worktag_Type_ID"
+fun stringToArray (parameter) = parameter splitBy (",")
+fun mapParameter (parameter) =
+stringToArray(parameter) map ($ match {
+	case "Emergency Event" -> "CUSTOM_ORGANIZATION_04"
+	case "Emergency Grade" -> "CUSTOM_WORKTAG_4"
+	case "Events" -> "CUSTOM_WORKTAG_11"
+	case "Expense Item" -> "EXPENSE_ITEM"
+	case "Garage Premises" -> "CUSTOM_WORKTAG_1"
+	case "GL Account Override" -> "CUSTOM_WORKTAG_5"
+	case "Loan Number" -> "CUSTOM_WORKTAG_2"
+	case "Location" -> "BUSINESS_SITE"
+	case "Minor Spend Category" -> "CUSTOM_WORKTAG_9"
+	case "Overtime Type" -> "CUSTOM_WORKTAG_6"
+	case "Payroll Reason" -> "CUSTOM_WORKTAG_8"
+	case "Purpose Code" -> "CUSTOM_WORKTAG_3"
+	case "Revenue Category" -> "REVENUE_CATEGORY"
+	case "Sales Item" -> "SALES_ITEM"
+	case "Spend Category" -> "SPEND_CATEGORY"
+	case "Grant" -> "GRANT"
+	case "Unit Reference" -> "CUSTOM_WORKTAG_5"
+	else -> null
+})
+---
+if(!isEmpty(WorktagTypesOriginal))
+{
+	 value:mapParameter (WorktagTypesOriginal)	
+} else if (!isEmpty(WorktagTypeID)){
+	value: stringToArray(WorktagTypeID)
+} else null]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="Log Query Params" doc:id="874de92d-a96c-4a73-95fc-562f0eb37045" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Workday Query Parameters&quot; &#10;}]">
+		</logger>
+		<ee:transform doc:name="Create query param string" doc:id="10a89710-f9fe-4c24-b09f-49c3fd5e24c0">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="worktagQuery"><![CDATA[output application/json
+var worktagTypes = if(!isEmpty(vars.WorktagTypesID)) vars.WorktagTypesID else {
+		value: ["CUSTOM_ORGANIZATION_04", "CUSTOM_WORKTAG_4", "CUSTOM_WORKTAG_11", "EXPENSE_ITEM", "CUSTOM_WORKTAG_1", "CUSTOM_WORKTAG_5", "GRANT", "CUSTOM_WORKTAG_2", "BUSINESS_SITE", "CUSTOM_WORKTAG_9", "CUSTOM_WORKTAG_6", "CUSTOM_WORKTAG_8", "CUSTOM_WORKTAG_3", "REVENUE_CATEGORY", "SALES_ITEM", "CUSTOM_WORKTAG_10", "SPEND_CATEGORY", "CUSTOM_WORKTAG_5"]
+		
+		}
+---
+p("workday.genericworktag.path") ++ "?Worktag_Types!Worktag_Type_ID=" ++ (worktagTypes.value joinBy("&Worktag_Types!Worktag_Type_ID="))
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="GET" doc:name="Request Workday Generic Worktag" doc:id="7367be02-7a12-4e65-b1e8-80e5d4f157fd" config-ref="Generic_Worktag_HTTP_Request_configuration" path="#[vars.worktagQuery]">
+			<reconnect count="3" />
+		</http:request>
+		<ee:transform doc:name="Set tenant outbound header" doc:id="efaffccc-d447-46d7-a2ca-489013830bee">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="outboundHeaders" ><![CDATA[%dw 2.0
+var data =Mule::p('workday.genericworktag.path') splitBy('/')
+var regex = "who[0-9]+"
+var result = data filter (item) -> item matches regex
+output application/java
+---
+	if(isEmpty(vars.outnoundHeaders)) {
+		"tenant": (result default[])[0]
+	} else vars.outboundHeaders ++ {
+		"tenant" : (result default[])[0]
+	}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Generic Worktag" doc:id="40445c45-d8e1-4630-a00b-d28eb081b976" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Generic Worktag&quot; &#10;}]" />
+	</flow>
+</mule>

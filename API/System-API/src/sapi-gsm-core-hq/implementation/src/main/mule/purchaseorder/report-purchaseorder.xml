@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<flow name="report-purchaseorder" doc:id="47fda9de-2144-47f8-b33c-f9eba8584b4f" >
+		<logger level="INFO" doc:name="Start Report Purchase Order" doc:id="dde3d555-d480-40f6-8340-4beb2ee8fc98" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Report Purchase Order&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Start sending payload to GSM" doc:id="0d2c5053-1c8d-4882-ac43-621862def72a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start sending payload to GSM&quot; &#10;}]" />
+		<set-variable value='#[payload[0]."file_name"[0]]' doc:name="fileName" doc:id="aa2f007d-cf93-4d88-8b48-59f1d4bf957f" variableName="fileName" />
+		<set-variable value='#[payload[0]."run_id"[0]]' doc:name="Save Run Id" doc:id="b8b13e1e-ac87-439d-b25e-8e923036a653" variableName="run_id" />
+		<set-variable value='#[payload[0]."status_flag"[0]]' doc:name="Save Status" doc:id="7fea325d-bf90-4098-9183-c956eee8c431" variableName="status" />
+		<set-variable value='#[payload[0]."p_action"[0]]' doc:name="Save Action" doc:id="f4e060ee-d829-4b18-a550-7417c042f2fb" variableName="p_action" />
+<!-- [STUDIO:"integrationnamedetails"]		<set-variable value='#["161 (GSM PO to ONE)"]' doc:name="integrationnamedetails" doc:id="eabab360-00f8-4c1b-bc46-738e6ef1a95e" variableName="integrationnamedetails" /> [STUDIO] -->
+		<ee:transform doc:name="Get content message into filecontentbase64" doc:id="e13f615f-f1cb-4622-a40a-fa77295769b9" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="filecontentbase64" ><![CDATA[%dw 2.0
+import dw::core::Binaries
+output text/plain
+---
+Binaries::fromBase64(payload[1]."FILE_CONTENT")
+
+
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Set integrationnamedetails variable" doc:id="79f88502-1f1b-4092-918d-390756e25ed7">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="integrationnamedetails" ><![CDATA[%dw 2.0
+output application/json
+---
+if(Mule::p("action.purchaserequisition.cancelprline") == vars.p_action) Mule::p("integrationname.purchaserequisition.cancelprline")
+else
+if(Mule::p("action.purchaserequisition.reviseprline") == vars.p_action) Mule::p("integrationname.purchaserequisition.reviseprline")
+else
+if(Mule::p("action.purchaserequisition.approveprline") == vars.p_action) Mule::p("integrationname.purchaserequisition.approveprline")
+else
+if(Mule::p("action.purchaseorder.createrevisePo") == vars.p_action) Mule::p("integrationname.purchaseorder.createrevisePo")
+else
+if(Mule::p("action.purchaseorder.cancelPo") == vars.p_action) Mule::p("integrationname.purchaseorder.cancelPo")
+else
+vars.p_action]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Set process variable" doc:id="ee1c2796-bd4c-4696-81d4-c982b3e8305d">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="process"><![CDATA[%dw 2.0
+output application/json
+---
+if(Mule::p("action.purchaserequisition.cancelprline") == vars.p_action) Mule::p("actionname.purchaserequisition.cancelprline")
+else
+if(Mule::p("action.purchaserequisition.reviseprline") == vars.p_action) Mule::p("actionname.purchaserequisition.reviseprline")
+else
+if(Mule::p("action.purchaserequisition.approveprline") == vars.p_action) Mule::p("actionname.purchaserequisition.approveprline")
+else
+if(Mule::p("action.purchaseorder.createrevisePo") == vars.p_action) Mule::p("actionname.purchaseorder.createrevisePo")
+else
+if(Mule::p("action.purchaseorder.cancelPo") == vars.p_action) Mule::p("actionname.purchaseorder.cancelPo")
+else
+vars.p_action]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="4d87a64a-d7dd-4371-97dc-532ef7f6cd5b">
+			<when expression="#[vars.status == 'E']">
+<!-- [STUDIO:"Insert Report into GSM"]				<db:insert doc:name="Insert Report into GSM" doc:id="14dce9bf-84c0-498f-9146-313e445b468c" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED">
+			<db:sql><![CDATA[${file::queries/purchaseorder/purchase_order_status_insert.sql}]]></db:sql>
+		</db:insert> [STUDIO] -->
+				<db:bulk-insert doc:name="Insert Report into GSM1" doc:id="dd7b0fd0-cd6e-4fb3-9b9f-fbbc2a7c7125" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" >
+					<db:bulk-input-parameters ><![CDATA[#[payload[0]]]]></db:bulk-input-parameters>
+					<db:sql ><![CDATA[${file::queries/purchaseorder/purchase_order_status_insert.sql}]]></db:sql>
+				</db:bulk-insert>
+			</when>
+			<otherwise>
+				<db:bulk-insert doc:name="Insert Report into GSM" doc:id="bd835043-778d-462d-8886-0325eb4e1315" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED">
+					<db:bulk-input-parameters ><![CDATA[#[payload[0]]]]></db:bulk-input-parameters>
+					<db:sql><![CDATA[INSERT INTO apps.xxwho_track_po_upd_status_one
+            (
+				status_flag,
+				run_id
+			)
+VALUES  (
+				:status_flag,
+				:run_id
+		)]]></db:sql>
+				</db:bulk-insert>
+			</otherwise>
+		</choice>
+		<db:stored-procedure doc:name="Update GSM table with Report" doc:id="143cef93-72d1-4d07-9d0a-517600b97b17" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED">
+			<db:sql><![CDATA[${file::queries/purchaseorder/purchase_order_status_update.sql}]]></db:sql>
+			<db:parameter-types >
+				<db:parameter-type key="p_run_id" type="INTEGER" />
+			</db:parameter-types>
+			<db:input-parameters ><![CDATA[#[{
+	p_run_id: vars.run_id as Number default null
+}]]]></db:input-parameters>
+			<db:output-parameters >
+				<db:output-parameter key="p_status_message" type="VARCHAR" />
+			</db:output-parameters>
+		</db:stored-procedure>
+		<logger level="INFO" doc:name="End sending payload to GSM" doc:id="83a0285c-00de-460d-b806-b2ab1dc533ad" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End sending payload to GSM. Result from SP xxwho_track_po_status_proc: p_status_message=&quot; ++ (payload.p_status_message default &quot;&quot;) &#10;}]" />
+		<choice doc:name="Choice" doc:id="1d916a79-7d94-4fef-8528-bf711cb0e63b" >
+			<when expression='#[(Mule::p("action.purchaseorder.createrevisePo") == vars.p_action) == true]'>
+<!-- [STUDIO:"createrevisePo"]				<logger level="INFO" doc:name="createrevisePo" doc:id="5e95866f-6c1f-4b93-b406-cf68f50a1f16" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': vars.p_action &#10;}]" /> [STUDIO] -->
+				<set-variable value='#["XXWHO_APPROVED_PO_INFO_TB"]' doc:name="Set Variable querynameforemailreport" doc:id="14bd8e82-9b61-4269-8bfa-7059a7284fdb" variableName="querynameforemailreport" />
+				<db:select doc:name="Check Report Insertion Create and Revise PO" doc:id="3f7904cd-bacc-406a-8929-2fa741a58d39" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED">
+			<db:sql><![CDATA[${file::queries/purchaseorder/purchase_order_check_status_insertion_create_po.sql}]]></db:sql>
+			<db:input-parameters><![CDATA[#[{
+	p_run_id: vars.run_id,
+	status_flag: vars.status
+}]]]></db:input-parameters>
+		</db:select>
+			</when>
+			<when expression='#[(Mule::p("action.purchaseorder.cancelPo") == vars.p_action) == true]'>
+<!-- [STUDIO:"cancelPo"]				<logger level="INFO" doc:name="cancelPo" doc:id="395280ab-5d45-41fa-8567-e6dd61bfb3a3" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': vars.p_action &#10;}]" /> [STUDIO] -->
+				<set-variable value='#["XXWHO_CANCELED_PO_INFO_TB"]' doc:name="Set Variable querynameforemailreport" doc:id="59f6781c-8163-4e3f-b34a-83f2f8770086" variableName="querynameforemailreport" />
+				<db:select doc:name="Check Report Insertion Cancel PO" doc:id="1201b1d2-c038-44d3-9572-bca31d5b0dc7" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" >
+					<db:sql ><![CDATA[${file::queries/purchaseorder/purchase_order_check_status_insertion_cancel_po.sql}]]></db:sql>
+					<db:input-parameters ><![CDATA[#[{
+	p_run_id: vars.run_id,
+	status_flag: vars.status
+}]]]></db:input-parameters>
+				</db:select>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Logger" doc:id="6364ec91-f332-4e0c-bc8a-4a8c002b0e38" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Unknown value for vars.p_action. vars.p_action = &quot; ++ (vars.p_action default &quot;&quot;) &#10;}]" />
+			</otherwise>
+		</choice>
+		<ee:transform doc:name="Transform Message" doc:id="e123b150-f11a-41fa-99fb-3a5bfdcb0fdf">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Report Purchase Order" doc:id="90e39465-005c-4be7-9c6a-53e67f4903a6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Report Purchase Order&quot; &#10;}]" />
+		<flow-ref doc:name="Report Email" doc:id="b0ddd4f0-22d0-4f30-b673-dcfce8d27fb9" name="report-email" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="61371a47-d686-44c0-b40e-072fbdec51ca" >
+<!-- [STUDIO:"process"]				<ee:transform doc:name="process" doc:id="ba0c7bae-e88f-41e8-b9dd-999077b45fe7" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="process" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if(Mule::p("action.purchaserequisition.cancelprline") == vars.p_action) Mule::p("actionname.purchaserequisition.cancelprline")
+else
+if(Mule::p("action.purchaserequisition.reviseprline") == vars.p_action) Mule::p("actionname.purchaserequisition.reviseprline")
+else
+if(Mule::p("action.purchaserequisition.approveprline") == vars.p_action) Mule::p("actionname.purchaserequisition.approveprline")
+else
+if(Mule::p("action.purchaseorder.createrevisePo") == vars.p_action) Mule::p("actionname.purchaseorder.createrevisePo")
+else
+vars.p_action]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [&quot; ++ (vars.process default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="bba6258c-998d-4455-abb1-e675103aa887" variableName="emailSubject" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="de297578-d051-4b20-9a18-3ae8f5dd2ede" variableName="toAddress" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="309fdd57-6ae2-4f7c-9a64-e0b9f6a56325" variableName="fromAddress" />
+				<set-variable value='#[vars.fileName default ""]' doc:name="attachmentName" doc:id="f3af26f8-2173-4cbe-98ed-8f8974307e2f" variableName="attachmentName" />
+				<set-variable value='#[vars.filecontentbase64 default ""]' doc:name="emailAttachment" doc:id="c9893f2b-168e-4843-a802-b991bc9bbda1" variableName="emailAttachment" />
+				<ee:transform doc:name="Prepare email body" doc:id="9143c2ba-f6d8-435a-a93b-96e474674de4">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationnamedetails default ""),
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "Error",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+ONE FileName:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+Action:  <strong>" ++ (vars.p_action default "") ++ "</strong><br>
+Status:  <strong>" ++ (vars.status default "") ++ "</strong><br>
+Run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaseorder/report-purchaseorder.xml",
+	MessageUniqueId: "7643f8a2-0f8e-4404-a6b0-d5072b57caf1"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="8825e7d2-042b-4021-b107-6ed501aadddd">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+<!-- [STUDIO:"Transform Message"]				<ee:transform doc:name="Transform Message" doc:id="3fc9d518-1f00-4671-8870-0bb4195bbdd8" >
+					<ee:message >
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="emailContent" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	environment: Mule::p('mule.env'),
+	sourcodedetails: "/sapi-gsm-core-hq/implementation/src/main/mule/purchaseorder/report-purchaseorder.xml",
+	fileName: vars.fileName,
+	action: vars.p_action,
+	status: vars.status,
+	runid: vars.run_id,
+	payloadobject: payload,
+	errorobject: error
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform> [STUDIO] -->
+<!-- [STUDIO:"emailContent"]				<set-variable value='#[output text/plain&#10;&#45;&#45;-&#10;payload]' doc:name="emailContent" doc:id="0a7cfef4-112b-431f-a695-1bae309dc8e2" variableName="emailContent" /> [STUDIO] -->
+				<flow-ref doc:name="sendEmail" doc:id="336f4689-a3e9-41a9-93ea-0e3baaab2acc" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+</mule>

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	 xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd">
+	<sub-flow name="implementation-itemmanagement" doc:id="209ba219-7368-43d3-90af-aa1e75d063f0" doc:description="flow is documented">
+		<logger level="DEBUG" doc:name="Start Item Management" doc:id="424d05a3-3c9e-4a80-9f6d-90199150bf37" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Item Management Flow&quot; &#10;}]" />
+		<set-payload value="#[payload]" doc:name="Manage quotes and carriage return in data " doc:id="16f25e75-b47b-44d8-9b86-bd8e8afd738c" mimeType='application/csv; escape="\"\""' />
+		<set-variable value="#[payload]" doc:name="NonEncryptedFileContent" doc:id="88555648-1af5-48ab-a872-4e746d78ba15" variableName="NonEncryptedFileContent"/>
+		<flow-ref doc:name="encrypt-and-write-to-one" doc:id="86a69504-55ac-4d73-a67c-843f5c8b8b5c" name="encrypt-and-write-to-one"/>
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Processing inbound file (on azure sftp)] [Success]&quot;]" doc:name="emailSubject" doc:id="bf31c639-f7ec-4058-9d88-7be17418d08a" variableName="emailSubject" />
+		<set-variable value="${email.itemmanagement.fromaddress}" doc:name="emailFromAddress" doc:id="0b7c01d3-9386-4c98-be63-d03400ca95a2" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddressItemMgt default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="80ef0699-1438-4c7a-8e6b-5c6d82e86ed7" variableName="toAddress" />
+		<set-variable value='#[vars.fileName default ""]' doc:name="attachmentName" doc:id="24969f69-1df4-4cba-8198-732aab9a1330" variableName="attachmentName" />
+		<set-variable value='#[vars.savepayloadforemailfromdecrypt default ""]' doc:name="emailAttachment" doc:id="ce9d39fb-7a09-46b5-919e-4514ce03f582" variableName="emailAttachment" />
+		<ee:transform doc:name="Prepare email body" doc:id="f4772a29-a3e7-4d7a-97db-d30f8b1cbed0">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Success",
+	IntegrationID: "n/a",
+	IntegrationAction: "File detected on the inbox folder (on azure sftp) and has been copied to ONE inbox folder",
+	Messageinfo: "Success",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+File name:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-one-core-hq/implementation/src/main/mule/itemmanagement/itemmanagement.xml",
+	MessageUniqueId: "18db6c35-7b21-43e0-a62b-921defdab438"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="69eda458-5b67-4079-ab46-695f22d42b55">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="ce598d44-6889-47c8-8d47-f545c5281e85" name="sendEmail" />
+		<logger level="DEBUG" doc:name="End Purchase Requisition Flow" doc:id="be1e0302-c5cb-4a5b-b3d4-44a47b0effc0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Start Item Management&quot; &#10;}]" />
+	
+</sub-flow>
+
+	<flow name="encrypt-and-write-to-one" doc:id="62f0ce9b-3c64-416a-b520-f38a66dc7860" >
+		<logger level="INFO" doc:name="Before Encryption" doc:id="6913ef13-3c10-4e3d-9e0c-7816a752e3eb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Encryption&quot; &#10;}]" />
+		<crypto:pgp-encrypt doc:name="Pgp encrypt" doc:id="8f6c37e9-2e36-4682-9c07-910176bc9281" config-ref="Crypto_Pgp_ENCRYPT" keyId="${onenetwork.pgpencrypt.keyid}" />
+		<logger level="INFO" doc:name="After Encryption" doc:id="9e79c042-92d7-4e56-a7eb-bb9bf196c375" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Encryption&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Before Writing Process" doc:id="91cfda9d-593d-49e4-893b-d459a8b14806" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing Process&quot; &#10;}]" />
+		<sftp:write doc:name="Bulk Write (create new)" doc:id="9de1351f-63a2-45c8-9720-6bc1147dd46d" path="#[Mule::p('onenetwork.filepath') ++ vars.fileName]" config-ref="SFTP_Config" mode="CREATE_NEW">
+						</sftp:write>
+		<sftp:write doc:name="Bulk Write (DEBUG)" doc:id="2a806b64-3b93-4a5d-ac0e-a1423c5a6864" config-ref="One_SFTP_Config_DebugFiles" path="#[Mule::p('onenetwork.filepathdebugfiles') ++ vars.fileName ++ &quot;.debug&quot;]" doc:description="20-Dec-22: JC, for debug purpose. Write the file non encrypted.">
+			<sftp:content ><![CDATA[#[vars.NonEncryptedFileContent]]]></sftp:content>
+						</sftp:write>		
+		<sftp:rename doc:name="Add ready extension" doc:id="d7569e1b-0cff-4d9c-b6ed-e25bb211ea67" config-ref="SFTP_Config" path="#[Mule::p('onenetwork.filepath') ++ vars.fileName]" to="#[vars.fileName ++ Mule::p('onenetwork.file.readyExtension')]" />
+		<logger level="INFO" doc:name="After Writing Process" doc:id="b906da7c-12be-4b95-b43a-78a9194b5477" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Writing Process&quot; &#10;}]" />
+	</flow>
+
+	<sub-flow name="implementation-itemmanagement-getresults" doc:id="2ffe9571-3120-4b6b-b523-66a71d9a0330" doc:description="flow is documented">
+		<logger level="DEBUG" doc:name="Start Item Management Get Results" doc:id="ba434167-0b20-468c-9c86-36adac5116b6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Cancel Purchase Order Flow&quot; &#10;}]" />
+		<crypto:pgp-decrypt doc:name="Pgp file content decrypt" doc:id="6ffd799c-ecf6-458a-95ca-1d914bb88475" config-ref="Crypto_Pgp" outputMimeType="application/csv" />
+		<set-payload value="#[payload]" doc:name="Manage quotes and carriage return in data " doc:id="5ec1ae87-7892-4b2c-b447-2d94bee2d053" mimeType='application/csv; escape="\"\""' />
+		<set-variable value="#[payload]" doc:name="NonEncryptedFileContent" doc:id="2841deb8-26f2-4d16-a27d-9d98aea751c9" variableName="NonEncryptedFileContent" />
+		<sftp:write doc:name="Bulk Write (create new)" doc:id="f2473342-2379-46c2-92ba-4166257da3b6" config-ref="SFTPAzure_Config" path="#[Mule::p('onenetwork.resultsdirectorypathazure') ++ vars.fileName]" mode="CREATE_NEW" />
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Processing results file (on azure sftp)] [Success]&quot;]" doc:name="emailSubject" doc:id="0274f6bc-9f2d-438f-9454-adc12ad08d4c" variableName="emailSubject" />
+		<set-variable value="${email.itemmanagement.fromaddress}" doc:name="emailFromAddress" doc:id="d79d5173-2365-47cf-80fa-b5210b99a2e8" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddressItemMgt default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="6841db21-9afa-4f62-a899-66dc1a3c3851" variableName="toAddress" />
+		<set-variable value='#[vars.fileName default ""]' doc:name="attachmentName" doc:id="6c8c3ff5-54cd-4ac0-aad5-42a10759f4af" variableName="attachmentName" />
+		<set-variable value='#[vars.savepayloadforemailfromdecrypt default ""]' doc:name="emailAttachment" doc:id="9cf8abe1-c212-4e4f-b8a0-615582e82527" variableName="emailAttachment" />
+		<ee:transform doc:name="Prepare email body" doc:id="78e33a18-3ada-4f10-9a9b-8c8da8b93ed1">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Success",
+	IntegrationID: "n/a",
+	IntegrationAction: "File detected on the ONE Network results folder and copied to azure sftp",
+	Messageinfo: "Success",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+File name:  <strong>" ++ (vars.fileName default "") ++ "</strong><br>
+run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/sapi-one-core-hq/implementation/src/main/mule/itemmanagement/itemmanagement.xml",
+	MessageUniqueId: "54583e79-2ea2-484c-bf50-33ec4d37748e"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="adfa99a2-b276-4e16-a6e8-f27123715f81">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="0503a43f-842f-47da-9a99-3994bfdcf700" name="sendEmail" />
+		<logger level="DEBUG" doc:name="End Create Purchase Order Flow" doc:id="e29c5ae9-febd-4afa-b6f6-696658eb2021" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Item Management Get Results&quot; &#10;}]" />
+	</sub-flow>
+
+</mule>

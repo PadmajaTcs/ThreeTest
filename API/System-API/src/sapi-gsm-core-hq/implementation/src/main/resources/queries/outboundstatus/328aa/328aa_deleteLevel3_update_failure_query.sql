@@ -1,0 +1,5 @@
+UPDATE XXTRL_PTA_DETAILS_OB_STG 
+   SET delete_status_flag = 'F',
+       error_message = :errorMsg 
+ WHERE batch_id = :batchId
+   AND level3_parent_code = :level3ParentCode

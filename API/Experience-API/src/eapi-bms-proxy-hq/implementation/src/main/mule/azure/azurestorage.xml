@@ -1,0 +1,319 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:os="http://www.mulesoft.org/schema/mule/os" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:azure-storage="http://www.mulesoft.org/schema/mule/azure-storage" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/azure-storage http://www.mulesoft.org/schema/mule/azure-storage/current/mule-azure-storage.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd  
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd">
+	<flow name="azurestorageFlow" doc:id="995517b9-83a2-4db8-9b9f-59a266577d01">
+		<choice doc:name="Choice" doc:id="095aebfb-7efb-42ca-9940-6103b67b6b9a" >
+			<when expression='#[vars.globalconfigvariable.logAnalytics == "On"]'>
+				<logger level="INFO" doc:name="logAnalytics" doc:id="efa2f8e1-9097-4cfc-b7bb-313513da33f5" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;call ${logAnalytics.token.config.host}:${logAnalytics.token.config.port}${logAnalytics.token.config.basePath}&quot; &#10;}]" />
+				<os:retrieve doc:name="Retrieve logAnalyticsToken" doc:id="930d272d-3263-494f-b1e0-c14c09f25b83" key="logAnalyticsToken" objectStore="Object_store_logAnalytics" target="logAnalyticsToken">
+			<os:default-value><![CDATA[{}]]></os:default-value>
+		</os:retrieve>
+				<choice doc:name="Choice" doc:id="fda7bbcb-6266-4671-9dbd-d414e17c755f">
+			<when expression='#[vars.logAnalyticsToken == "{}" or vars.logAnalyticsToken.expires_at &lt; now()]'>
+				<http:request method="POST" doc:name="logAnalytics Get Token" doc:id="bffa6afa-944b-4b02-adba-fd62fe6611b2" config-ref="logAnalytics_token_HTTP_Request_configuration" path="${httprequest.empty.path}" target="logAnalyticsToken">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[%dw 2.0
+output application/x-www-form-urlencoded
+---
+{
+grant_type : p("logAnalytics.token.config.grant_type"),
+client_id : p("logAnalytics.token.config.clientid"),
+client_secret : p("secure::logAnalytics.token.config.clientsecret"),
+scope: p("logAnalytics.token.config.scope")
+}]]]></http:body>
+		</http:request>
+				<os:store doc:name="Store logAnalyticsToken" doc:id="33e4cd53-d43a-4871-b9d3-9d6607269502" key="logAnalyticsToken" objectStore="Object_store_logAnalytics">
+					<os:value><![CDATA[#[%dw 2.0
+output application/json
+var seconds = vars.logAnalyticsToken.expires_in - 30
+---
+
+vars.logAnalyticsToken ++ {
+	expires_at: now() + ("PT$(seconds)S" as Period)
+}]]]></os:value>
+				</os:store>
+			</when>
+		</choice>
+				<ee:transform doc:name="Create azuretableproperties" doc:id="c650710f-74bc-44c3-9837-b73a7d031503">
+      <ee:message />
+      <ee:variables>
+        <ee:set-variable variableName="azuretableproperties"><![CDATA[%dw 2.0
+/*
+ * creation date unknown
+ * 20240718 - Jerome Carton - use vars.defaultapplicationid for clientid property
+ * Test hotfix 1
+ * 20260107 - Alex Stan - update payload for Log Analytics
+ */
+import * from dw::core::Binaries
+output application/json
+---
+if (vars.azurestorageDATA.logpayload)
+[{
+  env: "${mule.env}",
+  intid: vars.azurestorageDATA.intid default "undefined",
+  correlationid: correlationId default "undefined",
+  datetime: now(),
+  clientid: vars.eventHeaders.'original_client_id' default (vars.eventHeaders.'client_id' default (vars.defaultapplicationid default "undefined")),
+  api: Mule::p('api.namelog') default "undefined",
+  file: vars.azurestorageDATA.file default "undefined",
+  message: vars.azurestorageDATA.message default "undefined",
+  status: vars.azurestorageDATA.status default "undefined",
+  payload: toBase64(write(payload)),
+  action: vars.azurestorageDATA.action default "undefined"
+}]
+else
+[{
+  env: "${mule.env}",	
+  intid: vars.azurestorageDATA.intid default "undefined",
+  correlationid: correlationId default "undefined",
+  datetime: now(),
+  clientid: vars.eventHeaders.'original_client_id' default (vars.eventHeaders.'client_id' default (vars.defaultapplicationid default "undefined")),
+  api: Mule::p('api.namelog') default "undefined",
+  file: vars.azurestorageDATA.file default "undefined",
+  message: vars.azurestorageDATA.message default "undefined",
+  status: vars.azurestorageDATA.status default "undefined",
+  action: vars.azurestorageDATA.action default "undefined"
+}]
+
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+				<http:request method="POST" doc:name="logAnalytics insert records" doc:id="fb50766f-65f9-4cd8-9ade-9f2cb439654e" config-ref="logAnalytics_HTTP_Request_configuration" path="${logAnalytics.resources.path}" target="azuretablemessagerestulinsert">
+			<reconnect count="3" />
+			<http:body><![CDATA[#[vars.azuretableproperties]]]></http:body>
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Bearer " ++ vars.logAnalyticsToken.access_token
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"api-version" : "2023-01-01"
+}]]]></http:query-params>
+		</http:request>
+				<remove-variable doc:name="Remove Variable logAnalyticsToken" doc:id="4352cec4-9a03-4c04-a400-1c2dba063434" variableName="logAnalyticsToken" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="Create azuretableproperties1" doc:id="2ef092f8-be79-45d6-8ecb-e07625c6cff1">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azuretableproperties"><![CDATA[%dw 2.0
+/*
+ * creation date unknown
+ * 20240718 - Jerome Carton - use vars.defaultapplicationid for clientid property
+ */
+import * from dw::core::Binaries
+output application/java
+---
+if (vars.azurestorageDATA.logpayload)
+{
+  intid: { value: (vars.azurestorageDATA.intid default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  correlationid: { value: (correlationId default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  datetime: { value: now()} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  clientid: { value: (vars.eventHeaders.'original_client_id' default (vars.eventHeaders.'client_id' default (vars.defaultapplicationid default "undefined")))} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  api: { value: (Mule::p('api.namelog') default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  file: { value: (vars.azurestorageDATA.file default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  message: { value: (vars.azurestorageDATA.message default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  status: { value: (vars.azurestorageDATA.status default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  payload: { value: toBase64(write(payload))} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  action: { value: (vars.azurestorageDATA.action default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"}
+} as Object {class: "java.util.HashMap"}
+else
+{
+  intid: { value: (vars.azurestorageDATA.intid default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  correlationid: { value: (correlationId default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  datetime: { value: now()} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  clientid: { value: (vars.eventHeaders.'original_client_id' default (vars.eventHeaders.'client_id' default (vars.defaultapplicationid default "undefined")))} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  api: { value: (Mule::p('api.namelog') default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  file: { value: (vars.azurestorageDATA.file default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  message: { value: (vars.azurestorageDATA.message default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  status: { value: (vars.azurestorageDATA.status default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  action: { value: (vars.azurestorageDATA.action default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"}
+} as Object {class: "java.util.HashMap"}
+
+]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<azure-storage:add-entity doc:name="Add record in APIACTIVITY" doc:id="c2990161-0087-4df6-b62f-5cafe2f9c420" config-ref="Azure_Storage_Config" target="azuretablemessagerestulinsert">
+					<azure-storage:table-entity partitionkey="#[Mule::p('mule.env')]" rowkey="#[uuid()]" tableName="APIACTIVITY" properties="#[vars.azuretableproperties]" />
+				</azure-storage:add-entity>
+			</otherwise>
+		</choice>
+    <remove-variable doc:name="Remove Variable azuretablemessagerestulinsert" doc:id="d116da12-4e08-4e9b-932f-60217b62c4f2" variableName="azuretablemessagerestulinsert"/>
+    <remove-variable doc:name="Remove Variable azurestorageDATA" doc:id="528a90dc-a9bb-457c-9ce8-0af429397153" variableName="azurestorageDATA"/>
+    <remove-variable doc:name="Remove Variable azuretableproperties" doc:id="1394201b-54fd-46ac-b465-e07752b07b84" variableName="azuretableproperties"/>
+		<ee:transform doc:name="Return success" doc:id="c9018794-0d0d-42f4-b544-7008518abb90">
+      <ee:message>
+			</ee:message>
+      <ee:variables>
+        <ee:set-variable variableName="azuretablemessageoutput"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "success"
+}]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+		<error-handler>
+      <on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="b0f1af90-6296-441e-87bd-06dcde9abd7e">
+        <set-variable value="#[vars.azuretableproperties default &quot;&quot;]" doc:name="emailAttachment" doc:id="4e603e59-36c5-4506-bc22-a65b094cb252" variableName="emailAttachment"/>
+        <set-variable value="#[&quot;azuretableproperties.txt&quot;]" doc:name="attachmentName" doc:id="d9f67f0e-a570-49ee-9d29-98771d5168b0" variableName="attachmentName"/>
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Azure Storage] [Error]&quot;]" doc:name="emailSubject error support" doc:id="0e49776d-3ed9-4a4d-b933-1c7ebd1603a0" variableName="emailSubject"/>
+        <set-variable value="#[&quot;azurestorage-noreply@bms.who.int&quot;]" doc:name="emailFromAddress" doc:id="ce848d00-760c-44b6-ba96-a1e799aca006" variableName="fromAddress"/>
+        <set-variable value="#[vars.globalconfigvariable.Notifications.sendemailDefault.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="e1db4220-a980-4aa3-88b6-f0a640e919b9" variableName="toAddress"/>
+        <ee:transform doc:name="Prepare email body" doc:id="c1c3b63e-e824-465b-9c07-1679632f557b">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "n/a",
+	IntegrationAction: "",
+	Messageinfo: "Error while inserting data into Azure Storage",
+	MessageDetails: "",
+	TransactionDetails: (error.description default ""),
+	filename: "/eapi-bms-proxy-hq/implementation/src/main/mule/azure/azurestorage.xml",
+	MessageUniqueId: "ec566999-b00c-44df-879b-4d525b3f18af"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <ee:transform doc:name="Create email body" doc:id="da3c4e41-aa95-4766-8d96-a418350e06d8">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="sendEmail" doc:id="0f5c0d4c-2d9c-42cb-8839-9f26abaf578c" name="sendEmail"/>
+        <ee:transform doc:name="Return error" doc:id="d89fac8d-c2e9-411f-9e35-39dc764b8b1f">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable variableName="azuretablemessageoutput"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"status": "error",
+	"error": (error.description default "")
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+      </on-error-continue>
+    </error-handler>
+  </flow>
+  <sub-flow name="azurestorageFlow_logcorrelationid" doc:id="2254880e-7010-49b3-8bf1-dfe8f1ca0b42">
+    <ee:transform doc:name="Create azuretableproperties1" doc:id="1516806c-b7db-42fb-b2d7-1a3b8f3f6733">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="azuretableproperties"><![CDATA[%dw 2.0
+import * from dw::core::Binaries
+output application/java
+---
+{
+  correlationid: { value: (correlationId default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  datetime: { value: now()} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  clientid: { value: (vars.eventHeaders.'original_client_id' default (vars.eventHeaders.'client_id' default (vars.defaultapplicationid default "undefined")))} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"},
+  api: { value: (Mule::p('api.namelog') default "undefined")} as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.EntityProperty"}
+} as Object {class: "java.util.HashMap"}
+
+]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <azure-storage:add-entity doc:name="Add record in CORRELATIONID" doc:id="09871a0a-a2a3-4de4-b548-3ce6ff65635e" config-ref="Azure_Storage_Config" target="azuretablemessagerestulinsert">
+      <azure-storage:table-entity partitionkey="#[Mule::p('mule.env')]" rowkey="#[correlationId default &quot;undefined&quot;]" tableName="CORRELATIONID" properties="#[vars.azuretableproperties]"/>
+    </azure-storage:add-entity>
+    <remove-variable doc:name="Remove Variable azuretablemessagerestulinsert" doc:id="fc2011ac-34c2-40c6-873f-0659e659627e" variableName="azuretablemessagerestulinsert"/>
+  </sub-flow>
+  <flow name="azurestorageFlow_testuniquecorrelationid" doc:id="728e2c56-20be-4776-97b7-b160eaef7bc3">
+    <!-- [STUDIO:"save payload"]		<set-variable value="#[payload]" doc:name="save payload" doc:id="762491e2-0eae-4ba6-99a7-bcc42a9cdecd" variableName="azuretablesavepayload" /> [STUDIO] -->
+    <choice doc:name="Choice" doc:id="1fa12d1d-da7a-45c8-afcb-7f2c3e04b94e">
+      <when expression="#[vars.globalconfigvariable.correlationid.enforceunique == &quot;yes&quot;]">
+        <ee:transform doc:name="Create inputentity" doc:id="72075b97-202b-4074-a4fe-0875c10a69c7">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azuretablesearchcriteria"><![CDATA[{ 
+    partitionkey: Mule::p('mule.env'), 
+    rowkey: correlationId default "undefined", 
+    tableName: 'CORRELATIONID'
+ } as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.Entity"}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <azure-storage:get-all-entities doc:name="Search records from CORRELATIONID" doc:id="dcb7b954-0b46-44d2-b3bc-4a496e16b29b" config-ref="Azure_Storage_Config" target="azureoutputgetallentries" entityDefinition="#[vars.azuretablesearchcriteria]"/>
+        <ee:transform doc:name="Transform Message" doc:id="8fc7fc31-c5d1-48f4-b44d-50c0157cc501">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azuretablecorrelationidfound"><![CDATA[%dw 2.0
+output application/json
+var varcorrelationid = correlationId default "undefined"
+---
+if (vars.azureoutputgetallentries.rowKey contains varcorrelationid)
+{
+	"correlationId": varcorrelationid,
+	"status": "found"
+}
+else
+{
+	"correlationId": varcorrelationid,
+	"status": "not found"	
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <remove-variable doc:name="Remove Variable azureoutputgetallentries" doc:id="352e3759-fdd6-4592-a92b-4f76f2bea3a4" variableName="azureoutputgetallentries"/>
+        <!-- [STUDIO:"Create inputentity"]				<ee:transform doc:name="Create inputentity" doc:id="fa24d47e-a255-4fad-a306-4b9a8b74ac67">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azuretablesearchcriteria"><![CDATA[{ 
+    partitionkey: Mule::p('mule.env'), 
+    rowkey: correlationId default "undefined", 
+    tableName: 'CORRELATIONID'
+ } as Object { class : "org.mule.modules.azurestorageservice.api.inputentity.Entity"}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+        <!-- [STUDIO:"Get all entities"]				<azure-storage:get-all-entities doc:name="Get all entities" doc:id="7fd43e30-9e37-4a11-b181-ea4d5cc77f3a" config-ref="Azure_Storage_Config" entityDefinition="#[vars.azuretablesearchcriteria]" target="azureoutputgetallentries"/> [STUDIO] -->
+        <!-- [STUDIO:"Transform Message"]				<ee:transform doc:name="Transform Message" doc:id="c249059b-2047-435c-ac62-42f51184c81f">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="azuretablecorrelationidfound"><![CDATA[%dw 2.0
+output application/json
+var varcorrelationid = correlationId default "undefined"
+&#45;&#45;-
+if (vars.azureoutputgetallentries.properties.correlationid.value contains varcorrelationid)
+{
+	"correlationId": varcorrelationid,
+	"status": "found"
+}
+else
+{
+	"correlationId": varcorrelationid,
+	"status": "not found"	
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform> [STUDIO] -->
+        <logger level="INFO" doc:name="log azuretablecorrelationidfound" doc:id="4832de8b-7ae8-40f0-b10c-e9b6e44312af" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;vars.azuretablecorrelationidfound=&quot; ++ vars.azuretablecorrelationidfound.^raw &#10;}]"/>
+        <choice doc:name="Choice" doc:id="3a04e531-375a-4777-a791-0393198918b0">
+          <when expression="#[vars.azuretablecorrelationidfound.correlationId == &quot;undefined&quot;]">
+            <raise-error doc:name="correlation id is mandatory" doc:id="2bdc4144-9a41-48ca-a99a-efdb279f0f65" type="ANY" description="correlation id is mandatory"/>
+          </when>
+          <when expression="#[vars.azuretablecorrelationidfound.correlationId == &quot;&quot;]">
+            <raise-error doc:name="You cannot use an empty correlation id" doc:id="171e7575-ac1a-4d45-be38-3b85aa5493ea" type="ANY" description="You cannot use an empty correlation id"/>
+          </when>
+          <when expression="#[vars.azuretablecorrelationidfound.status == &quot;found&quot;]">
+            <raise-error doc:name="You cannot use an existing correlation id" doc:id="b95f3cc2-3b9f-48f3-a836-90488a7aa2e8" type="ANY" description="You cannot use an existing correlation id"/>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="Valid correlation id" doc:id="c87b20e9-32af-4529-8344-478d861e9f86" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Valid correlation id&quot; &#10;}]"/>
+            <flow-ref doc:name="call azurestorageFlow_logcorrelationid" doc:id="83b8e8a1-2ff6-4ce6-8099-932819261d41" name="azurestorageFlow_logcorrelationid"/>
+          </otherwise>
+        </choice>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="unique id not checked" doc:id="5426d1cb-f157-493c-b69b-a7ad49740b41" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;unique id not checked&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <!-- [STUDIO:"restore Payload"]		<set-payload value="#[vars.azuretablesavepayload]" doc:name="restore Payload" doc:id="82cd3d7e-9e0e-4a24-a8bb-b8a1f0130c13" /> [STUDIO] -->
+  </flow>
+</mule>

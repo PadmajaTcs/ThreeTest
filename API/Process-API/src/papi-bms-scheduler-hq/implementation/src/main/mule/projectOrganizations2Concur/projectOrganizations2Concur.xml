@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+  <flow name="project-organizations-to-concur" doc:id="555e96e6-499b-481f-9d0c-161947ea0e2a" maxConcurrency="1">
+    <scheduler doc:name="project organizations to concur scheduler" doc:id="1262e8e7-b16e-49c2-b81e-7f028884e764">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.projectOrganizations2Concur}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="8343c31a-f55e-4667-b73b-e01934ec3180">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="scheduler on ?" doc:id="7a2d22e5-e8d5-4b14-b25f-323e840d5879">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.projectOrganizations2Concur as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start scheduler project organizations to concur" doc:id="26e4ae4d-faf0-4aae-9654-e877964eb6d9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start of flow Scheduled project organizations to concur&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT328AA" doc:id="983a659d-7eb4-4d3c-aad0-bcffc674b6b8">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT328AA",
+	"action": "Sync project organizations from GSM to SAP Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/projectOrganizations2Concur/projectOrganizations2Concur.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="ee3e1bba-222e-417a-bdc8-05dc1baf59ed" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="08a65a69-21b8-4df3-b6fd-3a61c52edfdc" name="azurestorageFlow"/>
+        <flow-ref doc:name="project organizations to concur flow reference" doc:id="cdaf1ce4-2331-47fe-aac3-5d9ee1c75858" name="project-organizations-to-concur-subflow"/>
+        <logger level="INFO" doc:name="end scheduler project organizations to concur" doc:id="304efcb6-5e2b-4329-9ebf-ccdd93481e6a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of flow Scheduled project organizations to concur&quot; &#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="abort scheduler project organizations to concur" doc:id="3688e721-2a22-4477-a882-b0b703101bf0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute Scheduled project organizations to concur because scheduler is OFF&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <sub-flow name="project-organizations-to-concur-subflow" doc:id="0a796396-3288-4d71-8d97-790eacadcf27">
+    <logger level="INFO" doc:name="start project organizations to concur sub flow" doc:id="becf5dd4-647b-4cee-b1d4-90851145f30f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start project organizations to concur sub flow&quot; &#10;}]"/>
+    <set-variable value="${integrationId.328aa}" doc:name="integration id" doc:id="78405683-845d-4c52-9b15-f1fd8e29830f" variableName="intId"/>
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="4ead9639-8c17-4811-a459-3262ae1cefb3" variableName="batchId"/>
+    <set-variable value="#[vars.eventQueryParams.lastRunDate default null]" doc:name="last run date" doc:id="b1efb7cb-7f81-4d15-a06c-8fc50205cf57" variableName="lastRunDate"/>
+    <http:request method="POST" doc:name="request to papi bms core" doc:id="611a6588-4ba4-4607-b477-e82bb4cab827" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.projectOrganizations2Concur.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+      <reconnect count="3"/>
+      <http:body><![CDATA[#[output application/json
+---
+[]]]]></http:body>
+      <http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+      <http:query-params><![CDATA[#[output application/java
+---
+{
+	"intId" : vars.intId,
+	"batchId": vars.batchId,
+	("lastRunDate": vars.lastRunDate) if (vars.lastRunDate != null)
+}]]]></http:query-params>
+    </http:request>
+    <logger level="INFO" doc:name="end project organizations to concur sub flow" doc:id="bad6152b-cbd9-4442-ab5b-4a4664be94b0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End project organizations to concur sub flow&quot; &#10;}]"/>
+  </sub-flow>
+</mule>

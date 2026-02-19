@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth" xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd 
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd
+http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+	<flow name="sendgrid-report" doc:id="4fc1011e-b67a-4530-ad5f-6c5336ca1aa7" maxConcurrency="1">
+		<scheduler doc:name="sendgrid report scheduler" doc:id="2e54168c-e89f-4719-a6e2-dbf7564c85fb" >
+			<scheduling-strategy >
+				<cron expression="${scheduler.cron.sendgridReport}" />
+			</scheduling-strategy>
+		</scheduler>
+		<logger level="INFO" doc:name="sendgrid report start" doc:id="f3e0fd97-80b6-40a2-89df-86434dbf4059" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sendgrid report start&quot;&#10;}]" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="7bacbfb3-1b3b-4f0e-a7f5-ac190c517614">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="e1723577-1fc8-4789-8b5e-2d3bef165df8" >
+			<when expression='#[vars.globalconfigvariable.Schedulers.sendgridReport as String == "On"]' >
+				<flow-ref doc:name="get-sendgrid-stats" doc:id="4244f9c4-27df-464a-90a9-7522e1a7c3be" name="get-sendgrid-stats"/>
+				<flow-ref doc:name="sendgrid-email" doc:id="eedaf98b-999c-4883-ae09-0b2490cf1e8b" name="sendgrid-email" />
+				<logger level="INFO" doc:name="sendgrid report end" doc:id="8a84a977-7e39-446c-8877-5f5ce6f88db8" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sendgrid report completed successfuly&quot;&#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Do not execute scheduler" doc:id="d0aeeb3f-5bc4-4e81-8893-274f71c06904" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute sendgrid report&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<flow-ref doc:name="remove vars" doc:id="e3cc4239-37c7-491b-84ab-db8b802064a2" name="remove-vars" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d9700c04-4207-4d72-9bf8-59b8b0ba0383" >
+				<logger level="INFO" doc:name="error logger" doc:id="46c39e36-ffa7-4f90-9499-50ba1fd1ce57" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.errorMessage.payload..message[-1] default error.description&#10;}]"/>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+	<sub-flow name="get-sendgrid-stats" doc:id="9b0e1fc8-88c9-4c95-b3f3-76c1766ae154" >
+		<scatter-gather doc:name="Scatter-Gather" doc:id="02925cba-1046-4dec-9891-73c75d2b677d" >
+			<route >
+				<ee:transform doc:name="startDate/endDate" doc:id="f1560122-b72a-4b3c-80ed-2ac305617b50">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var today = now() as Date
+var diff = today + ("P$(15 - today.day)D" as Period)
+---
+if (today.day >= 15) 
+{
+    startDate: diff,
+    endDate: diff + |P1M| - |P1D|
+}
+ else 
+{
+    startDate: diff  - |P1M|,
+    endDate: diff - |P1D|
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+				<http:request method="GET" doc:name="get stats" doc:id="e394cbea-f808-4072-8c67-d7655592b0ce" config-ref="HTTP_Request_sendgrid" path="${sendgrid.report.stats.path}">
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Bearer " ++ p('secure::sendgrid.report.apiKey')
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"start_date" : payload.startDate,
+	"end_date" : payload.endDate,
+	"aggregatedBy": "day"
+}]]]></http:query-params>
+		</http:request>
+			</route>
+			<route >
+				<foreach doc:name="For Each" doc:id="05989794-17d7-4d24-92b6-5f17efb76e77" collection="#[vars.globalconfigvariable.SendgridSubusers]">
+					<ee:transform doc:name="user" doc:id="8d22f56b-fe43-4381-87c7-4fd4ae56dd3a" >
+						<ee:message >
+						</ee:message>
+						<ee:variables >
+							<ee:set-variable variableName="user" ><![CDATA[%dw 2.0
+output application/java
+---
+payload]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<http:request method="GET" doc:name="get credits" doc:id="dbe348f4-0129-4486-b438-ebf02be2927c" config-ref="HTTP_Request_sendgrid" path="${sendgrid.report.credits.path}">
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : "Bearer " ++ p('secure::sendgrid.report.apiKey')
+}]]]></http:headers>
+					<http:uri-params><![CDATA[#[output application/java
+---
+{
+	user : payload
+}]]]></http:uri-params>
+				</http:request>
+					<ee:transform doc:name="creditsAcc" doc:id="b524edc1-d9dd-4ef8-9109-b2237ff460e6" >
+						<ee:message >
+						</ee:message>
+						<ee:variables >
+							<ee:set-variable variableName="creditsAcc" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.creditsAcc default [] ++ 
+[{
+	user: vars.user,
+	total: payload.total,
+	used: payload.used
+}]]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+				</foreach>
+			</route>
+		</scatter-gather>
+	</sub-flow>
+	<sub-flow name="sendgrid-email" doc:id="3419a118-6449-4da8-a553-a55755a859e8" >
+		<set-variable value='#["Sendgrid Report"]' doc:name="email subject" doc:id="e0ae2073-ae19-481c-89ea-ff1ac2d1b0c8" variableName="emailSubject" />
+		<set-variable value="${email.fromAddress}" doc:name="email from address" doc:id="3962c391-72ec-4a15-b0c6-9c654354a0b9" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.sendgridReport default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="f0ce8983-f17e-44b7-9569-c66702d914a2" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="3d86ca87-8066-479c-829c-d153372fd72a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentDetails" ><![CDATA[%dw 2.0
+output application/json
+var credits = vars.creditsAcc map 
+	("<br>User: " ++ ($.user default "")
+	 ++ "<br>Total: " ++ ($.total default "")
+	 ++ "<br>Used: " ++ ($.used default "")) joinBy "<br>"
+---
+{
+	notificationCategory: "Informational",
+	integrationId: "bms-util",
+	integrationAction: "Sendgrid Report",
+	messageInfo: "Sendgrid Report completed",
+	messageDetails: "Sendgrid Report",
+	transactionDetails: "<strong><u>Transaction details</u>: </strong><br>" 
+	 ++ "<br>Processed: " ++ (sum(payload[0].payload.stats..processed) default "")
+	 ++ "<br>" ++ credits,
+	fileName: "/eapi-bms-util-hq/implementation/src/main/mule/email/sendgrid.xml",
+	messageUniqueId: correlationId
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="9bb64cf5-1897-4803-8829-33b4f318a0a8" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="34f67b09-06db-4a15-a903-7f5217587ef1" name="sendEmail" />
+	</sub-flow>	
+</mule>

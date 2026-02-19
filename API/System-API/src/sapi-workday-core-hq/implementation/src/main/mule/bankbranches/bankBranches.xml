@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ ">
+	<flow name="get-bank-branches-data" doc:id="abf65633-c17f-45f7-8632-a092328d50ba" >
+		<set-variable value="1" doc:name="Set page variable" doc:id="cdec5473-58c2-4340-a9a7-95bb46dfa998" variableName="page"/>
+		<logger level="INFO" doc:name="Start Workday Request Mapping" doc:id="e218ac1c-c252-46d3-b2d7-edb84d390367" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Workday Request Bank Branches. Queryparams @As_Of_Effective_Date-&quot; ++ (vars.eventQueryParams.As_Of_Effective_Date default &quot;&quot;) ++ &quot; @As_Of_Entry_DateTime-&quot; ++ (vars.eventQueryParams.As_Of_Entry_DateTime default &quot;&quot;) &#10;}]" />
+		<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="0675615e-a312-4803-a015-65f9463d5c37" variableName="calculateduration_startTime" />
+		<flow-ref doc:name="bank-branches-workday-call" doc:id="f8e941f3-59bb-4885-894b-0ba85743d0aa" name="bank-branches-workday-call" />
+		<set-variable value="#[%dw 2.0 output application/java var totalPages = payload.Envelope.Body.Get_Bank_Institution_Record_Branches_Response.Response_Results.Total_Pages --- if (totalPages &gt; 1) 1 to (totalPages - 1) else []]" doc:name="Set Number of Pages" doc:id="67a82db0-2a94-4c7a-8d9a-94ba8e3e9eae" variableName="np"/>
+		<set-variable value="#[output application/xml --- payload]" doc:name="Set Result Variable" doc:id="753ba79b-b1c1-4e44-872e-fee066273386" variableName="result"/>
+		<foreach doc:name="For Each" doc:id="117f829a-9a33-4adf-bd18-5f460d83b7b7" collection="#[vars.np]">
+			<set-variable value="#[vars.Counter + 1]" doc:name="Set page variable" doc:id="38c07487-39de-471b-95eb-6c93d788bde0" variableName="page"/>
+			<flow-ref doc:name="bank-branches-workday-call" doc:id="ea5bff04-747b-46c3-87e1-985e28568ada" name="bank-branches-workday-call"/>
+			<ee:transform doc:name="Aggregate response" doc:id="6e964547-b63c-434e-9ed9-5598a7a81873" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="result" ><![CDATA[%dw 2.0
+output application/xml
+ns wd urn:com.workday/bsvc
+ns env http://schemas.xmlsoap.org/soap/envelope/
+---
+env#Envelope:env#Body:wd#Get_Bank_Institution_Record_Branches_Response:wd#Response_Data:
+{
+	 wd#Bank_Institution_Record_Branch:(payload.env#Envelope.env#Body.wd#Get_Bank_Institution_Record_Branches_Response.wd#Response_Data.*wd#Bank_Institution_Record_Branch) ++ (vars.result.env#Envelope.env#Body.wd#Get_Bank_Institution_Record_Branches_Response.wd#Response_Data.*wd#Bank_Institution_Record_Branch)
+}]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+		<logger level="INFO" doc:name="Before Mapping logger" doc:id="aec165fd-33cc-43c9-8c85-68aac5ec0cfa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before bank branches mapping &quot; &#10;}]" />
+		<ee:transform doc:name="Transform xml to json" doc:id="01675d3a-1606-4f73-ba97-a35f3c32029c" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/bankbranches/bankBranchesResponse.dwl" />
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Aggregated response payload" doc:id="0af4a6bb-bec1-4bbd-8b4d-e0a6e94b9daf" >
+			<ee:message >
+				<ee:set-payload resource="dwl/mapping/bankbranches/bankBranchesAggregatedResponse.dwl" />
+			
+</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End of the bank branches flow" doc:id="aab10227-4d62-44fb-91f6-30e8d2f8a6fd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of the flow. Number of records-&quot; ++ (sizeOf(payload.data) default 0) ++ &quot;. tenant-&quot; ++ payload.tenant &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="fe738c13-af6a-4e4d-9563-1a94b462cf7d" >
+				<ee:transform doc:name="ErrorMessage" doc:id="c2c3d752-5754-4d67-bfd5-7c3fc1d0b5c8">
+							<ee:message>
+							<ee:set-payload><![CDATA[%dw 2.0
+import * from utilities::errorMessages
+output application/json
+---
+errorResponse(error.errorMessage.payload)]]></ee:set-payload>
+							</ee:message>
+						<ee:variables>
+						</ee:variables>
+						</ee:transform>
+				<set-variable value='#[Mule::p("integrationname.bankBranches")]' doc:name="Set integrationid Variable" doc:id="a1e62cf5-9075-4986-b06d-830535a2afeb" variableName="integrationid" />
+				<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="f1207567-3eb3-4357-b667-1e13ab6b3818" variableName="emailAttachment" />
+				<set-variable value='#["Payload"]' doc:name="attachmentName" doc:id="a7aeb69f-5d40-4da7-91d5-8df9ea2b166c" variableName="attachmentName" />
+				<flow-ref doc:name="end-of-flow-with-errors" doc:id="896e1b80-dfcb-437f-ae5c-c24eac63e2ef" name="end-flow-with-error" />
+			</on-error-propagate>
+		</error-handler>
+	
+    </flow>
+	<sub-flow name="bank-branches-workday-call" doc:id="2aeae869-99bd-4033-a710-19f5cc1e2e8b" >
+		<ee:transform doc:name="WD request message" doc:id="f74fbb53-c0ee-4596-8589-355c99f01276">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/bankbranches/workdayPostRequestBankBranches.dwl" />
+			
+</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="Before workday call logger" doc:id="fbe3f03b-bdfa-461a-b06f-82b126262cf4" message="#[%dw 2.0
+output application/json
+---
+{
+'correlationId': correlationId, 
+'payload': &quot;&quot;, 
+'message': &quot;Before workday call to get bank branches  &quot; ++ &quot;. Url: https://${workday.host}. Parameters: basePath - ${workday.bankBranches.path}, username - ${workday.bankBranches.username} @Page Number-&quot; ++ vars.page 
+}]" />
+		<http:request method="POST" doc:name="Bank Branches Workday Call" doc:id="e0db0dc1-d56a-4632-8863-9b0bb5b0508c" config-ref="HTTP_Request_Workday_bankBranches" path="${workday.bankBranches.path}">
+			<reconnect count="3" />
+		</http:request>
+		<logger level="INFO" doc:name="After workday call logger" doc:id="1f3a9d92-88e4-4027-83b9-adb5ed356401" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After workday call to get bank branches. Page number-&quot; ++ vars.page ++ &quot;. Number of records per page-&quot; ++((sizeOf(payload.Envelope.Body.Get_Bank_Institution_Record_Branches_Response.Response_Data.*Bank_Institution_Record_Branch)) default 0) &#10;}]" />
+	
+    </sub-flow>
+    <flow name="end-flow-with-error" doc:id="1ef8640b-08fd-4b00-9142-2a5aa44a761e" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="6ee03212-7d94-454d-a43c-4fd7d89dc98f" variableName="emailSubject" />
+		<set-variable value="${email.bankBranches.fromaddress}" doc:name="emailFromAddress" doc:id="ad5c43da-e7ca-456e-b2e8-722d1ab0f4c9" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.BankBranchesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="0b7fea30-d5bb-4544-a9f3-e373f737d279" variableName="toAddress"/>
+		<ee:transform doc:name="Prepare email body" doc:id="7b4e4a8e-b4b4-4dce-a9ac-c6803811befe" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (attributes.queryParams.action default ""),
+	Messageinfo: "Error",
+	MessageDetails: write(payload,'application/json'),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+
+<br>
+",
+	filename: "/sapi-workday-core-hq/implementation/src/main/mule/bankbranches/bankBranches.xml",
+	MessageUniqueId: "c366f437-b0c9-4ff7-ae5a-dd740ea46c02"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="a25eccc0-4a12-45a5-af27-f85eaf6df12a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/CreateEmail.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="2bf2f4d3-1425-4118-a049-0a81fa1ff0ea" name="sendEmail" />
+		<logger level="INFO" doc:name="Flow ended with errors" doc:id="813ad560-4d81-4cea-b17f-1a0a5f59a1de" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	</flow>
+</mule>

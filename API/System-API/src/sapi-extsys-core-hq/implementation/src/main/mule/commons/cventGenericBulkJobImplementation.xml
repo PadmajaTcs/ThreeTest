@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="invoke-cvent-bulk-job" doc:id="2fe563f5-b52f-4c58-a08a-ea694ff39c8d" doc:description="This is a generic flow that can be re-used to invoke the Bulk Job and the related Status and Results APIs exposed by Cvent. ">
+		<foreach doc:name="For Each" doc:id="fad6cfc2-c599-42f1-8d54-2936ed0b89d8" collection="#[output application/json&#10;import divideBy from dw::core::Arrays&#10;---&#10;divideBy(payload, Mule::p('cvent.properties.' ++ vars.intId ++ '.batchSize'))]">
+			<try doc:name="Try" doc:id="9bb2b5f4-8155-4929-8389-0b8e39a3b595" >
+				<set-variable value='#[output text/plain&#10;var propertyPath = "cvent.properties." ++ vars.intId ++ ".dwlMappingsFolder"&#10;---&#10;readUrl("classpath://dwl/mapping/" &#10;		++ Mule::p(propertyPath)&#10;		++ "/bulk_job_input_payload.dwl", "text/plain")]' doc:name="dwl script for input transformation" doc:id="b0fcb47a-fad0-4c2c-821b-81ff2120055c" variableName="dwlScript" />
+				<ee:dynamic-evaluate doc:name="bulk job input payload" doc:id="3b9bd25c-5f3f-485f-80fe-fedd2a95ac3f" expression="#[vars.dwlScript]"/>
+				<set-variable value="#[payload]" doc:name="bulk input payload" doc:id="5315e575-fa3e-4a38-9cfc-e913bdf04f74" variableName="bulkInputPayload"/>
+				<flow-ref doc:name="post data via bulk job to cvent" doc:id="6979b105-0cdb-415b-add8-806ea20bcff1" name="invoke-bulk-job" target="bulkJobResponse" />
+				<set-variable value="#[vars.bulkJobResponse.id]" doc:name="bulk job id" doc:id="664d393f-5814-42c2-a2c3-84c2410a9a84" variableName="bulkJobId" />
+				<flow-ref doc:name="get bulk job status" doc:id="445d6e0f-0dc9-48f8-b552-be05e1e457eb" name="get-bulk-job-status" target="bulkJobStatusResponse" />
+				<choice doc:name="failed count &gt; 0" doc:id="617a5447-b32a-4363-b3cc-994b54e3c425">
+			<when expression="#[vars.bulkJobStatusResponse.failed &gt; 0]">
+				<flow-ref doc:name="fetch bulk job results" doc:id="715832bd-eeb1-4386-ac04-7dfec44750e5" name="retrieve-bulk-job-results" target="bulkJobResultsResponse"/>
+				<set-variable value="#[((vars.errorBulkJobIds default []) &lt;&lt; vars.bulkJobId) distinctBy $]" doc:name="error bulk job ids" doc:id="70d47c61-0537-4ecb-b4ed-cc0938628e83" variableName="errorBulkJobIds" />
+						<set-variable value='#[output text/plain&#10;var propertyPath = "cvent.properties." ++ vars.intId ++ ".dwlMappingsFolder"&#10;---&#10;readUrl("classpath://dwl/mapping/" &#10;		++ Mule::p(propertyPath)&#10;		++ "/partial_failure_response.dwl", "text/plain")]' doc:name="dwl script for partial error" doc:id="5645920d-ba20-43a8-8892-5cb7c87ab05c" variableName="dwlScript" />
+					<ee:dynamic-evaluate doc:name="partial failure records" doc:id="72a1d015-1772-4549-a4ce-a7721d08d425" expression="#[vars.dwlScript]" target="responsePayload">
+					</ee:dynamic-evaluate>
+			</when>
+				<otherwise>
+				<set-variable value='#[output text/plain&#10;var propertyPath = "cvent.properties." ++ vars.intId ++ ".dwlMappingsFolder"&#10;---&#10;readUrl("classpath://dwl/mapping/" &#10;		++ Mule::p(propertyPath)&#10;		++ "/success_response.dwl", "text/plain")]' doc:name="dwl script for success response" doc:id="8e20d2dc-5ad3-45d2-b9b0-d97388ba4c6a" variableName="dwlScript" />
+					<ee:dynamic-evaluate doc:name="success records" doc:id="f8e87982-725d-4a91-8103-a27209dbd530" expression="#[vars.dwlScript]" target="responsePayload" />
+			</otherwise>
+		</choice>
+				<error-handler >
+					<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="6dc20b3f-3ca9-415b-b05a-fba66ef18569" >
+						<set-payload value="#[vars.bulkInputPayload]" doc:name="bulk input payload" doc:id="0d195c02-a68a-4df2-a23e-be0fbfc5b770" />
+						<set-variable value='#[output text/plain&#10;var propertyPath = "cvent.properties." ++ vars.intId ++ ".dwlMappingsFolder"&#10;---&#10;readUrl("classpath://dwl/mapping/" &#10;		++ Mule::p(propertyPath)&#10;		++ "/failure_response.dwl", "text/plain")]' doc:name="dwl script for failure response" doc:id="25284ccb-9c1c-4fba-bd44-90f684b2af1a" variableName="dwlScript" />
+						<set-variable value="#[((vars.errorBulkJobIds default []) &lt;&lt; vars.bulkJobId) distinctBy $]" doc:name="error bulk job ids" doc:id="1cd00466-fc37-407b-a925-baad9ac992fe" variableName="errorBulkJobIds"/>
+						<ee:dynamic-evaluate doc:name="failure records" doc:id="0f1c1abd-84cb-4090-89dc-7280834cd513" expression="#[vars.dwlScript]" target="responsePayload"/>
+					</on-error-continue>
+				</error-handler>
+			</try>
+		</foreach>
+		<choice doc:name="partial failure?" doc:id="b5e9a4a4-5321-42cf-9b4d-216d6361de7d" >
+			<when expression='#[sizeOf(vars.responsePayload filter ($.status == "F")) &gt; 0]'>
+				<raise-error doc:name="partial failure" doc:id="16daa19d-1e8c-45db-b0ee-479c450a228c" type="CVENT_CUSTOM:PARTIAL_FAILURE" description="Failure while updating one or more records" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no failures" doc:id="92a4b193-643c-4de0-9d9b-dfc7668b67a0" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Bulk Job results endpoint was not invoked as no failures were found&quot;&#10;}]" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="get-bulk-job-status" doc:id="e9d512e7-c2e5-4e34-ac9b-e643e61f1373" doc:description="This is a generic Bulk Job Status invocation mechanism that can be re-used across the different integrations. The until-successful parameters needs to be configured in the properties files related to the integrations">
+		<until-successful maxRetries='#[Mule::p("cvent.properties." ++ vars.intId ++ ".untilSuccessful.retries")]' doc:name="until successful" doc:id="0205f24f-8f56-4e78-9816-682d3ccaf80c" millisBetweenRetries='#[Mule::p("cvent.properties." ++ vars.intId ++ ".untilSuccessful.frequency")]'>
+			<try doc:name="Try" doc:id="b135a710-d41f-44f7-bf23-623b85e3dd06">
+				<flow-ref doc:name="check bulk job status" doc:id="33724cfc-a02b-492e-bbbf-f48eb486d950" name="invoke-bulk-job-status" />
+				<choice doc:name="status check" doc:id="31948aaf-635e-47e9-847b-deca4bacf613">
+				<when expression='#[payload.status != "COMPLETED"]'>
+						<raise-error doc:name="bulk job not completed" doc:id="467108f4-cbac-466c-a3d2-3e123476772f" type="CVENT_CUSTOM:BULK_JOB_NOT_COMPLETED" description="Bulk Job status is not completed." />
+					
+</when>
+					<otherwise>
+						<logger level="INFO" doc:name="bulk job status completed" doc:id="fa32ee93-8bb2-4565-b0dd-e40f1cf5621f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Bulk job status is 'COMPLETED'&quot;&#10;}]" />
+					</otherwise>
+			
+</choice>
+				<error-handler>
+					<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="0d5173f5-03e9-41f7-9618-43a0157af6d0">
+						<set-variable value="#[output application/json&#10;---&#10;{&#10;	errorType: error.errorType,&#10;	description: error.description&#10;}]" doc:name="actual error" doc:id="2494a540-f583-42e4-9a9e-3b88ccd96d92" variableName="actualError" />
+					</on-error-propagate>
+				</error-handler>
+					</try>
+		</until-successful>
+	</sub-flow>
+	<sub-flow name="retrieve-bulk-job-results" doc:id="c182303f-c2f1-43d3-b027-f1bec10f3e56" >
+		<logger level="INFO" doc:name="implement pagination logic on bulk job results" doc:id="795f296c-6a5f-4bab-b43e-42d24e8cdf47" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Implementing pagination logic on bulk job results&quot;&#10;}]"/>
+		<set-variable value="#[{&#10;	filter: &quot;failed eq 'true'&quot;,&#10;	(token: vars.nextPageId) if(!isEmpty(vars.nextPageId))&#10;}]" doc:name="query params for bulk job results invocation" doc:id="44453cfe-db79-4c46-9fd7-906499868d60" variableName="queryParams"/>
+		<flow-ref doc:name="fetch bulk job results" doc:id="d391d729-09e0-4b55-844e-514aa24d6384" name="invoke-bulk-job-results" />
+		<set-variable value="#[(vars.bulkJobResults default []) ++ payload.data]" doc:name="append to bulk job results" doc:id="0e6b0063-8d42-426d-b9d2-c97deaf00574" variableName="bulkJobResults"/>
+		<choice doc:name="next page available?" doc:id="9abf60be-7c7f-40f4-81ce-425d0a774639" >
+			<when expression="#[!isEmpty(payload.paging.nextToken)]">
+				<set-variable value="#[payload.paging.nextToken]" doc:name="next page token" doc:id="eecdd61f-d5d6-4abc-a3be-6cfbe75f1b5d" variableName="nextPageId"/>
+				<flow-ref doc:name="iterate to get next page" doc:id="3e696dd1-bea8-4c7c-88e1-97ac57cbb514" name="retrieve-bulk-job-results"/>
+			</when>
+			<otherwise >
+				<set-payload value="#[vars.bulkJobResults]" doc:name="consolidated data" doc:id="9a0f5f39-baa7-4b9e-ab39-e2b7b1302cff" />
+				<logger level="INFO" doc:name="end pagination logic implemented on bulk job results" doc:id="9a65434b-68ee-4b5a-b6c7-5db1a8ecae09" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;End pagination logic implemented on bulk job results&quot;&#10;}]" />
+			</otherwise>
+		
+</choice>
+	
+</sub-flow>
+</mule>

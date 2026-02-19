@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	
+	<!--
+	    ========================================================================================
+		=== INT22 Background Check ===
+		========================================================================================
+    -->
+	<flow name="backgroundIdentifycheckstoperformed" doc:id="a22cefbe-77e6-4647-9991-2588ea9597a4" >
+		<logger level="INFO" doc:name="Logger" doc:id="288474ec-cc0d-4114-a2c0-04bb9e01d66f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start flow backgroundIdentifycheckstoperformed&quot; &#10;}]"/>
+		<ee:transform doc:name="set packageselected" doc:id="2ee30a32-2acd-4b3f-9836-d9eea2ef4fb5" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="packageselected" ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240430 - jerome carton - identify the package
+ */
+---
+payload.Background_Check_Connector_Outbound.Background_Check_Data.Package_Data.Package_ID]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="Choice" doc:id="458dfe6f-9e00-4067-8731-b8c1d460f7fc" >
+			<when expression="#[vars.packageselected == Mule::p('backgroundcheck.clearcheck')]">
+				<choice doc:name="Choice1" doc:id="878502e0-7d49-43a7-93c2-4e10c4c17abd">
+					<when expression='#[vars.globalconfigvariable.IntegrationStatus."182" == "On"]' >
+						<choice doc:name="Choice" doc:id="feebb2b8-7291-4d7b-b4ea-4e37d3698008">
+					<when expression="#[false]">
+						<set-payload value="#[payload]" doc:name="Sample Payload" doc:id="0a68217d-9b55-424c-81f8-a0856d8e7bb4" />
+					</when>
+				</choice>
+						<logger level="INFO" doc:name="Logger" doc:id="0cc09526-c1a5-4513-bc56-65b6048e5342" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow backgroundIdentifycheckstoperformed: clear check package. vars.packageselected=&quot; ++ (vars.packageselected default &quot;&quot;) &#10;}]" />
+						<ee:transform doc:name="define json payload" doc:id="39dfed87-0b1d-499f-8d6f-f7d587cdb49c">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240430 - jerome carton - create json payload based on xml payload
+ * 20240517 - jerome carton - WD has moved the ApplicantDateOfBirth and ApplicantGender out of Recipient_Data
+ * 20241008 - jerome carton - updates on entity, EntityAcronym, SearchReference, ApplicantCountryCode and Id and Email
+ *                            set to empty: ApplicantIndexNo
+ * 20241016 - jerome carton - added RecipientID, JobPostingTitle, JobGrade
+*/
+---
+{
+  "Id": payload.Background_Check_Connector_Outbound.Background_Check_Data.Requester_Data.Worker_ID,
+  "FirstName": payload.Background_Check_Connector_Outbound.Background_Check_Data.Requester_Data.First_Name default "",
+  "LastName": payload.Background_Check_Connector_Outbound.Background_Check_Data.Requester_Data.Last_Name default "",
+  "Entity": "World Health Organization",
+  "EntityAcronym": "WHO",
+  "Email": payload.Background_Check_Connector_Outbound.Background_Check_Data.Requester_Data.Email_Address default "",
+  "SearchReference": payload.Background_Check_Connector_Outbound.Background_Check_Data.Job_Requisition_Data.Job_Requisition_ID,
+  "ApplicantFirstName": payload.Background_Check_Connector_Outbound.Background_Check_Data.Recipient_Data.First_Name default "",
+  "ApplicantLastName": payload.Background_Check_Connector_Outbound.Background_Check_Data.Recipient_Data.Last_Name default "",
+  "ApplicantCountryCode": payload.Background_Check_Connector_Outbound.Background_Check_Data.Additional_Data."Pre-Hire_nationality" default "",
+  "ApplicantDateOfBirth": payload.Background_Check_Connector_Outbound.Background_Check_Data.Additional_Data."Pre-Hire_date_of_birth" default "",
+  "ApplicantGender": payload.Background_Check_Connector_Outbound.Background_Check_Data.Additional_Data."Pre-Hire_gender" default "",
+  "ApplicantIndexNo": "",
+  "PrimaryRecruiter": payload.Background_Check_Connector_Outbound.Background_Check_Data.Job_Requisition_Data.Additional_Data.Primary_Recruiter_Email default "",
+  "WDBackgroundCheckID": payload.Background_Check_Connector_Outbound.Background_Check_Data.Background_Check_ID default "",
+  "IntegrationEventURL": payload.Background_Check_Connector_Outbound.Background_Check_Data.Additional_Data.IntegrationEventURL default "",
+  "RecipientID": payload.Background_Check_Connector_Outbound.Background_Check_Data.Recipient_Data.Recipient_ID default "",
+  "JobPostingTitle": payload.Background_Check_Connector_Outbound.Background_Check_Data.Job_Requisition_Data.Job_Posting_Title default "",
+  "JobGrade": payload.Background_Check_Connector_Outbound.Background_Check_Data.Job_Requisition_Data.Additional_Data.Job_Grade default "",
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+						<flow-ref doc:name="call clearcheckFlow" doc:id="22cd444b-d4c8-4f44-a195-a2cc2571d030" name="clearcheckFlow" />
+					</when>
+					<otherwise>
+						<raise-error doc:name="INT182 disabled" doc:id="c7b5895e-e64b-41cb-8aee-b8632cd8c311" type="ANY" description="INT182 disabled" />
+					</otherwise>
+				</choice>
+			</when>
+			<when expression="#[Mule::p('backgroundcheck.onehr') contains (vars.packageselected default &quot;&quot;)]">
+				<choice doc:name="Choice1" doc:id="240abba8-ebcc-49de-b7e8-84afc69ab719">
+					<when expression='#[vars.globalconfigvariable.IntegrationStatus."22" == "On"]' >
+						<choice doc:name="Choice" doc:id="4e992e24-a1ef-4098-a92a-e0b63fc0011b">
+					<when expression="#[false]">
+						<set-payload value='#[%dw 2.0&#10;output application/json&#10;  ns bgo urn:com.workday/coreconnector/outbound/backgroundcheckout&#10;  ---&#10;  {&#10;    bgo#Background_Check_Connector_Outbound: {&#10;      bgo#Header: null,&#10;      bgo#Background_Check_Data: {&#10;        bgo#Background_Check_ID: "BACKGROUND_CHECK_EVENT-6-866",&#10;        bgo#Package_Data: {&#10;          bgo#Package_ID: "BACKGROUND_CHECK_PACKAGE-6-3",&#10;          bgo#Package_Name: "7. One HR: CCS-SCS-IWP+Academic+Employment+Qual Re",&#10;          bgo#Package_Status: null,&#10;          bgo#Results_URL: null,&#10;          bgo#Comments: null,&#10;          bgo#Test_Data: {&#10;            bgo#Test_ID: "INTERPOL_Wanted_Persons_List_Check",&#10;            bgo#Test_Name: "INTERPOL Wanted Persons List Check",&#10;            bgo#Test_Status: null&#10;          },&#10;          bgo#Test_Data: {&#10;            bgo#Test_ID: "UN_Security_Council_Sanctions_List_Check",&#10;            bgo#Test_Name: "UN Security Council Sanctions List Check",&#10;            bgo#Test_Status: null&#10;          },&#10;          bgo#Test_Data: {&#10;            bgo#Test_ID: "Qualitative_reference_verification",&#10;            bgo#Test_Name: "Qualitative reference check",&#10;            bgo#Test_Status: null&#10;          },&#10;          bgo#Test_Data: {&#10;            bgo#Test_ID: "Employment_record_verification",&#10;            bgo#Test_Name: "Employment record verification",&#10;            bgo#Test_Status: null&#10;          },&#10;          bgo#Test_Data: {&#10;            bgo#Test_ID: "Clear_check__scan_security",&#10;            bgo#Test_Name: "ClearCheck",&#10;            bgo#Test_Status: null&#10;          },&#10;          bgo#Test_Data: {&#10;            bgo#Test_ID: "Academic_record_verification",&#10;            bgo#Test_Name: "Academic degree verification",&#10;            bgo#Test_Status: null&#10;          }&#10;        },&#10;        bgo#Requester_Data: {&#10;          bgo#Worker_ID @(bgo#"type": "Employee_ID"): "S202705",&#10;          bgo#First_Name: "Cécile",&#10;          bgo#Middle_Name: null,&#10;          bgo#Last_Name: "MORFIN",&#10;          bgo#Email_Usage_Type: "Work",&#10;          bgo#Email_Address: "morfinc@who.int",&#10;          bgo#Phone_Usage_Type: "Work",&#10;          bgo#Phone_Device_Type: "Mobile",&#10;          bgo#International_Phone_Code: null,&#10;          bgo#Area_Code: null,&#10;          bgo#Phone_Number: null,&#10;          bgo#Phone_Extension: null&#10;        },&#10;        bgo#Recipient_Data: {&#10;          bgo#Recipient_ID @(bgo#"type": "Candidate_ID"): "C907",&#10;          bgo#First_Name: "Snow",&#10;          bgo#Last_Name: "White",&#10;          bgo#Address_Line_Data: {&#10;            bgo#Address_Line: null&#10;          },&#10;          bgo#City: "Geneva",&#10;          bgo#Country_Code: "CHE",&#10;          bgo#Country_Region: null,&#10;          bgo#Postal_Code: null,&#10;          bgo#Email_Address: "snow_white@yopmail.com",&#10;          bgo#Phone_Number: "791231234",&#10;          bgo#Status_Data: {&#10;            bgo#Do_Not_Hire: "0",&#10;            bgo#Withdrawn: "0"&#10;          },&#10;          bgo#Job_Application_Data: {&#10;            bgo#Job_Applied_To_Data: {&#10;              bgo#Job_Application_ID: "JOB_APPLICATION-6-24531",&#10;              bgo#Job_Requisition_ID: "JR - 2024 - 1872",&#10;              bgo#Job_Application_Date: "2024-10-01T08:39:49.498-07:00",&#10;              bgo#Stage_ID: "REVIEW",&#10;              bgo#Workflow_Step_ID: "JOB_APPLICATION_DEFAULT_DEFINITION_STEP_A_REVIEW_ACTION_2",&#10;              bgo#Disposition_ID: null,&#10;              bgo#Status_Timestamp: "2024-10-01T08:39:49.498-07:00",&#10;              bgo#Added_By_Worker_ID: null,&#10;              bgo#Personal_Information_Data: {&#10;                bgo#Hispanic_or_Latino: null&#10;              }&#10;            },&#10;            bgo#Resume_Data: {&#10;              bgo#Summary: null,&#10;              bgo#Experience_Data: {&#10;                bgo#Company_ID: null,&#10;                bgo#Company_Name: "ABC",&#10;                bgo#Title: "Technical Lead",&#10;                bgo#Location: "Geneva",&#10;                bgo#Start_Month: "12",&#10;                bgo#Start_Year: "2020",&#10;                bgo#End_Month: "0",&#10;                bgo#End_Year: "0",&#10;                bgo#Currently_Work_Here: "1",&#10;                bgo#Description: "Tech Lead"&#10;              },&#10;              bgo#Education_Data: {&#10;                bgo#School_ID: "IAU-019587",&#10;                bgo#School_Name: "Switzerland - University of Geneva",&#10;                bgo#Field_Of_Study: "WHO_Field_of_Study_Architecture &amp; Planning",&#10;                bgo#Degree: "First_university_degree",&#10;                bgo#First_Year_Attended: "2016",&#10;                bgo#Last_Year_Attended: "2020",&#10;                bgo#Grade_Average: null,&#10;                bgo#Is_Highest_Level_of_Education: null&#10;              }&#10;            }&#10;          },&#10;          bgo#Job_Application_Data: {&#10;            bgo#Job_Applied_To_Data: {&#10;              bgo#Job_Application_ID: "JOB_APPLICATION-6-24533",&#10;              bgo#Job_Requisition_ID: "JR - 2024 - 1874",&#10;              bgo#Job_Application_Date: "2024-10-03T02:20:59.419-07:00",&#10;              bgo#Stage_ID: "REVIEW",&#10;              bgo#Workflow_Step_ID: "JOB_APPLICATION_DEFAULT_DEFINITION_STEP_A_REVIEW_ACTION_2",&#10;              bgo#Disposition_ID: null,&#10;              bgo#Status_Timestamp: "2024-10-03T02:20:59.419-07:00",&#10;              bgo#Added_By_Worker_ID: null,&#10;              bgo#Personal_Information_Data: {&#10;                bgo#Hispanic_or_Latino: null&#10;              }&#10;            },&#10;            bgo#Resume_Data: {&#10;              bgo#Summary: null,&#10;              bgo#Experience_Data: {&#10;                bgo#Company_ID: null,&#10;                bgo#Company_Name: "ABC",&#10;                bgo#Title: "Technical Lead",&#10;                bgo#Location: "Geneva",&#10;                bgo#Start_Month: "12",&#10;                bgo#Start_Year: "2020",&#10;                bgo#End_Month: "0",&#10;                bgo#End_Year: "0",&#10;                bgo#Currently_Work_Here: "1",&#10;                bgo#Description: "Tech Lead"&#10;              },&#10;              bgo#Education_Data: {&#10;                bgo#School_ID: "IAU-019587",&#10;                bgo#School_Name: "Switzerland - University of Geneva",&#10;                bgo#Field_Of_Study: "WHO_Field_of_Study_Architecture &amp; Planning",&#10;                bgo#Degree: "First_university_degree",&#10;                bgo#First_Year_Attended: "2016",&#10;                bgo#Last_Year_Attended: "2020",&#10;                bgo#Grade_Average: null,&#10;                bgo#Is_Highest_Level_of_Education: null&#10;              }&#10;            }&#10;          }&#10;        },&#10;        bgo#Submission_Date: "2024-10-03-07:00",&#10;        bgo#Workflow_State_ID: "In Progress",&#10;        bgo#Job_Requisition_Data: {&#10;          bgo#Job_Requisition_ID: "JR - 2024 - 1874",&#10;          bgo#Job_Requisition_Status: "OPEN",&#10;          bgo#Job_Posting_Title: "Head (Business Relationship Management)",&#10;          bgo#Supervisory_Organization: "10840",&#10;          bgo#Recruiting_Start_Date: "2024-09-26-07:00",&#10;          bgo#Target_Hire_Date: "2024-10-01-07:00",&#10;          bgo#Target_End_Date: "2025-09-30-07:00",&#10;          bgo#Scheduled_Weekly_Hours: "40",&#10;          bgo#Job_Profile: "STF_101597",&#10;          bgo#Worker_Type: "EE",&#10;          bgo#Worker_Sub_Type: "IP",&#10;          bgo#Primary_Location: "LOC_HQ_CHE_GE020_1",&#10;          bgo#Additional_Locations: null,&#10;          bgo#Time_Type: "Full_time",&#10;          bgo#Additional_Data: {&#10;            bgo#Job_Opening_ID: "20241874",&#10;            bgo#Primary_Recruiter: "Cécile MORFIN (S202705)",&#10;            bgo#Requesting_Agency_Company: "WHO World Health Organization",&#10;            bgo#Recruiting_Agency: null,&#10;            bgo#Primary_Recruiter_Email: "morfinc@who.int",&#10;            bgo#Primary_Recruiter_Sup_Org: "HQ/TAM Talent Acquisition and Management Team6",&#10;            bgo#RV_Team: "OneHR",&#10;            bgo#Education_Section: "Y",&#10;            bgo#SchoolEmail: "dummy@fake-email.com",&#10;            bgo#Job_Posting_Title: "Head (Business Relationship Management)",&#10;            bgo#Job_Grade: "P5",&#10;            bgo#Job_Description: null,&#10;            bgo#Additional_Job_Description: null,&#10;            bgo#NoSupervisorContactOption: "ADV",&#10;            bgo#Job_Type: "1",&#10;            bgo#Job_Requistion_Department: "HQ/BOS",&#10;            bgo#Duty_Station: "Geneva",&#10;            bgo#Duty_Station_and_Country: "Geneva, Switzerland",&#10;            bgo#Target_Hire_Date_Formatted: "2024-10-01"&#10;          }&#10;        },&#10;        bgo#Additional_Data: {&#10;          bgo#EmployerEmail: "dummy@fake-email.com",&#10;          bgo#"Pre-Hire_date_of_birth": "1974-12-24",&#10;          bgo#SupervisorEmail: "dummy@fake-email.com",&#10;          bgo#"Pre-Hire_nationality": "CHE",&#10;          bgo#RequestQualCheck: "N",&#10;          bgo#"Pre-Hire_marital_status": null,&#10;          bgo#"Pre-Hire_gender": "Female",&#10;          bgo#OneHR: "OneHR",&#10;          bgo#Candidate_Highest_Education: "Switzerland - University of Geneva",&#10;          bgo#Candidate_Highest_Education_ID: "IAU-019587",&#10;          bgo#Candidate_Highest_Education_Degree: "First_universtiy_degree",&#10;          bgo#Candidate_Highest_Education_Last_Year_Attended: "2020"&#10;        }&#10;      }&#10;    }&#10;  }]' doc:name="Sample Payload" doc:id="e8cac57a-45e6-4437-a0c5-be8806247c11" />
+					</when>
+				</choice>
+						<logger level="INFO" doc:name="Logger" doc:id="bf3b1a47-5798-4e43-ad8b-2bb8427824bd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow backgroundIdentifycheckstoperformed: backgroundcheck package. vars.packageselected=&quot; ++ (vars.packageselected default &quot;&quot;) &#10;}]" />
+						<flow-ref doc:name="Background check flow reference" doc:id="36b7fc20-43e4-473e-8e09-a40053acae48" name="backgroundCheckSub_Flow" />
+					</when>
+					<otherwise>
+						<raise-error doc:name="INT22 disabled" doc:id="70ce7c71-84d5-49af-82c7-2f8510f6abba" type="ANY" description="INT22 disabled" />
+					</otherwise>
+				</choice>
+			</when>
+			<otherwise >
+		<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="130140b6-416b-40f9-b501-5b86715923f6" variableName="emailAttachment" />
+				<set-variable value='#["payload.txt"]' doc:name="attachmentName" doc:id="99eb984e-c02e-4e8e-88be-82c8d966fcc4" variableName="attachmentName" />
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [Int22-141] Background check [Error]&quot;]" doc:name="emailSubject error support" doc:id="d24266ea-27f8-43f9-b7ce-200c22e60ab2" variableName="emailSubject" />
+		<set-variable value="${email.backgroundCheck.fromaddressimtsupport}" doc:name="emailFromAddress" doc:id="f1836151-3cda-47a0-9f8b-924c3d103670" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.OneHrNotificationToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="eed0346f-355d-4145-af47-3b96609565e4" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="367fdbce-a039-4aa8-9796-dafbe9787ec1" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="emailContentdetails" ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	notificationcategory: "Error",
+	IntegrationID: "22-141",
+	IntegrationAction: "",
+	Messageinfo: "The package does not exist",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+Package selected: " ++ (vars.packageselected default "") ++ "<br>",
+	filename: "/eapi-bms-wd-hq/implementation/src/main/mule/backgroundcheck/backgroundCheck.xml",
+	MessageUniqueId: "4718ae3e-ea73-4931-bf20-e9719d6f4a62"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="167b10a8-11a0-4ea1-8f1e-f86f033a71a3" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="57ecd2f3-b278-4054-b86b-0d4f301b5a37" name="sendEmail" />
+				<raise-error doc:name="Raise error" doc:id="6ee18529-234e-4648-ba36-b51020fedd1a" type="ANY" description="Package not supported"/>
+			</otherwise>
+		</choice>
+	</flow>
+	<sub-flow name="backgroundCheckSub_Flow" doc:id="5728fc1a-09e2-493c-abf2-65d1bffaa404" >
+		<logger level="INFO" doc:name="Start subflow backgroundCheck" doc:id="b7e84593-2a55-4bdf-9c3e-95a4151c4b15" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start subflow backgroundCheck from eapi-bms-wd&quot; &#10;}]" />
+		<http:request method="POST" doc:name="POST PAPI-BMS-CORE -HQ /onehr" doc:id="9409e7cd-b3bb-4006-a00d-a77cbca4e089" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.backgroundCheck.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End subflow backgroundCheck" doc:id="d6b61ba3-24c0-476f-af46-453ceab0fe0b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End subflow backgroundCheck from eapi-bms-wd&quot; &#10;}]" />
+	</sub-flow>
+
+
+	
+</mule>

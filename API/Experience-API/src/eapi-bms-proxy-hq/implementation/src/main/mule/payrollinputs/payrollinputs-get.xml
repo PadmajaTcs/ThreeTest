@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="payrollinputs-get" doc:id="9fb506b9-f242-439e-bf45-16ffb0c45685" >
+		<logger level="INFO" doc:name="Start Payroll Inputs" doc:id="453b9820-402e-4533-973d-678af667562e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start payroll inputs&quot; &#10;}]" />
+		<try doc:name="Try" doc:id="91b67fdc-c349-4e47-ab14-12103e7dd1b0">
+			<ee:transform doc:name="set parameters" doc:id="7b1dd4bd-78cf-4811-8def-7df54524ffd3">
+				<ee:message />
+				<ee:variables>
+					<ee:set-variable variableName="asOfEffectiveDate"><![CDATA[%dw 2.0
+import * from dw::Runtime
+output application/json
+fun validateDate(d) = if (d == d as Date {format: "yyyy-MM-dd"} as String {format: "yyyy-MM-dd"} ) d else fail("Invalid date") 
+---
+if(!isEmpty(vars.eventQueryParams.asOfEffectiveDate)) validateDate(vars.eventQueryParams.asOfEffectiveDate) else null]]></ee:set-variable>
+					<ee:set-variable variableName="startDate" ><![CDATA[%dw 2.0
+import * from dw::Runtime
+output application/java
+fun validateDate(d) = if (d == d as Date {format: "yyyy-MM-dd"} as String {format: "yyyy-MM-dd"} ) d else fail("Invalid date") 
+---
+if(!isEmpty(vars.eventQueryParams.startDate)) validateDate(vars.eventQueryParams.startDate) else null]]></ee:set-variable>
+					<ee:set-variable variableName="endDate" ><![CDATA[%dw 2.0
+import * from dw::Runtime
+output application/java
+fun validateDate(d) = if (d == d as Date {format: "yyyy-MM-dd"} as String {format: "yyyy-MM-dd"} ) d else fail("Invalid date") 
+---
+if(!isEmpty(vars.eventQueryParams.endDate)) validateDate(vars.eventQueryParams.endDate) else null]]></ee:set-variable>
+					<ee:set-variable variableName="asOfEntryDatetime" ><![CDATA[%dw 2.0
+import * from dw::Runtime
+output application/json
+fun validateDate(d) = if (d == d as Date {format: "yyyy-MM-dd"} as String {format: "yyyy-MM-dd"} ) d else fail("Invalid date") 
+---
+if(!isEmpty(vars.eventQueryParams.asOfEntryDatetime)) validateDate(vars.eventQueryParams.asOfEntryDatetime) else null]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+			<error-handler>
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="c2467722-b075-45cf-9254-bdb5432027b3">
+					<raise-error doc:name="Raise error" doc:id="44be95dd-a0d2-4112-8eff-19620cf462f9" type="WD:INVALID_DATE_FORMAT" description="Invalid date format" />
+				</on-error-propagate>
+			</error-handler>
+		</try>
+		<http:request method="GET" doc:name="Call PAPI Payroll Inputs" doc:id="57eadd16-6a64-4a56-962b-88a065d7d4d8" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.payrollinputs.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id',
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmsproxy.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmsproxy.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{	
+	("piid" : vars.piid) if (vars.piid != null),
+	("employeeId" : vars.eventQueryParams.employeeId) if (vars.eventQueryParams.employeeId != null),
+	("deduction" : vars.eventQueryParams.deduction) if (vars.eventQueryParams.deduction != null),
+	("earning" : vars.eventQueryParams.earning) if (vars.eventQueryParams.earning != null),
+	("startDate" : vars.startDate) if (vars.startDate != null),
+	("endDate" : vars.endDate) if (vars.endDate != null),
+	("openEnded" : vars.eventQueryParams.openEnded) if (vars.eventQueryParams.openEnded != null),
+	("asOfEffectiveDate" : vars.asOfEffectiveDate) if (vars.asOfEffectiveDate != null),
+	("asOfEntryDatetime" : vars.asOfEntryDatetime) if (vars.asOfEntryDatetime != null),
+	("page" : vars.eventQueryParams.page) if (vars.eventQueryParams.page != null),
+	("count" : vars.eventQueryParams.count) if (vars.eventQueryParams.count != null)
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Payroll Inputs" doc:id="24034733-dc90-4ad2-8c49-31729187ce31" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End payroll inputs&quot; &#10;}]" />
+		<error-handler >
+			<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="c0982874-4b38-428c-897a-7929081bd595" type="WD:INVALID_DATE_FORMAT" >
+				<ee:transform doc:name="Set error message" doc:id="04553848-98f7-42db-b9a6-aeac84c521ee" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "code": 400,
+    "errorType": "WD:INVALID_DATE_FORMAT",
+    "message": "Invalid date format",
+    "correlationId": correlationId,
+    "timestamp": now(),
+    "detail": "Invalid date format. Expected date format: yyyy-MM-dd"
+}]]></ee:set-payload>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="httpStatus" ><![CDATA[400]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</on-error-continue>
+		</error-handler>
+	</flow>
+</mule>

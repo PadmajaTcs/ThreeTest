@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd">
+	<sub-flow name="fundscheck-with-trid" doc:id="f3fe884b-97e1-4a9b-9290-a8cbd24d50fa" >
+		<flow-ref doc:name="sapi sapconcur get travelrequest expenses" doc:id="5e58b80e-13fb-4475-80e0-556abed8909e" name="request-sapi-sapconcur-get-travelrequest-expenses" target="travelRequestExpenses"/>
+						<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;((flatten((vars.travelRequestExpenses filter (!(["LODNG", "AIRFR", "01069"] contains $.expenseType.id))).allocations)) groupBy ($.custom2.code ++ "-" ++ $.custom3.code ++ "-" ++ $.custom4.code)) mapObject ((value, key, index) -&gt; (key): sum(value.approvedAmount.value))]' doc:name="travel request pta" doc:id="7f36ed7a-564a-410f-a702-3e0e6e1314b9" variableName="travelRequestPTA"/>
+						<flow-ref doc:name="expensereport to pta" doc:id="9d00a31a-dfdf-4e6e-b114-4f8daf17f3ee" name="expensereport-to-pta"/>
+						<set-variable value="#[vars.expenseReport.approvedAmount.currencyCode[0]]" doc:name="currency code" doc:id="125c8e30-36f2-4ca7-ae71-647fc2c0aef2" variableName="currencyCode"/>
+						<flow-ref doc:name="get expenditure org" doc:id="4e39d8b5-35c5-4f5f-a3a3-ce8a387aecc7" name="get-spend-user-listid" />
+						<set-variable value="#[(vars.report.customData filter ($.id == 'custom8'))[0].value]" doc:name="list id" doc:id="b5c09ebb-29ed-4d67-891d-06a608b5d525" variableName="listId" />
+						<flow-ref doc:name="sapi sapconcur get listitem details" doc:id="6f0b861d-da61-4acf-b86e-73853bc0920e" name="request-sapi-sapconcur-get-listitem-details"/>
+						<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;if([&quot;Duty Travel&quot;, &quot;Conference Staff Travel&quot;] contains payload.shortCode) &quot;518-Travel&quot; &#10;else if(payload.shortCode == 'Study Visit')  &quot;516-Fellowships, GEA&quot;&#10;else &quot;503-Staff Costs: Supplementary&quot;]" doc:name="expenditure type" doc:id="88641398-6415-4b0c-ae2a-200ef3789739" variableName="expenditureType" />
+						<ee:transform doc:name="funds check request" doc:id="db5227a5-1117-4e55-8a89-7d47e8351def">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable resource="dwl/mapping/concurExpenseReports/pexv1_fundcheck_tr.dwl" variableName="fundCheckRequestPayload" />
+							</ee:variables>
+						</ee:transform>
+	</sub-flow>
+	<sub-flow name="fundscheck-no-trid" doc:id="56b25f96-2fab-49fc-8367-552b56cae031" >
+		<flow-ref doc:name="expensereport to pta" doc:id="62a5ba0c-5da7-4cd7-93e6-4e47843b68f2" name="expensereport-to-pta"/>
+						<set-variable value="#[vars.expenseReport.approvedAmount.currencyCode[0]]" doc:name="currency code" doc:id="27d98f89-779e-476a-8594-9059261b98d4" variableName="currencyCode"/>
+						<flow-ref doc:name="get expenditure org" doc:id="2ea4bc71-96ef-4e52-982f-9734006dc6bb" name="get-spend-user-listid" />
+						<set-variable value="#[(vars.report.customData filter ($.id == 'custom8'))[0].value]" doc:name="list id" doc:id="7517b7b0-2eda-44bd-a2fc-b60f7a79548b" variableName="listId" />
+						<flow-ref doc:name="sapi sapconcur get listitem details" doc:id="cc092d0f-e43e-497b-a702-9f7721c23167" name="request-sapi-sapconcur-get-listitem-details"/>
+						<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;if([&quot;Duty Travel&quot;, &quot;Conference Staff Travel&quot;] contains payload.shortCode) &quot;518-Travel&quot; &#10;else if(payload.shortCode == 'Study Visit')  &quot;516-Fellowships, GEA&quot;&#10;else &quot;503-Staff Costs: Supplementary&quot;]" doc:name="expenditure type" doc:id="502f4c5e-1338-4e05-9285-e148353714aa" variableName="expenditureType"/>
+						<ee:transform doc:name="funds check request" doc:id="ad3f6fdd-689c-41e6-9bab-09a3b825ef58">
+							<ee:message>
+							</ee:message>
+							<ee:variables>
+								<ee:set-variable resource="dwl/mapping/concurExpenseReports/pexv1_fundcheck_notr.dwl" variableName="fundCheckRequestPayload" />
+							</ee:variables>
+						</ee:transform>
+	</sub-flow>
+	<sub-flow name="expensereport-to-pta" doc:id="58a0213c-ac42-4d2a-ba1a-5a4d634b73da" >
+		<logger level="INFO" doc:name="start logger" doc:id="9dd81655-37a2-4412-ab8f-17ea68cc6c75" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start expense report to pta flow&quot;&#10;}]" />
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	id: vars.expenseReportId,&#10;	userId: vars.userId,&#10;	action: "expenses"&#10;}]' doc:name="query params" doc:id="4e5d04ad-a372-40af-8185-d8c7aa26ddc0" variableName="queryParams" />
+		<flow-ref doc:name="get concur report details" doc:id="a03109ff-a1f7-4db7-bc3d-abd0d56f31cb" name="request-sapi-sapconcur-get-report-details" target="expenseReport"/>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;(vars.expenseReport filter (!((["LODNG", "AIRFR", "01069"] contains $.expenseType.id)) and $.paymentType.code == "CASH" and $.isPersonalExpense == false)).expenseId]' doc:name="expense ids" doc:id="e8e80f82-9b50-4e83-a292-c34184afb611" variableName="expenseIds"/>
+		<set-variable value="#[[]]" doc:name="consolidated payload" doc:id="1e34dd1a-fb2a-489c-b87f-08169396d76b" variableName="consPayload"/>
+		<foreach doc:name="for each expense id" doc:id="e25a0adf-c6b6-4f90-8fa4-3bdafb9fca23" collection="#[vars.expenseIds]">
+			<set-variable value='#[output application/java&#10;---&#10;{&#10;	id: vars.expenseReportId,&#10;	userId: vars.userId,&#10;	expenseId: payload,&#10;	action: "allocations"&#10;}]' doc:name="query params" doc:id="6bd4d876-9890-42fa-9246-bd7f9481c49b" variableName="queryParams" />
+			<flow-ref doc:name="get concur report details" doc:id="5ffe0f6e-ac0f-4f9a-b6a4-51342b125ea0" name="request-sapi-sapconcur-get-report-details" />
+			<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;payload map ((item, index) -&gt;{&#10;    allocationId: (item.customData filter($.id == "custom4")).value[0],&#10;    approvedAmount: item.approvedAmount.value&#10;} )]' doc:name="allocations" doc:id="3a0d2065-18b3-4b0a-848c-a55caee1ed98" variableName="allocations"/>
+			<foreach doc:name="for each allocation id" doc:id="9a93de12-87d1-4266-be5c-c90bb386cf87" collection="#[vars.allocations]">
+				<set-variable value="#[payload]" doc:name="input payload" doc:id="443c524f-51f2-401d-8d39-a0ef4237dc14" variableName="inputPayload"/>
+				<set-variable value="#[payload.allocationId]" doc:name="list id" doc:id="bdc143be-7db0-42bb-9bbd-addc682be5b5" variableName="listId"/>
+				<flow-ref doc:name="sapi sapconcur get listitem details" doc:id="d50877ef-2a96-490e-9a34-91f0f254bb72" name="request-sapi-sapconcur-get-listitem-details"/>
+				<ee:transform doc:name="append pta details to allocations" doc:id="67d3a27f-a8f4-4513-9f16-5fde826d9920" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.inputPayload ++ {
+    project: (payload.code splitBy "-")[1],
+    task: (payload.code splitBy "-")[2],
+    award: (payload.code splitBy "-")[3]
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;vars.consPayload + payload]" doc:name="consolidated payload" doc:id="124730bf-a19e-437d-a69b-03f5b07c4df5" variableName="consPayload"/>
+			</foreach>
+		</foreach>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;var pta = vars.consPayload groupBy ($.project ++ "-" ++ $.task ++ "-" ++ $.award)&#10;---&#10;pta mapObject ((value, key, index) -&gt; (key) : sum(value.approvedAmount))]' doc:name="expenses pta" doc:id="03a9ecf8-87e4-4aaa-ab66-841e7bd90a27" variableName="expensesPTA"/>
+		<logger level="INFO" doc:name="end logger" doc:id="7da4cf49-c5ef-4f4b-a22c-cdc49000703a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End expense report to pta flow&quot;&#10;}]" />
+	</sub-flow>
+	<sub-flow name="get-spend-user-listid" doc:id="193ca05c-46b7-4019-bc8f-92086ddc8380" >
+		<logger level="INFO" doc:name="start logger" doc:id="4649f229-ab7a-4099-9344-6a9f8db3691e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start get spend user call to sapi sap&quot;&#10;}]"/>
+		<set-variable value="#[vars.userId]" doc:name="user id" doc:id="8bd93134-762c-4116-b561-f1fa56ec2e86" variableName="userId"/>
+		<flow-ref doc:name="sapi sapconcur get spenduser" doc:id="c8dc189f-24dc-48ab-85cf-843326875e7c" name="request-sapi-sapconcur-get-spenduser" target="listId" targetValue="#[((payload.&quot;urn:ietf:params:scim:schemas:extension:spend:2.0:User&quot;.customData filter($.id  == 'orgunit3')) [0]).syncGuid]"/>
+		<flow-ref doc:name="sapi sapconcur get listitem details" doc:id="54330ce5-09db-4f50-95b8-896c8c2ba2c9" target="expenditureOrg" targetValue='#[payload.value]' name="request-sapi-sapconcur-get-listitem-details"/>
+		<logger level="INFO" doc:name="end logger" doc:id="a6765134-3dbd-4d6d-a5de-d3b9b9dd29bb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End get spend user call to sapi sap&quot;&#10;}]"/>
+	</sub-flow>
+	<sub-flow name="get-threshold" doc:id="4fd9d47f-3b96-4f3a-8cb8-7931e046a1f9" >
+		<logger level="INFO" doc:name="start logger" doc:id="3cedefcb-22e8-4c55-9fbc-1bb2c26718e3" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start get threshold call to sapi sap&quot;&#10;}]" />
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	id: vars.expenseReportId,&#10;	userId: vars.userId,&#10;	action: "exceptions"&#10;}]' doc:name="query params" doc:id="d4b2d2b2-f7d7-416a-93ca-0fe404fa8ec9" variableName="queryParams" />
+		<flow-ref doc:name="get concur threshold details" doc:id="e9236fe6-0890-4a82-9ff8-b7e15e940dfb" name="request-sapi-sapconcur-get-report-details"/>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;!isEmpty(payload filter ((item, index) -&gt; item.exceptionCode == "THRESHOL" ))]' doc:name="threshold" doc:id="39f062f8-20d8-4710-a73b-2af221ae8fcb" variableName="threshold"/>
+		<logger level="INFO" doc:name="end logger" doc:id="82a012a5-166f-4baa-a9cc-112cb765e141" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End get threshold call to sapi sap&quot;&#10;}]" />
+	</sub-flow>
+</mule>

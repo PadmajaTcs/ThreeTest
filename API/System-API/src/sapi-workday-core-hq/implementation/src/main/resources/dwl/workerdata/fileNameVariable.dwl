@@ -1,0 +1,4 @@
+%dw 2.0
+output application/java
+---
+payload.Envelope.Body.Get_Integration_Events_Response.Response_Data.Integration_Event.Integration_Event_Data.Integration_Service_Generated_Sequence_Data.Integration_Sequencer_Generated_Sequence_Data.Sequenced_Value

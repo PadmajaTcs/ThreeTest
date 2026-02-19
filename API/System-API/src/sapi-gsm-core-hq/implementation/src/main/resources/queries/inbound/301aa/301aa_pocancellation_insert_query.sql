@@ -1,0 +1,6 @@
+INSERT INTO XXTRL_TR_CANCEL_IB_STG 
+(BATCH_ID, 
+CREATED_ON) 
+VALUES 
+(:batch_id, 
+to_date(:created_on, 'DD-MON-YYYY HH24:MI:SS'))

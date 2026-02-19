@@ -1,0 +1,763 @@
+<?xml version="1.0"?>
+<mule xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto" xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:email="http://www.mulesoft.org/schema/mule/email" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:workday="http://www.mulesoft.org/schema/mule/workday" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/workday http://www.mulesoft.org/schema/mule/workday/current/mule-workday.xsd   http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd">
+  <!-- <http:request-config name="HTTP_Request_configuration" doc:name="HTTP Request configuration" doc:id="0958e1f3-cfd6-47ea-8aad-0b8e3cd77d53" basePath="https://wd3-impl-services1.workday.com/ccx/service/who7/Financial_Management/v39.0">
+		<http:request-connection>
+			<http:authentication >
+				<http:basic-authentication username="${workday.journal.config.user}" password="${secure::workday.journal.password}" />
+			</http:authentication>
+		</http:request-connection>
+	</http:request-config>
+	<http:request-config name="HTTP_Request_Journal_Configuration" doc:name="HTTP Request configuration" doc:id="baf1b663-93d9-4a1e-b533-6f847e20e11c" basePath="${workday.journal.config.basePath}" responseTimeout="${workday.timeout}">
+		<http:request-connection protocol="HTTPS" host="${workday.journal.config.host}" port="${workday.journal.config.port}">
+		</http:request-connection>
+	</http:request-config> -->
+  <!-- [STUDIO:"journals-SFTP"]<flow name="journals-SFTP" doc:id="c0b01115-badf-4060-a8c0-5079dfffc1ec" >
+		<sftp:listener doc:name="On New or Updated File" doc:id="5475cc52-727a-47a6-aaab-4500fe5ebaa9" config-ref="SFTP_Config" directory="${workday.journal.sftp.directorypath}" timeBetweenSizeCheckUnit="SECONDS" recursive="false" timeBetweenSizeCheck="10">
+<scheduling-strategy >
+<fixed-frequency frequency="64" timeUnit="SECONDS" />
+</scheduling-strategy>
+<sftp:matcher filenamePattern="${sftp.listener.onoff}csv" regularFiles="REQUIRE"/>
+</sftp:listener>
+		<logger level="INFO" doc:name="INT32 will be decom, I have already commented the sFTP listener" doc:id="e197eaab-6593-45ee-83ca-0aa39bcf2894" />
+		<ee:transform doc:name="Read Global property and set a variable" doc:id="77c4a378-089e-4cbf-95d6-a5bad5d23a88">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Build info to be loged in Azure Table INT32" doc:id="023ed835-dcda-4f1d-9722-a20ae300953d">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20241007 - jerome carton - added INT32
+ */
+&#45;&#45;-
+{
+	"intid": "INT41",
+	"action": "Generic journals",
+	"status": "File detected on sFTP",
+	"logpayload": false,
+	"file": "//sapi-workday-core-hq/src/main/mule/journal/journal-get.xml",
+	"message": "Start Event on file detected on sftp://${workday.journal.sftp.hostname}/${workday.journal.sftp.directorypath}, file is " ++ (attributes.fileName default "")
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Add record in Azure Table" doc:id="ff9da09b-c0ba-4505-8c03-cbb6375a05ee" name="azurestorageFlow" />
+		<logger level="INFO" doc:name="Start Mapping CSV" doc:id="a126976a-01df-4fb5-b410-a30ed6cf6532" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Mapping CSV&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Transform CSV to JSON" doc:id="865dc974-444f-4646-a4ed-9e2747ea6bf1" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+/*
+* Transform the CSV file to JSON Output
+* 2023-09-14 + Dario Diaz + Transform the CSV file to JSON Output
+*/
+&#45;&#45;-
+
+payload map (item, index) -> {
+
+
+"journal":
+
+    {
+
+    "CompanyReference":item.CompanyReference,
+     "Currency":item.Currency,
+    "LedgerType":item.LedgerType,
+    "AccountingDate":item.AccountingDate,
+    "JournalSource": item.JournalSource
+},
+"lines":
+{
+    "LedgerAccountReference": item.LedgerAccountReference,
+    "WTProject":item.WTProject,
+    "WTOrganizationReference": item.WTOrganizationReference,
+    "WTGrant":item.WTGrant,
+    "WTSpendCategory":item.WTSpendCategory,
+    "WTRegionReference": item.WTRegionReference,
+    "DebitAmount":item.DebitAmount,
+    "CreditAmount":item.CreditAmount,
+    "CurrencyReference":item.CurrencyReference,
+    "Memo":item.Memo,
+    "ExternalReference":item.ExternalReference,
+    "BudgetDate":item.BudgetDate
+    
+}
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Mapping Only Actual Ledger Type" doc:id="1736e4c0-88a1-49fb-b73f-ea879bd8e769">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+* Check the Actuals Ledger Type
+* 2023-09-14 + Dario Diaz + Check the Actuals Ledger Type
+*/
+&#45;&#45;-
+(payload map (() -> if (not ($.. contains "Actuals")) "" else $ )) - ""&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Journal Source" doc:id="3d7780c7-b0b2-4f0c-bddb-596eeb4a255e" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="journal" ><![CDATA[%dw 2.0
+output application/json
+/*
+*  Map the journal object
+* 2023-09-14 + Dario Diaz + Map the journal object
+*/
+&#45;&#45;-
+    "journal":{
+    "CompanyReference": payload.journal[0&#93;.CompanyReference,
+    "Currency": payload.journal[0&#93;.Currency,
+    "LedgerType": payload.journal[0&#93;.LedgerType,
+    "AccountingDate": payload.journal[0&#93;.AccountingDate,
+    "JournalSource": payload.journal[0&#93;.JournalSource
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Lines Source" doc:id="8c58523c-5459-4ffb-8998-538d412366c5" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="lines" ><![CDATA[%dw 2.0
+output application/json skipNullOn = "everywhere"
+/*
+*  Create an array of line objects
+* 2023-09-14 + Dario Diaz + Create an array of line objects
+*/
+&#45;&#45;-
+lines: flatten(payload.lines)&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Mapping CSV" doc:id="81f2ba67-2433-43e5-af39-6d3013a00e49" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Mapping CSV&quot; &#10;}&#93;" />
+		<flow-ref doc:name="Journal_Flow_Principal" doc:id="2fbb3e13-9a2f-4cc3-818c-2b0640e6ca92" name="Journal_Flow_Principal"/>
+		<flow-ref doc:name="Request Email" doc:id="309c3deb-a63b-4f9b-9ff7-303ed7c0aa20" name="requestEmail"/>
+		<flow-ref doc:name="Flow Reference Send Email" doc:id="8cc53fcd-d7db-4166-8268-c92dc13d4c05" name="sendEmail"/>
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"Journal_Flow_Principal"]<sub-flow name="Journal_Flow_Principal" doc:id="d9a51dde-0be3-4369-938f-65f53ab61e04" >
+		<flow-ref doc:name="Transform JSON" doc:id="cfb5b5bc-3286-4d44-85f8-8c11c03a56e2" name="TransformJSON"/>
+		<flow-ref doc:name="Save Variables" doc:id="83a2c431-f2fd-41d3-9311-052e783aa62a" name="saveVariables"/>
+		<logger level="INFO" doc:name="Start Mapping JSON to XML" doc:id="c55a8d8e-780a-4193-9b25-eb38b1e0b786" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Mapping JSON to XML&quot; &#10;}&#93;" />
+		<ee:transform doc:name="JSON to XML" doc:id="6d2d19ec-1a1d-42ae-b2be-cf4144e7f42f">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="finalXML" ><![CDATA[%dw 2.0
+output application/xml
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns xsd http://www.w3.org/2001/XMLSchema
+ns bsvc urn:com.workday/bsvc
+ns wd urn:com.workday/bsvc
+var payload1 = payload[0&#93;
+/*
+*  Mapping JSON to XML Final to do the final request
+* 2023-09-14 + Dario Diaz + Mapping JSON to XML Final to do the final request
+*/
+&#45;&#45;-
+env#Envelope @("xmlns:xsd":xsd,"xmlns:wsse":wsse): {
+    env#Header: {
+        wsse#Security @("env:mustUnderstand":"1") : {
+            wsse#UsernameToken: {
+                wsse#Username : (vars.user),
+                wsse#Password @("Type" : "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText"): (vars.password)
+            }
+        }
+    },
+    env#Body: {
+        wd#Submit_Accounting_Journal_Request @("wd:Add_Only":"true","wd:version":"v39.0") : {
+            
+                    bsvc#Business_Process_Parameters:
+                    wd#Auto_Complete:(true),
+                    bsvc#Accounting_Journal_Data:{
+                    wd#Submit:(true),
+                    wd#Round_Ledger_Amounts:(true),
+                    wd#Company_Reference:{
+                    wd#ID @("wd:type" : "Company_Reference_ID"): (payload1.journal.CompanyReference default "")
+                    },
+                    wd#Currency_Reference:{
+                    wd#ID @("wd:type" : "Currency_ID"): (payload1.journal.Currency default "")
+                    },
+                    wd#Ledger_Type_Reference:{
+                    wd#ID @("wd:type" : "Ledger_Type_ID"): (payload1.journal.LedgerType default "")
+                    },
+                    wd#Accounting_Date:(payload1.journal.AccountingDate default "")  
+                    ,
+                    wd#Journal_Source_Reference:{
+                    wd#ID @("wd:type" : "Journal_Source_ID"): (payload1.journal.JournalSource default "")
+                    },
+
+                    bsvc#Journal_Entry_Line_Replacement_Data: (payload1.lines map (item, index) ->({
+                         wd#Line_Order:(index + 1),
+                         wd#Ledger_Account_Reference:{
+                    wd#ID @("wd:type" : "Ledger_Account_ID","wd:parent_id" : "WHO_Child","wd:parent_type" : "Account_Set_ID"): (item.LedgerAccountReference default "")
+                    },
+                         wd#Worktags_Reference:{
+                    wd#ID @("wd:type" : "Project_ID"): (item.WTProject default "")
+                    },
+                         wd#Worktags_Reference:{
+                    wd#ID @("wd:type" : "Organization_Reference_ID"): (item.WTOrganizationReference default "")
+                    },
+                         wd#Worktags_Reference:{
+                    wd#ID @("wd:type" : "Grant_ID"): (item.WTGrant default "")
+                    },
+                         wd#Worktags_Reference:{
+                    wd#ID @("wd:type" : "Spend_Category_ID"): (item.WTSpendCategory default "")
+                    },wd#Worktags_Reference:{
+                    wd#ID @("wd:type" : "Region_Reference_ID"): (item.WTRegionReference default "")
+                    },
+                     wd#Debit_Amount:(item.DebitAmount),
+                     wd#Credit_Amount:(item.CreditAmount), 
+                     wd#Currency_Reference:{
+                    wd#ID @("wd:type" : "Currency_ID"): (item.CurrencyReference default "")
+                    },
+                     wd#Memo:(item.Memo), 
+                     wd#External_Reference_ID:(item.ExternalReference),
+                     wd#Budget_Date:(item.BudgetDate)
+                    })),
+                    wd#Accounting_Journal_Intercompany_Sub_Process:{
+                         wd#Business_Sub_Process_Parameters:{
+                         wd#Auto_Complete:(true)
+                    }
+                }
+
+                    
+            }    
+
+        }
+    }
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Mapping JSON to XML" doc:id="6bf3d893-a730-4620-93f7-268f56edd8fb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Mapping JSON to XML&quot; &#10;}&#93;" />
+		<logger level="INFO" doc:name="Start Validation Company" doc:id="03ad2909-a193-48d9-a4ad-099d935b59aa" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Validation Company&quot; &#10;}&#93;" />
+				<set-variable value="#[now()&#93;" doc:name="Calculate duration time - start" doc:id="e0c825e4-7338-4852-b8a7-aac67852fe83" variableName="calculateduration_startTime" />
+		<flow-ref doc:name="Validation_Company" doc:id="baeb82dd-3d5d-46ad-9f04-ee01462928cd" name="Validation_Company"/>
+<logger level="INFO" doc:name="End Validation Company" doc:id="8c54575c-785d-4db8-9ea1-9ee3c02bd476" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Validation Company&quot; &#10;}&#93;" />
+		<logger level="INFO" doc:name="Start Validation Journal" doc:id="bedf6718-eb8a-4e62-a3fb-07fa30c76f54" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Validation Journal&quot; &#10;}&#93;" />
+		<flow-ref doc:name="Validation_Journal_Source" doc:id="27d07a69-f4d9-4599-a9f1-c379013c3df8" name="Validation_Journal_Source"/>
+		<logger level="INFO" doc:name="End Validation Journal" doc:id="40fad731-eabd-4fb3-949d-f714eb66d4c8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Validation Journal&quot; &#10;}&#93;" />
+		<logger level="INFO" doc:name="Start Validation Ledger Account" doc:id="ff38bc4f-1e09-4f25-b5bf-f4e5cfbc2e49" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Validation Ledger Account&quot; &#10;}&#93;" />
+		<flow-ref doc:name="Validation Ledger Account" doc:id="5b9fbbdd-6225-4810-85ba-5c07e36073c7" name="Validation_Ledger_Account"/>
+		<logger level="INFO" doc:name="End Validation Ledger Account" doc:id="db4138b0-4b75-4b0f-b384-0332e82a4d85" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Validation Ledger Account&quot; &#10;}&#93;" />
+		<logger level="INFO" doc:name="Start Request Final" doc:id="44658458-29a5-4c00-b2e8-fad9ea805807" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Request Final&quot; &#10;}&#93;" />
+		<http:request method="POST" doc:name="Request Final" doc:id="1b259246-1a6a-49b6-8217-bfcb76fdce90" config-ref="HTTP_Request_Journal_Configuration" path="${workday.empty.path}" >
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.finalXML&#93;&#93;&#93;></http:body>
+		</http:request>
+		<ee:transform doc:name="Transform XML to JSON" doc:id="902c025f-97e1-4249-9b4e-c0d21665e8e0" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload.Envelope.Body&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-payload value="#[%dw 2.0&#10;import utilities::tenant&#10;output application/json&#10;/*&#10;* Transform the Aggregated Response&#10;* 2024-03-14 - Leonardo Fernandes - Map the payload to final output&#10;*/&#10;&#45;&#45;-&#10;utilities::tenant::tenantImpl (Mule::p('workday.journal.config.basePath'),1,vars.calculateduration_startTime default now(), payload)&#93;" doc:name="Final Payload" doc:id="da65dab6-e3b1-41a8-852c-882d2e4a3b0c" />
+		<logger level="INFO" doc:name="End Request Final" doc:id="a4643633-08c4-402f-aa0b-13c2f1170586" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Request Final&quot; &#10;}&#93;" />
+		<logger level="INFO" doc:name="Send Results" doc:id="c04ef7c9-7f5f-4c3f-b6fd-81430882dc58" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Send Results&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"Journal_Flow_Manual"]<sub-flow name="Journal_Flow_Manual" doc:id="284eab11-d65e-475b-bf04-6d6b69fd0e6e">
+		<set-payload value="#[payload&#93;" doc:name="json" doc:id="7b699a1a-6188-4c54-b0e8-1055fa9fcd1f" />
+		<logger level="INFO" doc:name="Start Mapping JSON Manual" doc:id="5dc6d302-77b7-4b48-870d-ca095f6cadcb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Mapping JSON Manual&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Mapping Lines Objects" doc:id="3715fc12-968a-4a4a-a574-abfc1bc72c30" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="lines" ><![CDATA[%dw 2.0
+output application/json
+import * from  dw::core::Strings
+/*
+*  Create an array of line objects
+* 2023-09-14 + Dario Diaz + Create an array of line objects
+*/
+&#45;&#45;-
+
+lines:
+payload.lines map (line) -> {
+    (line mapObject (value, key) -> {
+        (LedgerAccountReference: value) if(key as String == 'ledgerAccountReference'),
+         (WTProject: value) if(key as String == 'wtProject'),
+         (WTOrganizationReference: value) if(key as String == 'wtOrganizationReference'),
+         (WTGrant: value) if(key as String == 'wtGrant'),
+         (WTSpendCategory: value) if(key as String == 'wtSpendCategory'),
+         (WTRegionReference: value) if(key as String == 'wtRegionReference'),
+         (DebitAmount: value) if(key as String == 'debitAmount'),
+         (CreditAmount: value) if(key as String == 'creditAmount'),
+         (CurrencyReference: value) if(key as String == 'currencyReference'),
+         (Memo: value) if(key as String == 'memo'),
+         (ExternalReference: value) if(key as String == 'externalReference'),
+         (BudgetDate: value) if(key as String == 'budgetDate')
+    })
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Mapping Journal Object" doc:id="10f3f946-bb21-41a5-aae6-e93a61c02780" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="journal" ><![CDATA[%dw 2.0
+output application/json
+/*
+*  Map the journal object
+* 2023-09-14 + Dario Diaz + Map the journal object
+*/
+&#45;&#45;-
+"journal":{
+"CompanyReference": payload.journal.companyReference,
+      "Currency":  payload.journal.currency,
+      "LedgerType":  payload.journal.ledgerType,
+      "AccountingDate":  payload.journal.accountingDate,
+      "JournalSource":  payload.journal.journalSource
+}&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Mapping JSON Manual" doc:id="bb8f9e5b-37cf-42ec-99c2-453e83782f6b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Mapping JSON Manual&quot; &#10;}&#93;" />
+		<flow-ref doc:name="Flow Reference" doc:id="86c720e4-89d5-47e5-8fd9-56fb02d8fa35" name="Journal_Flow_Principal" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"TransformJSON"]<sub-flow name="TransformJSON" doc:id="4011ff3b-88f7-4a83-85a3-812cf074c4bf" >
+		<logger level="INFO" doc:name="Start Transform JSON" doc:id="7a050944-e93a-4db1-9673-c22477e198bd" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Transform JSON&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Clean Empty Fields Journals" doc:id="2706eef4-b824-4ddc-a8c8-0ee24ee05e33">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="cleanJournal" ><![CDATA[%dw 2.0
+output application/json
+fun treeFilter(value: Any, predicate: (value:Any) -> Boolean) =
+    value  match {
+            case object is Object ->  do {
+               object mapObject ((value, key, index) -> 
+                    (key): treeFilter(value, predicate)
+                )
+                filterObject ((value, key, index) -> predicate(value))
+            }
+            case array is Array -> do {
+                    array map ((item, index) -> treeFilter(item, predicate))
+                                         filter ((item, index) -> predicate(item))                 
+            }
+            else -> $
+    }
+/*
+*  Clean Empty Fields of Journal
+* 2023-09-14 + Dario Diaz + Clean Empty Fields of Journal
+*/
+&#45;&#45;-
+vars.journal treeFilter ((value) -> 
+    value match {
+        case v is Array| Object | Null | "" -> !isEmpty(v)
+        else -> true
+    }
+)&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+<ee:transform doc:name="Clean Empty Fields Lines" doc:id="51a035fb-ef8a-4c82-abd1-e6ec3585d912">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="cleanLines" ><![CDATA[%dw 2.0
+output application/json
+fun treeFilter(value: Any, predicate: (value:Any) -> Boolean) =
+    value  match {
+            case object is Object ->  do {
+               object mapObject ((value, key, index) -> 
+                    (key): treeFilter(value, predicate)
+                )
+                filterObject ((value, key, index) -> predicate(value))
+            }
+            case array is Array -> do {
+                    array map ((item, index) -> treeFilter(item, predicate))
+                                         filter ((item, index) -> predicate(item))                 
+            }
+            else -> $
+    }
+/*
+*  Clean Empty Fields of Lines
+* 2023-09-14 + Dario Diaz + Clean Empty Fields of Lines
+*/
+&#45;&#45;-
+vars.lines treeFilter ((value) -> 
+    value match {
+        case v is Array| Object | Null | "" -> !isEmpty(v)
+        else -> true
+    }
+)&#93;&#93;></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<ee:transform doc:name="Check Credit and Debit Fields" doc:id="9bf343e6-d6e6-4355-b874-47bca5154005">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+/*
+* Check if both parameters exist in the same array of lines and if they do, delete that array.
+* 2023-09-14 + Dario Diaz + Check if both parameters exist in the same array of lines and if they do, delete that array.
+*/
+&#45;&#45;-
+"lines":
+vars.cleanLines.lines filter !(($.DebitAmount != null )and ($.CreditAmount != null))&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Validation_Defined_Credit_or_Debit" doc:id="54b513d7-48c4-4455-89d0-feef8da63d70" name="Validation_Defined_Credit_or_Debit" />
+		<flow-ref doc:name="Validation Date" doc:id="18584dd5-4e82-404f-854b-79a4db5ef001" name="Validation_Date" />
+		<ee:transform doc:name="Mapping All Lines Objects" doc:id="8bd97da2-4549-4ae3-85b5-45b27d568564">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/java
+/*
+* Join to complete the whole object
+* 2023-09-14 + Dario Diaz + Join to complete the whole object
+*/
+&#45;&#45;-
+[
+vars.cleanJournal ++ vars.cleanLines
+&#93;&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Transform JSON" doc:id="167c5fe7-3686-48ba-aeec-92a4539dd82c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Transform JSON&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"saveVariables"]<sub-flow name="saveVariables" doc:id="fea564e2-f24f-458c-9730-0543491db1d1" >
+		<set-variable value="#[payload[0&#93;.lines.LedgerAccountReference[0&#93;&#93;" doc:name="Ledger Account Variable" doc:id="b585e7b1-da77-4949-9a22-86cf815ea77e" variableName="ledger" />
+		<set-variable value="#[payload[0&#93;.journal.CompanyReference&#93;" doc:name="Company Reference" doc:id="7ec4cacf-02c5-4752-b05b-60f2e194b59d" variableName="companyReference" />
+		<set-variable value="#[payload[0&#93;.journal.JournalSource&#93;" doc:name="Journal Source" doc:id="e0b91bbe-6b7a-4e27-8128-7be0359f4654" variableName="journalSource" />
+		<set-variable doc:name="User" doc:id="afd77c79-2d19-4798-ad4d-f723c8f2b52a" variableName="user" value="${workday.journal.config.username}" />
+		<set-variable value="${secure::workday.journal.password}" doc:name="Password" doc:id="2c928d79-516f-43ff-80d8-a494a7cb696f" variableName="password" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"Validation_Company"]<sub-flow name="Validation_Company" doc:id="2c226e4d-2aab-4a09-8a12-5a4e021c3205" >
+		<logger level="INFO" doc:name="Start Transform body XML Company" doc:id="5245f873-853d-4b6b-abf0-991714990cb1" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Transform body XML Company&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Transform Body XML" doc:id="73003245-d180-4e7f-be5f-47e59db80b77">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+output application/xml
+/*
+*  Generate the correct xml structure to insert it correctly in the body of the call.
+* 2023-09-14 + Dario Diaz + Generate the correct xml structure to insert it correctly in the body of the call.
+*/
+&#45;&#45;-
+
+{
+env#Envelope @("xmlns:xsd": "http://www.w3.org/2001/XMLSchema", "xmlns:wsse": "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"): 
+{
+"env:Header" @("env:mustUnderstand": "1"): {
+wsse#Security @("env:mustUnderstand": "1"): {
+"wsse:UsernameToken": {
+"wsse:Username": vars.user,
+"wsse:Password" @("Type": "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText"): vars.password
+        }
+    }
+},
+"env:Body": {
+    wd#Get_Company_Organizations_Request @("wd:version":"v40.0") : {
+        wd#Request_References : {
+        wd#Company_Reference @("wd:Descriptor":"string") :{
+                    wd#ID @("wd:type" : "Company_Reference_ID"): (vars.companyReference)
+                    }
+        }
+    }
+
+
+}
+
+}
+
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Transform Company Text" doc:id="0b4430aa-bde1-4352-aba4-160c145aee70">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output text/plain
+/*
+*  Transform Company Text
+* 2023-09-14 + Dario Diaz + Transform Company Text
+*/
+&#45;&#45;-
+write(payload,"application/xml")&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Transform body XML Company" doc:id="edbbb248-b221-4d91-a9b8-3646c4795d76" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Transform body XML Company&quot; &#10;}&#93;" />
+		<try doc:name="Try" doc:id="aa8fb037-36f1-4465-86ff-409f48cbc847" >
+			<logger level="INFO" doc:name="Start Request Validate Company" doc:id="a2f7db63-9d1e-4b1e-86f4-0736d1b485a2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Request Validate Company&quot; &#10;}&#93;" />
+			<http:request method="POST" doc:name="Request To Validate Company" doc:id="6452244c-9aca-4f01-a11c-05348012ad80" config-ref="HTTP_Request_Journal_Configuration" path="${workday.empty.path}">
+				<reconnect count="3" />
+				</http:request>
+			<logger level="INFO" doc:name="End Request Validate Company" doc:id="05bcfea8-cccd-4d66-b6c2-ef82b8ec2587" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Request Validate Company&quot; &#10;}&#93;" />
+			<error-handler >
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="b290286b-42e8-45e9-b43b-19aaad9ec750" >
+					<ee:transform doc:name="Transform Message" doc:id="cbdf5513-c07c-410f-939a-e43e82a8fa0a" >
+						<ee:message >
+							<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+    error:"The Company Reference ID doesn´t exits"
+}&#93;&#93;></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+					<raise-error doc:name="Company error" doc:id="f58665b3-d974-4113-9572-18b5bc143903" type="ANY" description="#[payload&#93;" />
+				</on-error-propagate>
+			</error-handler>
+		</try>
+		<set-variable value="#[output application/java&#10;&#45;&#45;-&#10;payload.Envelope.Body.Get_Company_Organizations_Response.Response_Data.Company_Organization.Company_Reference.ID&#93;" doc:name="Set Variable" doc:id="805c19e6-4fc7-4c3c-bdf2-a71c968be813" variableName="id"/>
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"Validation_Journal_Source"]<sub-flow name="Validation_Journal_Source" doc:id="d4846bde-5c0e-4723-bb1e-25ef58b12198" >
+		<logger level="INFO" doc:name="Start Transform body XML Journal" doc:id="1ecb8c91-926d-4683-9343-73144a079fd8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Transform body XML Journal&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Transform Body XML" doc:id="6c179f6f-55da-4ebe-9961-12b025e9e153" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+ns env http://schemas.xmlsoap.org/soap/envelope/
+ns wsse http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd
+ns wd urn:com.workday/bsvc
+output application/xml
+/*
+*  Generate the correct xml structure to insert it correctly in the body of the call.
+* 2023-09-14 + Dario Diaz + Generate the correct xml structure to insert it correctly in the body of the call.
+*/
+&#45;&#45;-
+
+{
+env#Envelope @("xmlns:xsd": "http://www.w3.org/2001/XMLSchema", "xmlns:wsse": "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"): 
+{
+"env:Header" @("env:mustUnderstand": "1"): {
+wsse#Security @("env:mustUnderstand": "1"): {
+"wsse:UsernameToken": {
+"wsse:Username": vars.user,
+"wsse:Password" @("Type": "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText"): vars.password
+        }
+    }
+},
+"env:Body": {
+    wd#Get_Journal_Sources_Request @("wd:version":"v40.0") : {
+        wd#Request_References : {
+        wd#Journal_Source_Reference @("wd:Descriptor":"string") :{
+                    wd#ID @("wd:type" : "Journal_Source_ID"): (vars.journalSource)
+                    }
+        }
+    }
+
+
+}
+
+}
+
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Transform Journal Text" doc:id="ea05dbc5-34cf-43c5-844e-fa780db8d9e4" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output text/plain
+/*
+*  Transform Journal Text
+* 2023-09-14 + Dario Diaz + Transform Journal Text
+*/
+&#45;&#45;-
+write(payload,"application/xml")&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Transform body XML Journal" doc:id="a971c49c-93be-434c-b251-82f093be4c32" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Transform body XML Journal&quot; &#10;}&#93;" />
+		<try doc:name="Try" doc:id="e1099716-d28f-4b05-bfac-48818517b634" >
+			<logger level="INFO" doc:name="Start Request Validate Journal" doc:id="cb4968a1-a775-4f85-aa92-be948ed7e3da" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Request Validate Journal&quot; &#10;}&#93;" />
+			<http:request method="POST" doc:name="Request To Validate Journal Source" doc:id="f6f2c6f4-ce7d-4ad0-b493-a5b50c79ef73" config-ref="HTTP_Request_Journal_Configuration" path="${workday.empty.path}" >
+				<reconnect count="3" />
+			</http:request>
+			<logger level="INFO" doc:name="End Request Validate Journal" doc:id="d718850b-6827-419e-8663-20bca8a3fc75" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Request Validate Journal&quot; &#10;}&#93;" />
+			<error-handler >
+				<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="3c53887b-14ac-4d0b-870d-bdceea11c422" >
+					<ee:transform doc:name="Transform Message" doc:id="ea36cce5-91a7-4074-8495-84df693a86b9" >
+						<ee:message >
+							<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+    error:"The Journal Reference ID doesn´t exits"
+}&#93;&#93;></ee:set-payload>
+						</ee:message>
+					</ee:transform>
+					<raise-error doc:name="Journal error" doc:id="968bdc85-0b53-4d52-9a72-00b5123b3d10" type="ANY" description="#[payload&#93;" />
+				</on-error-propagate>
+			</error-handler>
+		</try>
+		<set-variable value="#[output application/java&#10;&#45;&#45;-&#10;payload.Envelope.Body.Get_Journal_Sources_Response.Response_Data.Journal_Source.Journal_Source_Reference.ID&#93;" doc:name="Set Variable" doc:id="c5d5f603-1b83-44ac-aebf-76a50832491b" variableName="id" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"Validation_Ledger_Account"]<sub-flow name="Validation_Ledger_Account" doc:id="ec7427d2-be06-4ab6-89f6-2beb5f5170bb" >
+		<logger level="INFO" doc:name="Start Request Ledger Accounts" doc:id="efe55a90-1d77-458e-abe8-ef1937a43f81" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Request Ledger Accounts&quot; &#10;}&#93;" />
+		<http:request method="GET" doc:name="Request Ledger Accounts" doc:id="ed7330cc-f7d4-426c-a5d2-eb8a6152f325" config-ref="HTTP_Request_configuration_Ledger_Accounts" path="${workday.empty.path}" >
+			<reconnect count="3" />
+			<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"Include_Alternate_Account_Sets" : "0",
+	"format" : "simplexml"
+}&#93;&#93;&#93;></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End Request Ledger Accounts" doc:id="a9f5b288-f82e-4b33-8bab-aba470aa5f0b" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Request Ledger Accounts&quot; &#10;}&#93;" />
+		<logger level="INFO" doc:name="Start Check Ledger Account" doc:id="dee4a1bf-4749-4cf0-ac29-9879480401e5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Check Ledger Account&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Extract IDs Ledger Accounts" doc:id="a5f40bc4-7464-47ba-8e8a-a90a5272b04f" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Strings
+ns wd urn:com.workday.report/INT032_-_Ledger_Accounts
+var prefix = payload.wd#Report_Data.*wd#Report_Entry
+/*
+*  Extract IDs Ledger Accounts
+* 2023-09-14 + Dario Diaz + Extract IDs Ledger Accounts
+*/
+&#45;&#45;-
+
+prefix map{
+
+    "Ledger_Account": substring($.wd#Ledger_Account,0,5)
+
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="Check Ledger Account Exist" doc:id="17131b2f-2a6e-4797-b4d2-cd18644598c6" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/json
+/*
+*  Check Ledger Account Exist
+* 2023-09-14 + Dario Diaz + Check Ledger Account Exist
+*/
+&#45;&#45;-
+
+payload.Ledger_Account contains vars.ledger&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Check Ledger Account" doc:id="7062c420-fed9-4098-867e-894322f8508a" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Check Ledger Account&quot; &#10;}&#93;" />
+		<choice doc:name="Choice" doc:id="6bfa33b3-74a7-42ef-bd31-307fab9439ff" >
+			<when expression="#[payload == 'false'&#93;" >
+				<ee:transform doc:name="Transform Message" doc:id="d84874ea-f04a-484e-9d19-e05fcbda1c0d">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+    error:"The Ledger Account ID doesn´t exits"
+}&#93;&#93;></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<raise-error doc:name="Raise error" doc:id="773e782c-1883-4d9a-a811-daf255992212" type="ANY" description="#[payload&#93;" />
+			</when>
+		</choice>
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"Validation_Defined_Credit_or_Debit"]<flow name="Validation_Defined_Credit_or_Debit" doc:id="09c57d16-2147-4ac4-9842-57c45407ea58" >
+		<set-variable value="NO" doc:name="Error" doc:id="38196920-65f7-49ab-bdbb-39db9e39ae62" variableName="error" />
+		<foreach doc:name="For Each" doc:id="6a1157b2-1052-4873-a1f4-a08b8c67a187" collection="#[payload.lines&#93;">
+			<ee:transform doc:name="Check Parameters" doc:id="905e328e-2be2-403c-80a3-6c50498e15e9">
+				<ee:message>
+					<ee:set-payload><![CDATA[%dw 2.0
+output text/plain
+/*
+*  Check if one of the two parameters exists for each array lines
+* 2023-09-14 + Dario Diaz + Check if one of the two parameters exists for each array lines
+*/
+&#45;&#45;-
+
+if (payload.DebitAmount == null and payload.CreditAmount == null)
+"YES"
+else "NO"&#93;&#93;></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+			<set-variable value='#[%dw 2.0&#10;output text/plain&#10;var x = vars.error&#10;&#45;&#45;-&#10;&#10;if (payload == "YES")&#10;"YES"&#10;else x&#93;' doc:name="Error" doc:id="d789ca60-42ce-48a8-8d58-1a315a10aa86" variableName="error" />
+		</foreach>
+		<choice doc:name="Choice" doc:id="55061535-4a58-410e-96ce-df36563d4900">
+			<when expression="#[vars.error == 'YES'&#93;">
+        <ee:transform doc:name="Transform Message" doc:id="02e70fce-010a-4fe2-83bd-3fe647f3bdd1">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+    error:"We need almost one parameter between Credit Amount or Debit Amount"
+}&#93;&#93;></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<raise-error doc:name="Raise error" doc:id="aca4c1c9-c4c4-425b-8977-3849e3dbc2de" type="ANY" description="#[payload&#93;" />
+			</when>
+		</choice>
+	</flow> [STUDIO] -->
+  <!-- [STUDIO:"requestEmail"]<sub-flow name="requestEmail" doc:id="8415bf8a-4790-4bd3-8fff-fc43cb0c6c86" >
+		<set-variable doc:name="emailSubject" doc:id="3e6414cb-6953-42c0-af6a-d7f7003d202b" variableName="emailSubject" value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;&#93; [SUP&#93; [Int#&quot; ++ (vars.integrationname default &quot;&quot;) ++ &quot;: &quot; ++ (vars.processname default &quot;&quot;) ++ &quot;&#93; [Informative&#93;&quot;&#93;"/>
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')&#93;" doc:name="emailToAddress" doc:id="6575fd59-abb0-419a-a836-f008543c87af" variableName="emailToAddress" />
+		<set-variable value="${email.receipt.fromaddress}" doc:name="emailFromAddress" doc:id="de942259-f79d-4596-ad21-4fcc34728933" variableName="emailFromAddress" />
+		<set-variable value="payload.txt" doc:name="attachmentName" doc:id="d7bc95b5-940a-40e8-8673-920c0b786629" variableName="attachmentName"/>
+		<set-variable value="#[vars.savepayloadforemail&#93;" doc:name="emailAttachment" doc:id="b2d4ffdf-9876-4f06-8231-a8b65a4db0fa" variableName="emailAttachment"/>
+		<set-variable value='#["002e2bd0-9ee7-446f-ac15-f79998a6c3b1"&#93;' doc:name="messageUnique" doc:id="ff33de38-54a5-42ae-b37a-edbcbab22a44" variableName="messageUnique"/>
+		<logger level="INFO" doc:name="Start Transform Email body" doc:id="6218198d-6718-49eb-9724-fb935bbf1179" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Transform Email body&quot; &#10;}&#93;" />
+		<ee:transform doc:name="Prepare email body" doc:id="55df16b7-0cd2-419d-a0b9-63accf59ef38">
+			<ee:message>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/PrepareEmail.dwl" variableName="emailContentDetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="05cfd1fd-88ea-497e-8e38-36975b320e9a" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/CreateEmail.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Transform Email body" doc:id="5aabc4fc-d507-4336-95b8-829c5fc30fbb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Transform Email body&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+  <!-- [STUDIO:"Validation_Date"]<flow name="Validation_Date" doc:id="6cec14b3-bc95-4eeb-9056-af50ad000ac4" >
+		<set-variable value="NO" doc:name="ErrorDate" doc:id="9444f5f7-cbb3-49ae-87db-b6ff85d87f97" variableName="errorDate" />
+		<set-variable value="#[vars.cleanJournal.journal.AccountingDate&#93;" doc:name="accountingDate" doc:id="b53b5046-08a1-4cf2-9463-9df31694b8b7" variableName="accountingDate" />
+		<ee:transform doc:name="Transform Message" doc:id="8f6c91c4-0903-4b3e-b63d-91ce61115393" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+vars.accountingDate matches(/\d{4}-\d{2}-\d{2}/)&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<set-variable value='#[%dw 2.0&#10;output text/plain&#10;var x = vars.errorDate&#10;&#45;&#45;-&#10;&#10;if (payload == false)&#10;"YES"&#10;else x&#93;' doc:name="ErrorDate" doc:id="6988d39b-f194-47fc-965c-9de9efe43f77" variableName="errorDate" />
+		<set-variable value="#[vars.cleanLines.lines.BudgetDate&#93;" doc:name="budgetDate" doc:id="e1cd687d-a528-4ec4-b8b4-51fcce6c22d9" variableName="budgetDate" />
+		<foreach doc:name="For Each" doc:id="26e1cd1a-ac34-48fb-a6e2-df76774edacd" collection="#[vars.budgetDate&#93;" >
+			<ee:transform doc:name="Check Parameters" doc:id="dd03a50a-04da-41f3-90d9-60b65bea3874" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+output text/plain
+/*
+*  Check if one of the two parameters exists for each array lines
+* 2023-09-14 + Dario Diaz + Check if one of the two parameters exists for each array lines
+*/
+&#45;&#45;-
+
+payload matches(/\d{4}-\d{2}-\d{2}/)&#93;&#93;></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+			<set-variable value='#[%dw 2.0&#10;output text/plain&#10;var x = vars.errorDate&#10;&#45;&#45;-&#10;&#10;if (payload == false)&#10;"YES"&#10;else x&#93;' doc:name="ErrorDate" doc:id="c643cba7-b59e-4ae2-8499-c4b538c391b4" variableName="errorDate" />
+		</foreach>
+		<choice doc:name="Choice" doc:id="cfaaaadc-5037-4e33-9d41-6ed6461e1256" >
+			<when expression="#[vars.errorDate == 'YES'&#93;" >
+				<ee:transform doc:name="Transform Message" doc:id="3fcfed84-a4fd-449c-b411-4e4ef8f7a098">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+    error:"Is not a valid date. Expected [yyyy-MM-dd&#93;"
+}&#93;&#93;></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<raise-error doc:name="Raise error" doc:id="05d72cc7-a6cf-4f6d-ade7-c1750e133019" type="ANY" description="#[payload&#93;" />
+			</when>
+		</choice>
+	</flow> [STUDIO] -->
+</mule>

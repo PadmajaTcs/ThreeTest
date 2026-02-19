@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:batch="http://www.mulesoft.org/schema/mule/batch" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	 xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd">
+	<sub-flow name="syncGradedEmergencies-Flow" doc:id="3bc9f643-dac0-42bc-a5b4-8338bf55f1bd" >
+		<logger level="INFO" doc:name="start sync of ems2 to sap" doc:id="79113a0c-4831-409e-972c-fcc98b426e98" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start sync of ems2 to sap&quot; &#10;}]" />
+		<flow-ref doc:name="call to ems2" doc:id="7d4cda50-8b77-45aa-aec8-bedc41f71665" name="retrieve-gradedemergencies-from-ems2-flow"/>
+		<flow-ref doc:name="post last execution time" doc:id="a46165eb-5818-452f-aa03-a64dd9fb1e39" name="insertLastExecutionTime-Flow" />
+		<choice doc:name="is Empty?" doc:id="8b763887-f474-40fa-856e-00ea5ec5c939" >
+			<when expression="#[!isEmpty(vars.ems2Response)]">
+				<flow-ref doc:name="Upsert-flow" doc:id="1c94a823-cccc-4929-a738-beee489f27d0" name="syncGradedEmergenciesWithSAP" />
+				<set-variable value='#[%dw 2.0&#10;output application/csv quoteValues=true,header=true,separator=","&#10;---&#10;vars.acc]' doc:name="emailAttachment" doc:id="f529cd77-0369-4690-b731-aea9c08d4fd5" variableName="emailAttachment" />
+				<set-variable value='#["INT-352-report.csv"]' doc:name="attachmentName" doc:id="f5241830-e109-4f3f-b4fc-9447e39a80e2" variableName="attachmentName" />
+				<flow-ref doc:name="sendEmail" doc:id="85a1dab2-fe73-4218-8d79-6d19d30f49a1" name="sync-gradedEmergencies-emailFlow" />
+				<logger level="INFO" doc:name="end sync of ems2sap" doc:id="d6eb1b7f-9244-4749-a6e2-4e0e4d68d1fa" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end sync of ems2sap&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="message" doc:id="7ff61b5e-d532-4d43-9591-e6939f16c744" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"message": "There is no graded emergencies available in ems2 for the specified date" ++ "-" ++ vars.lastruntime
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value='#[%dw 2.0&#10;output application/csv quoteValues=true,header=true,separator=","&#10;---&#10;payload]' doc:name="emailAttachment" doc:id="1ba93598-1978-475d-8285-d8e2db221b75" variableName="emailAttachment" />
+				<set-variable value='#["INT-352-report.csv"]' doc:name="attachmentName" doc:id="6a330c1b-d0f6-44c9-b56a-204a1446e1ef" variableName="attachmentName" />
+				<flow-ref doc:name="sendEmail" doc:id="32081ce1-6318-4ca6-8bf0-ba327473f001" name="sync-gradedEmergencies-emailFlow" />
+				<logger level="INFO" doc:name="data returned by EMS2 is empty" doc:id="6a9d6df2-0151-42bf-8cfd-cfa6516ee3cd" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of the job since data returned by EMS2 for the specified date is empty&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+	</sub-flow>
+	<sub-flow name="retrieve-gradedemergencies-from-ems2-flow" doc:id="4c0a0885-8518-47dd-8916-4932803bc20d" >
+		<choice doc:name="Choice" doc:id="9c98a56e-41c7-4fa8-b309-0e0f5cf775ce" >
+			<when expression='#[attributes.queryParams.syncAll == "true"]'>
+				<ee:transform doc:name="get All" doc:id="1d59d9f0-3855-4593-9614-fce05bbc31fd" >
+					<ee:message >
+						<ee:set-payload resource="dwl/mapping/gradedEmergencies/getAll.dwl" />
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="execution_time" ><![CDATA[%dw 2.0
+output application/json
+---
+now() as String]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<flow-ref doc:name="Get last execution time" doc:id="735d78ec-ecdd-4e21-b5e3-381a91c40523" name="retrieveLastExecutionTime-flow" />
+				<ee:transform doc:name="Get difference" doc:id="03ff9909-8628-4a6b-8c56-3baed6ca9301">
+			<ee:message>
+						<ee:set-payload resource="dwl/mapping/gradedEmergencies/getDiff.dwl" />
+			</ee:message>
+			<ee:variables>
+			</ee:variables>
+		</ee:transform>
+			</otherwise>
+		</choice>
+		<set-variable value="#[now() as String]" doc:name="execution_time" doc:id="27d92746-cb04-42c9-b1da-debc90e93026" variableName="execution_time"/>
+		<http:request method="POST" doc:name="Request  to sapi retrieve graded emergencies" doc:id="b95fcb80-c808-4c89-9f5d-895390b32a86" config-ref="HTTP_Request_configuration_SAPI_EXTSYS" path="${sapi.extsys.resources.ems2.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+	
+}]]]></http:headers>
+		</http:request>
+		<ee:transform doc:name="ems2 response" doc:id="f6d63493-e600-4775-b92c-f12b5eb0c6bc" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="ems2Response" ><![CDATA[%dw 2.0
+output application/json
+---
+(read(payload)).data.occurrencehistorys map{
+    "WID": $.id,
+    "occurencename": $.occurrencename,
+    "iscurrent": $.iscurrent
+}]]></ee:set-variable>
+				<ee:set-variable resource="dwl/mapping/gradedEmergencies/lastruntime.dwl" variableName="updateLastRuntime" />
+				<ee:set-variable variableName="dataForOne" ><![CDATA[%dw 2.0
+output application/json
+---
+(read(payload)).data.occurrencehistorys]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="retrieveLastExecutionTime-flow" doc:id="7ebef38d-fe72-46c5-8023-472ef538e90a" >
+		<http:request method="GET" doc:name="Request to object store to retrieve last run time" doc:id="3bf3599d-adc1-4a99-a7f7-5656fb5318dd" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": Mule::p('objecstoretypes.gradedEmergencies.getTime.action'),
+    "objecttype": Mule::p('objecstoretypes.gradedEmergencies.getTime.type')
+}]]]></http:query-params>
+		</http:request>
+		<ee:transform doc:name="objectStore response" doc:id="80793752-0ead-4f2f-958b-b2e7f00c816c" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/lastUpdateRun.dwl" variableName="lastruntime" />
+			</ee:variables>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="insertLastExecutionTime-Flow" doc:id="2a49f5b3-d29a-4b0c-bc9c-5b42ecb39eb7" >
+		<http:request method="POST" doc:name="Request to object store to update the last runtime" doc:id="2a4a1666-3796-4ac2-b422-7467787a6741" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.updateLastRuntime]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+	</sub-flow>
+	<flow name="sync-gradedEmergencies-emailFlow" doc:id="199a017c-dcf2-404f-b26c-e9f7396608f5" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [gradedEmergencies] [Int# 352] [&quot; ++ (if((sizeOf(vars.acc filter ($.status == &quot;error&quot;)) default 0) &gt; 0) &quot;Warning&quot; else &quot;Success&quot;) ++ &quot;]&quot;]" doc:name="emailSubject" doc:id="04d7c9b0-00fb-4f83-866b-63eb0337853e" variableName="emailSubject" />
+		<set-variable value="${email.syncgradedemergencies.fromaddress}" doc:name="emailFromAddress" doc:id="26363e9f-9127-4581-85e3-cf418f58ad1a" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.SAP.syncGradedEmergenciesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="7b3d8107-de12-4c8b-a28c-d11e935f15f2" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="40cef524-6eb3-4baf-8b4d-281afb9ea47e">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/mapping/gradedEmergencies/SuccessEmail.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="dcf85975-7c99-47d5-84d3-ab511cb32218" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="52f54333-f66f-48c0-a55d-0ca29e779688" name="sendEmail" />
+	</flow>
+	<flow name="syncGradedEmergenciesWithSAP" doc:id="830d3c0a-2905-48a1-aeb0-ddb0a8b4b59a" >
+		<set-variable value="#[[]]" doc:name="acc" doc:id="bdd017a2-b93b-46be-80dd-43b8a1285b11" variableName="acc"/>
+		<foreach doc:name="For Each" doc:id="d4251959-24c7-407f-816c-edebdc5c508a" collection="#[vars.ems2Response]">
+			<choice doc:name="Choice" doc:id="603e2f54-4b62-45e4-878a-4462cb07631f">
+				<when expression="#[payload.iscurrent == 1]">
+					<ee:transform doc:name="mapping for sap upsert" doc:id="12f3e04d-637d-45f4-bf37-0ffbf5f7411f">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/gradedEmergencies/upsertMapping.dwl" />
+			</ee:message>
+		</ee:transform>
+					<http:request method="POST" doc:name="Request papi-bms to upsert record" doc:id="1a261df4-cb33-4955-88e6-8420092a6ffe" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${sapconcur.postRecord.path}">
+			<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+				</when>
+				<otherwise>
+					<ee:transform doc:name="mapping for sap delete" doc:id="41684277-96cd-4601-afc3-82da9f12eac9">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "sourceId": payload.WID default "",
+    "typeObject": p('syncgradedemergencies.typeObject')
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+					<http:request method="POST" doc:name="Delete record from sap" doc:id="d8abfdbf-4fb4-46e3-ade7-dfd7dff56ca9" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${sapconcur.deleteRecord.path}">
+						<reconnect count="3" />
+						<http:headers><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+					</http:request>
+				</otherwise>
+			</choice>
+			<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[payload] ++ vars.acc]" doc:name="accumulate response" doc:id="b8066311-dfbf-464f-ab38-d07cdbca5613" variableName="acc" />
+		</foreach>
+	</flow>
+</mule>

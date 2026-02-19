@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<flow name="sql-updateFlow" doc:id="a79f9bcf-6bef-48a7-8573-3f3d9382d825" >
+		<logger level="INFO" doc:name="Start Flow" doc:id="aa96b05e-29f3-4933-8671-7dc95a12a110" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;sql-updateFlow starts&quot; default &quot;&quot; &#10;}]" />
+		<ee:transform doc:name="set event variables" doc:id="dc7f55a1-e305-4d15-9769-2875bb7e412f">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="intId"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/java
+---
+substringAfter(vars.eventQueryParams.data, "int")]]></ee:set-variable>
+						<ee:set-variable variableName="batchId"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.batchId default ""]]></ee:set-variable>
+						<ee:set-variable variableName="propertyName"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyName default ""]]></ee:set-variable>
+						<ee:set-variable variableName="propertyValue"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.propertyValue default ""]]></ee:set-variable>
+						<ee:set-variable variableName="transactionName"><![CDATA[%dw 2.0
+output application/java
+---
+vars.eventQueryParams.transactionName default ""]]></ee:set-variable>
+						<ee:set-variable variableName="eventQueryParams"><![CDATA[%dw 2.0
+import * from dw::core::Strings
+output application/java
+---
+vars.eventQueryParams -- {
+	data: vars.eventQueryParams.data
+} ++ {
+	intId: substringAfter(vars.eventQueryParams.data, "int")
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+		<ee:transform doc:name="config details" doc:id="d7a9546f-1257-45a7-a320-27b79bc988ee">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="azureUsername"><![CDATA[%dw 2.0
+output application/json
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.username')) ) Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.username')
+		else 
+		Mule::p('azure.config.' ++ vars.intId ++ '.username')]]></ee:set-variable>
+						<ee:set-variable variableName="azureDatabase"><![CDATA[%dw 2.0
+output application/java
+---
+if ( !isEmpty(Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.database')) ) Mule::p('azure.config.' ++ vars.intId ++ '.' ++ vars.transactionName ++ '.database')
+		else 
+		Mule::p('azure.config.' ++ vars.intId ++ '.database')]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+		<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;if(!isEmpty(vars.transactionName)) readUrl("classpath://dwl/mapping/sqlupdate/" ++ vars.intId ++ "/" ++ vars.intId ++ "_" ++ vars.transactionName ++ "_update_query.dwl", "text/plain")&#10;else readUrl("classpath://dwl/mapping/sqlupdate/" ++ vars.intId ++ "/" ++ vars.intId ++ "_update_query.dwl", "text/plain")]' doc:name="set update query" doc:id="badab4cb-7ab0-4125-8aa0-31400eb0350c" variableName="queryScript" />
+		<ee:dynamic-evaluate doc:name="Dynamic Evaluate" doc:id="a924ce3b-36fc-42ec-af16-4c653b18a740" expression="#[vars.queryScript]" />
+		<logger level="INFO" doc:name="Logger before call sql" doc:id="cd4d9fc1-db4d-4c0e-9ec8-f823d6e8e597" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;Before sql update and check payload&quot; &#10;}]" />
+		<set-variable value='#[if(!isEmpty(vars.transactionName)) vars.intId ++ "." ++ vars.transactionName ++ ".update.bulk" &#10;else vars.intId ++ ".update.bulk"]' doc:name="pattern variable" doc:id="fd4a4dcb-6f08-4658-bd3f-649f83ebf961" variableName="pattern" />
+		<choice doc:name="Choice" doc:id="dbec3950-2480-4a3c-9453-3e1ffca10399" >
+			<when expression='#[p(vars.pattern) == "Y"]'>
+				<db:bulk-update doc:name="Bulk update" doc:id="a9ff9b2e-82e4-4e0d-85da-e841f0293bcd" config-ref="AzureDB_Generic_Config">
+					<db:bulk-input-parameters><![CDATA[#[payload.params]]]></db:bulk-input-parameters>
+					<db:sql><![CDATA[#[payload.query]]]></db:sql>
+				</db:bulk-update>
+			</when>
+			<otherwise >
+				<db:update doc:name="Update" doc:id="518ce1d3-8091-4839-987e-9dc6df48f108" config-ref="AzureDB_Generic_Config">
+					<db:sql ><![CDATA[#[payload.query]]]></db:sql>
+					<db:input-parameters ><![CDATA[#[payload.params]]]></db:input-parameters>
+				</db:update>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="Logger after call sql" doc:id="4ebc2d46-d078-4966-b1bd-d0ed8032e850" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After update sql&quot; &#10;}]" />
+	</flow>
+</mule>

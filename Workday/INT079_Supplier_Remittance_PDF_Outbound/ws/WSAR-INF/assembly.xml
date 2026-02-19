@@ -1,0 +1,360 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2024.11">
+        <cc:workday-in id="StartHere" routes-to="InitParms">
+            <cc:integration-system name="INT 79 Supplier Remittance PDF Outbound">
+        <cloud:attribute-map-service name="INT 79 Supplier Remittance PDF Outbound - Attribute and Map Service - General">
+          <cloud:attribute name="Document Retention">
+            <cloud:type>
+              <cloud:simple-type>number</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Email Server">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Email Port">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Email Server Username">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Email Server Password">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>display-as-password</cloud:display-option>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Disable Email">
+            <cloud:type>
+              <cloud:simple-type>boolean</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="Test Email Override">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+          <cloud:attribute name="From Email Address">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Subject Line">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+            <cloud:display-option>required-for-launch</cloud:display-option>
+          </cloud:attribute>
+          <cloud:attribute name="Email Body">
+            <cloud:type>
+              <cloud:simple-type>text</cloud:simple-type>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:sequence-generator-service name="INT 79 Studio Supplier Remittance PDF Outbound - Sequence Generator Service - Batch Number">
+          <cloud:sequencer>Filename</cloud:sequencer>
+        </cloud:sequence-generator-service>
+        <cloud:report-service name="INT 79 Supplier Remittance PDF Outbound - RS">
+          <cloud:report-alias name="Pymt Lookup"/>
+          <cloud:report-alias name="Invoices Lookup"/>
+        </cloud:report-service>
+        <cloud:service-reference name="WPN - Remittance Service"/>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:async-mediation id="InitParms" routes-to="PutIntegrationMessage0">
+            <cc:steps>
+                <cc:eval id="Props"><cc:expression>props['p.error'] = false</cc:expression><cc:expression>props['current.datetime'] = parts[0].xpath(&quot;current-dateTime()&quot;)</cc:expression><cc:expression>props['current.date'] = props['current.datetime'].substring(0,10)</cc:expression><cc:expression>props['lp.remit'] = lp.getSimpleData('WPN - Remittance Service','Remittance File Reference')</cc:expression><cc:expression>props['seqgen.filename'] = lp.getSequencedValue('Filename')</cc:expression>
+                    <cc:expression>// props['lp.remit'] = '1'  // Set this value as needed for Debugging in Studio </cc:expression></cc:eval>
+                <cc:eval id="Attribs"><cc:expression>props['ia.document.retention'] = intsys.getAttribute('Document Retention')</cc:expression>
+                    <cc:expression>props['business.form.layout.wid'] = intsys.getAttributeReferenceData('Business Form Layout', 'WID')</cc:expression>
+                    <cc:expression>props['email.server'] = intsys.getAttribute('Email Server')</cc:expression>
+                    <cc:expression>props['email.port'] = intsys.getAttribute('Email Port')</cc:expression>
+                    <cc:expression>props['email.user'] = intsys.getAttribute('Email Server Username')</cc:expression>
+                    <cc:expression>props['email.pwd'] = intsys.getAttribute('Email Server Password')</cc:expression>
+                    <cc:expression>props['disable.email'] = intsys.getAttribute('Disable Email')</cc:expression>
+                    <cc:expression>props['test.email'] = intsys.getAttribute('Test Email Override')</cc:expression>
+                    <cc:expression>props['from.email.addr'] = intsys.getAttribute('From Email Address')</cc:expression>
+                    <cc:expression>props['subject'] = intsys.getAttribute('Subject Line')</cc:expression>
+                    <cc:expression>props['body'] = intsys.getAttribute('Email Body')</cc:expression></cc:eval>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="Remittance File ID not retrieved.">props['lp.remit'] != empty</cc:expression>
+                </cc:validate-exp>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="call-handleError1"/>
+        </cc:async-mediation>
+        <cc:local-out id="call-handleError1" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/handleError"/>
+        <cc:async-mediation id="prcsError">
+            <cc:steps>
+                <cc:eval id="Eval"><cc:expression>props['p.error'] = true</cc:expression>
+                    <cc:expression>context.setAbort(true)</cc:expression></cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="pimErrorMsg" routes-response-to="prcsError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'ERROR'"/>
+            <cc:set name="is.message.summary" value="'Error processing Remittance due to ' + util.cleanString(context.getErrorMessage())&#x9;"/>
+        </cc:local-out>
+        <cc:local-in id="handleError" routes-to="pimErrorMsg"/>
+        <cc:workday-out-soap id="getPymnt-WWS" routes-response-to="SplitPayments" application="Cash_Management" version="v42.0"/>
+        <cc:async-mediation id="writePymntMsg" routes-to="getPymnt-WWS" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version='1.0' encoding='UTF-8'?>&#xD;
+&lt;env:Envelope xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Get_Payments_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; >&#xD;
+            &lt;wd:Request_Criteria>&#xD;
+                &lt;wd:Remittance_File_Criteria>&#xD;
+                    &lt;wd:Remittance_File_Reference>&#xD;
+                        &lt;wd:ID wd:type=&quot;Remittance_File_ID&quot;>@{props['lp.remit']}&lt;/wd:ID>&#xD;
+                    &lt;/wd:Remittance_File_Reference>&#xD;
+                &lt;/wd:Remittance_File_Criteria>&#xD;
+            &lt;/wd:Request_Criteria>&#xD;
+            &lt;wd:Response_Group>&#xD;
+                &lt;wd:Include_Reference>true&lt;/wd:Include_Reference>&#xD;
+                &lt;wd:Include_Payment_Group_Data>true&lt;/wd:Include_Payment_Group_Data>&#xD;
+            &lt;/wd:Response_Group>&#xD;
+        &lt;/wd:Get_Payments_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="call-handleError2"/>
+        </cc:async-mediation>
+        <cc:splitter id="SplitPayments">
+            <cc:sub-route name="SubRoute" routes-to="RemitInfo"/>
+            <cc:xml-stream-splitter xpath="env:Envelope/env:Body/wd:Get_Payments_Response/wd:Response_Data/wd:Payment"/>
+        </cc:splitter>
+        <cc:local-out id="call-handleError2" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/handleError" propagate-abort="true"/>
+        <cc:local-out id="PIMInfoMsg" routes-response-to="writeCountryName" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Processing remittance for supplier ' + props['p.supplier.name'] + ' for settlement run number ' + props['p.set.run.num']"/>
+        </cc:local-out>
+        <cc:local-out id="call-produceRemit" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/produceRemit" propagate-abort="true"/>
+        <cc:local-in id="getRemitInfo" routes-to="writePymntMsg"/>
+        <cc:async-mediation id="RemitInfo" routes-to="PIMInfoMsg">
+            <cc:steps>
+                <cc:copy id="Copy" output="variable" output-variable="varPayMsg"/>
+                <cc:eval id="Eval"><cc:expression>props['p.company.prompt'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Data/wd:Company_Reference/wd:ID[@wd:type = 'WID']&quot;)</cc:expression><cc:expression>props['p.supplier.name'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Data/wd:Receiving_Party_Contact_Data/wd:Payee_Name&quot;)</cc:expression><cc:expression>props['p.supplier.ref.id.old'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Data/wd:Receiving_Party_Reference/wd:ID[@wd:type='Supplier_ID']&quot;)</cc:expression>
+                    <cc:expression>props['p.supplier.ref.id'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Data/wd:Receiving_Party_Reference/wd:ID[@wd:type='Supplier_ID' or @wd:type='Supplier_Connection_ID']&quot;)</cc:expression><cc:expression>props['p.set.run.num'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Data/wd:Settlement_Run_Reference/wd:ID[@wd:type='Settlement_Run_ID']&quot;)</cc:expression><cc:expression>props['p.total.invoices'] = parts[0].xpath('count(wd:Payment/wd:Payment_Data/wd:Remittance_Data/wd:Document_Remittance_Data)')</cc:expression><cc:expression>props['p.company.refid'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Data/wd:Company_Reference/wd:ID[@wd:type = 'Company_Reference_ID']&quot;)</cc:expression><cc:expression>props['p.payment.category'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Data/wd:Payment_Group_Data/wd:Payment_Category_Reference/wd:ID[@wd:type = 'Payment_Category_ID']&quot;)</cc:expression><cc:expression>props['p.error'] = false</cc:expression>
+                    <cc:expression>props['p.supplier.country'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Data/wd:Receiving_Party_Contact_Data/wd:Address_Information_Data/wd:Country_Reference/wd:ID[@wd:type='ISO_3166-1_Alpha-3_Code']&quot;)</cc:expression>
+                    <cc:expression>props['pymt.id'] = parts[0].xpath(&quot;wd:Payment/wd:Payment_Reference/wd:ID[@wd:type='WID']&quot;)</cc:expression></cc:eval>
+                <cc:validate-exp id="ValidateExp">
+                    <cc:expression failure-message="'Could not retrieve Company information'">props['p.company.refid'] != empty</cc:expression>
+                    <cc:expression failure-message="'Could not retrieve Supplier.'">props['p.supplier.ref.id'] != empty</cc:expression>
+                </cc:validate-exp>
+                <cc:store id="Store" title="payment.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="call-handleError2"/>
+        </cc:async-mediation>
+        <cc:local-out id="call-getRemitInfo" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/getRemitInfo"/>
+        <cc:local-in id="produceRemit" routes-to="call-getCompanyInfo"/>
+        <cc:local-in id="getCompanyInfo" routes-to="GetCompanyXML"/>
+        <cc:local-out id="call-handleError3" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/handleError" propagate-abort="true"/>
+        <cc:workday-out-soap id="getCompany-WWS" routes-response-to="GetCompanyProps" application="Financial_Management" version="v42.0"/>
+        <cc:async-mediation id="GetCompanyProps">
+            <cc:steps>
+                <cc:eval id="Eval"><cc:expression>props['p.company.address1'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Get_Workday_Companies_Response/wd:Response_Data/wd:Company/wd:Company_Data/wd:Contact_Data/wd:Address_Data[wd:Usage_Data/@wd:Public = '1' and wd:Usage_Data/wd:Use_For_Reference/wd:ID[@wd:type='Communication_Usage_Behavior_ID']/text()='REMIT']/wd:Address_Line_Data[@wd:Type='ADDRESS_LINE_1']&quot;)</cc:expression><cc:expression>props['p.company.address2'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Get_Workday_Companies_Response/wd:Response_Data/wd:Company/wd:Company_Data/wd:Contact_Data/wd:Address_Data[wd:Usage_Data/@wd:Public = '1' and wd:Usage_Data/wd:Use_For_Reference/wd:ID[@wd:type='Communication_Usage_Behavior_ID']/text()='REMIT']/wd:Address_Line_Data[@wd:Type='ADDRESS_LINE_2']&quot;)</cc:expression><cc:expression>props['p.company.address3'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Get_Workday_Companies_Response/wd:Response_Data/wd:Company/wd:Company_Data/wd:Contact_Data/wd:Address_Data[wd:Usage_Data/@wd:Public = '1' and wd:Usage_Data/wd:Use_For_Reference/wd:ID[@wd:type='Communication_Usage_Behavior_ID']/text()='REMIT']/wd:Address_Line_Data[@wd:Type='ADDRESS_LINE_3']&quot;)</cc:expression><cc:expression>props['p.company.city'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Get_Workday_Companies_Response/wd:Response_Data/wd:Company/wd:Company_Data/wd:Contact_Data/wd:Address_Data[wd:Usage_Data/@wd:Public = '1' and wd:Usage_Data/wd:Use_For_Reference/wd:ID[@wd:type='Communication_Usage_Behavior_ID']/text()='REMIT']/wd:Municipality&quot;)</cc:expression><cc:expression>props['p.company.state'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Get_Workday_Companies_Response/wd:Response_Data/wd:Company/wd:Company_Data/wd:Contact_Data/wd:Address_Data[wd:Usage_Data/@wd:Public = '1' and wd:Usage_Data/wd:Use_For_Reference/wd:ID[@wd:type='Communication_Usage_Behavior_ID']/text()='REMIT']/wd:Country_Region_Reference/substring-after(wd:ID[@wd:type='Country_Region_ID'],'-')&quot;)</cc:expression><cc:expression>props['p.company.postal'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Get_Workday_Companies_Response/wd:Response_Data/wd:Company/wd:Company_Data/wd:Contact_Data/wd:Address_Data[wd:Usage_Data/@wd:Public = '1' and wd:Usage_Data/wd:Use_For_Reference/wd:ID[@wd:type='Communication_Usage_Behavior_ID']/text()='REMIT']/wd:Postal_Code&quot;)</cc:expression><cc:expression>props['p.company.phone'] = parts[0].xpath(&quot;env:Envelope/env:Body/wd:Get_Workday_Companies_Response/wd:Response_Data/wd:Company/wd:Company_Data/wd:Contact_Data/wd:Phone_Data[wd:Usage_Data/@wd:Public = '1' and wd:Usage_Data/wd:Use_For_Reference/wd:ID[@wd:type='Communication_Usage_Behavior_ID']/text()='REMIT']/concat(wd:Area_Code,'-',wd:Phone_Number)&quot;)</cc:expression></cc:eval>
+                <cc:store execute-when="false" id="Store" createDocumentReference="true" title="company.xml"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="GetCompanyXML" routes-to="getCompany-WWS" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Get_Workday_Companies_Request&#xD;
+            xmlns:wd=&quot;urn:com.workday/bsvc&quot;>&#xD;
+            &lt;wd:Request_References>&#xD;
+                &lt;wd:Company_Reference>&#xD;
+                    &lt;wd:ID wd:type=&quot;Company_Reference_ID&quot;>@{props['p.company.refid']}&lt;/wd:ID>&#xD;
+                &lt;/wd:Company_Reference>&#xD;
+            &lt;/wd:Request_References>&#xD;
+            &lt;wd:Response_Filter>&#xD;
+                &lt;wd:Page>1&lt;/wd:Page>&#xD;
+                &lt;wd:Count>1&lt;/wd:Count>&#xD;
+            &lt;/wd:Response_Filter>&#xD;
+        &lt;/wd:Get_Workday_Companies_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="call-handleError3"/>
+        </cc:async-mediation>
+        <cc:local-out id="call-handleError4" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/handleError" propagate-abort="true"/>
+        <cc:async-mediation id="CreateRptXML" routes-to="call-createPDF" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt id="XSLT" input="variable" input-variable="varPayMsg" url="CreateRemitXML2.xsl"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="call-handleError4"/>
+        </cc:async-mediation>
+        <cc:local-out id="call-createPDF" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/createPDF" propagate-abort="true"/>
+        <cc:local-in id="generateSupInvRpt" routes-to="CreateRptXML"/>
+        <cc:local-in id="createPDF" routes-to="Write-PDF-File"/>
+        <cc:local-out id="storeFilePIM" routes-response-to="CallSendEmails" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Attaching remittance file for ' + props['p.supplier.name']"/>
+            <cc:set name="is.document.deliverable" value="'true'"/>
+            <cc:set name="is.document.variable.name" value="'wd.report.file'"/>
+        </cc:local-out>
+        <cc:local-out id="call-handleError5" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/handleError" propagate-abort="true"/>
+        <cc:async-mediation id="storeFile" routes-to="storeFilePIM">
+            <cc:steps>
+                <cc:eval id="Eval"><cc:expression>props['p.filename'] = props['p.supplier.name'] + '_' + props['lp.remit'] + '_' + props['seqgen.filename']</cc:expression></cc:eval>
+                <cc:copy id="Copy" output="variable" output-variable="pdfOutput"/>
+                <cc:store description="Storing @{props['p.filename']}" id="Store" output="variable" output-variable="wd.report.file" contentDisposition="attachment;filename=&quot;@{props['p.filename']}&quot;" expiresIn="P@{props['ia.document.retention']}D" title="@{props['p.filename']}"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="Write-PDF-File" routes-to="Generate-PDF" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval"><cc:expression>props['rpt.design'] = 'report_designs/Supplier_Remittance_Statement_Electronic_v1.7.rptdesign'</cc:expression></cc:eval>
+                <cc:copy id="Copy" output="variable" output-variable="v_report_data"/>
+                <cc:write id="WriteDesign" output="variable" output-variable="v_report_design">
+                    <cc:message>
+                        <cc:static-file input-file="@{props['rpt.design']}"/>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="call-handleError5"/>
+        </cc:async-mediation>
+        <cc:local-out id="Generate-PDF" routes-response-to="storeFile" endpoint="vm://wcc/PdfPrintStep">
+            
+            <cc:set name="pdf.workday.report.variable" value="'v_report_data'"/>
+            <cc:set name="pdf.apply.report.design.per.row" value="true"/>
+        <cc:set name="pdf.report.design.variable" value="'v_report_design'"/><cc:set name="pdf.business.form.layout.wid" value="props['business.form.layout.wid']"/><cc:set name="pdf.locale" value="if (props['p.supplier.country'] == &quot;EXAMPLE&quot;) {&#xD;&#xA;&quot;fr_FR&quot;;&#xD;&#xA;}&#xD;&#xA;else {&#xD;&#xA;&quot;en_US&quot;;&#xD;&#xA;}"/><cc:set name="pdf.language" value="if (props['p.supplier.country'] == &quot;EXAMPLE&quot;) {&#xD;&#xA;&quot;fr_FR&quot;;&#xD;&#xA;}&#xD;&#xA;else {&#xD;&#xA;&quot;en_US&quot;;&#xD;&#xA;}"/></cc:local-out>
+        <cc:local-out id="Report-CriticalError" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'CRITICAL GLOBAL ERROR IN INTEGRATION'"/>
+            <cc:set name="is.event.wid" value="lp.isSet() ? lp.getIntegrationEventWID() : null"/>
+            <cc:set name="is.system.wid" value=" lp.isSet() ? lp.getIntegrationSystemRefWID() : null"/>
+            <cc:set name="is.message.detail" value="util.cleanString(context.getErrorMessage())&#x9;"/>
+        </cc:local-out>
+        <cc:send-error id="Error-GlobalErrorHanlder" routes-to="Report-CriticalError"/>
+        <cc:local-out id="call-getCompanyInfo" store-message="none" routes-response-to="call-generateSupInvRpt" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/getCompanyInfo" propagate-abort="true"/>
+        <cc:local-out id="call-generateSupInvRpt" store-message="none" execute-when="props['p.payment.category'] == 'SUPPLIER'" routes-response-to="PutIntegrationMessage" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/generateSupInvRpt" propagate-abort="true"/>
+        <cc:local-out id="PutIntegrationMessage" execute-when="props['p.payment.category'] == 'AD_HOC'" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'INFO'"/>
+            <cc:set name="is.message.summary" value="'Remittance not produced.  Ad Hoc payments are not configured to produce a remittance.'"/>
+        </cc:local-out>
+        <cc:async-mediation id="writeCountryName" routes-to="getCountryCode" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+    xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+    xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+    &lt;env:Body>&#xD;
+        &lt;wd:Get_References_Request xmlns:wd=&quot;urn:com.workday/bsvc&quot; >&#xD;
+            &lt;wd:Request_Criteria>&#xD;
+                &lt;wd:Reference_ID_Type>ISO_3166-1_Alpha-3_Code&lt;/wd:Reference_ID_Type>&#xD;
+            &lt;/wd:Request_Criteria>&#xD;
+                        &lt;wd:Response_Filter>&#xD;
+                &lt;wd:Page>1&lt;/wd:Page>&#xD;
+                &lt;wd:Count>999&lt;/wd:Count>&#xD;
+            &lt;/wd:Response_Filter>&#xD;
+        &lt;/wd:Get_References_Request>&#xD;
+    &lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="getCountryCode" routes-response-to="writeCountryName0" application="Integrations" version="v42.0"/>
+        <cc:async-mediation id="writeCountryName0" routes-to="call-produceRemit" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.supplier.country.name.xpath'] = 'env:Envelope/env:Body/wd:Get_References_Response/wd:Response_Data/wd:Reference_ID[wd:Reference_ID_Reference/wd:ID[@wd:type=&quot;ISO_3166-1_Alpha-3_Code&quot;]= &quot;'+ props['p.supplier.country'] +'&quot;]/wd:Reference_ID_Data/wd:Referenced_Object_Descriptor'</cc:expression>
+                    <cc:expression>props['p.supplier.countryname'] = parts[0].xpath(props['p.supplier.country.name.xpath'],'wd urn:com.workday/bsvc' )</cc:expression>
+                </cc:eval>
+                <cc:store execute-when="false" id="Store" createDocumentReference="true" title="countrynames.xml"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="call-handleError2"/>
+        </cc:async-mediation>
+        <cc:local-in id="SendEmails" routes-to="PutIntegrationMessage2"/>
+        <cc:workday-out-rest id="CallPymtLookup" routes-response-to="AsyncMediation" extra-path="@{intsys.reportService.getExtrapath('Pymt Lookup')}?Pymt!WID=@{props['pymt.id']}"/>
+        <cc:async-mediation id="AsyncMediation" routes-to="CallInvLookup" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="supplier_Invoice_Prompt.xsl"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['inv.prompts'] = parts[0].xstream(&quot;/root&quot;)</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Call-handleError6"/>
+        </cc:async-mediation>
+        <cc:local-out id="CallSendEmails" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/SendEmails"/>
+        <cc:workday-out-rest id="CallInvLookup" routes-response-to="AsyncMediation0" extra-path="@{intsys.reportService.getExtrapath('Invoices Lookup')}?Invoices!WID=@{props['inv.prompts']}"/>
+        <cc:async-mediation id="AsyncMediation0" routes-to="Splitter">
+            <cc:steps>
+                <cc:xslt-plus id="XsltPlus" url="get_emails.xsl"/>
+                <cc:xslt-plus id="XsltPlus0" url="get_unique_emails.xsl"/>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Call-handleError6"/>
+        </cc:async-mediation>
+        <cc:email-out id="EmailOut" execute-when="props['disable.email'] == '0'" routes-response-to="PutIntegrationMessage4" endpoint="mailto:@{props['mail.to']}" from="@{props['from.email.addr']}" host="@{props['email.server']}" password="@{props['email.pwd']}" port="@{props['email.port']}" subject="@{props['subject']}" user="@{props['email.user']}"/>
+        <cc:async-mediation id="AsyncMediation1" routes-to="EmailOut" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="Eval0">
+                    <cc:expression>if (props['test.email'] != '') {props['mail.to'] = props['test.email'];}&#xD;
+else {props['mail.to'] = parts[0].xpath(&quot;email&quot;);}</cc:expression>
+                </cc:eval>
+                <cc:write id="Write" output-mimetype="text/plain">
+                    <cc:message>
+                        <cc:text>@{props['body']}&#xD;
+</cc:text>
+                        <cc:line-separator/>
+                    </cc:message>
+                </cc:write>
+                <cc:copy id="Copy" output="attachment" output-attachment-index="0" output-mimetype="application/pdf" input="variable" input-variable="pdfOutput"/>
+                <cc:eval id="Eval">
+                    <cc:expression>//parts[1].setMimeType('application/octet-stream')</cc:expression>
+                    <cc:expression>parts[1].setHeader('Content-Disposition', 'attachment; filename='+props['p.filename'])</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="Call-handleError6"/>
+        </cc:async-mediation>
+        <cc:splitter id="Splitter">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation1"/>
+            <cc:xml-stream-splitter xpath="/root/email"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation2" routes-to="CallPymtLookup" handle-downstream-errors="true">
+            <cc:steps/>
+            <cc:send-error id="SendError" routes-to="Call-handleError6"/>
+        </cc:async-mediation>
+        <cc:local-out id="Call-handleError6" store-message="none" endpoint="vm://INT079_Supplier_Remittance_PDF_Outbound/handleError"/>
+        <cc:local-out id="PutIntegrationMessage0" routes-response-to="PutIntegrationMessage1" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Initiating remittance integration; remittance file reference = ' + props['lp.remit']"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage1" execute-when="props['disable.email'] == '1'" routes-response-to="PutIntegrationMessage3" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Email sending functionality has been disabled'"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage2" execute-when="props['disable.email'] == '0'" routes-response-to="AsyncMediation2" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Start of sending remittance emails'"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage3" execute-when="props['test.email'] != ''" routes-response-to="call-getRemitInfo" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Email override functionality enabled - any remittance emails will be sent to ' + props['test.email']"/></cc:local-out>
+        <cc:local-out id="PutIntegrationMessage4" execute-when="props['disable.email'] == '0'" endpoint="vm://wcc/PutIntegrationMessage"><cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Sent remittance email to ' + props['mail.to']"/></cc:local-out>
+	</cc:assembly>
+
+</beans>

@@ -1,0 +1,1 @@
+Select * from  apps.XXWHO_APPROVED_REG_INFO_TAB where status = :status_flag and run_id = :p_run_id

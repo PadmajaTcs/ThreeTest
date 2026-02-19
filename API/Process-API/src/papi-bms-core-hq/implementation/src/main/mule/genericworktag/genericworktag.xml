@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+	<flow name="genericworktagFlow" doc:id="6e052860-ec79-4064-8830-2523e1fb1430" >
+		<logger level="INFO" doc:name="Start Generic Worktag PAPI" doc:id="1a92ddd5-fe1d-4e90-a505-aea7ac71683b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Generic Worktag PAPI&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="c01511cf-6ba2-4ff5-a048-6f475827ea33" >
+			<when expression='#[vars.eventQueryParams.implementation == "old"]'>
+				<set-variable value="#[now()]" doc:name="Calculate duration time - start" doc:id="973e8f4d-607a-4e17-beae-515083bfd7b4" variableName="calculateduration_startTime" />
+				<scatter-gather doc:name="Scatter-Gather" doc:id="85dda7da-9286-4336-a84b-0f716fea823c">
+			<route>
+				<flow-ref doc:name="Request SAPI Workday Generic Worktag" doc:id="374e1926-da9e-4075-81ca-67b3cf80275a" name="request-sapi-workday-genericworktag" />
+				<set-variable value="#[payload]" doc:name="Generic Worktag Response" doc:id="a4b2b4db-820e-4a01-b443-b3e31b933ada" variableName="genericworktagresponse" mimeType="application/xml" />
+				<set-variable value="#[attributes.headers.tenant]" doc:name="Set Variable" doc:id="aaef317f-7bcc-49f2-abf9-4c515ed1af1c" variableName="tenant" />
+			</route>
+			<route>
+				<flow-ref doc:name="Request SAPI Workday Related Worktag" doc:id="5d81bd38-0ab5-4365-b472-f04b85fd3f03" name="request-sapi-workday-relatedworktag" />
+				<set-variable value="#[payload]" doc:name="Related Worktag Response" doc:id="cc529b2a-489c-4753-abb2-f741dc53ba4e" variableName="relatedworktagresponse" mimeType="application/xml" />
+			</route>
+		</scatter-gather>
+				<set-variable value="#[now()]" doc:name="Calculate duration time - end" doc:id="b4d3e3f8-8ba5-4d43-8355-bbd91246aad7" variableName="calculateduration_endTime" />
+				<ee:transform doc:name="additional info to the payload output" doc:id="6ff39085-88e0-4012-af1f-445a5e6bedfd">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var defaultdate = now()
+---
+{
+	"records": sizeOf(payload.worktagTypeWID),
+	"tenant": vars.tenant,
+	"duration": ( (vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	"data": payload
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+				<ee:transform doc:name="GW Response" doc:id="44a1952b-47c1-459b-ad1b-c409deda9c55">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+ns ns0 urn:com.workday.report/INT107_-_Generic_Worktag_Outbound
+ns ns01 urn:com.workday.report/INT107_-_Related_Worktags
+---
+vars.genericworktagresponse.ns0#Report_Data.*ns0#Report_Entry map ( reportEntry , indexOfReportEntry ) -> {
+	accountingWorktag: reportEntry.ns0#accounting_worktag.@Descriptor default "",
+	accountingWorktagWID: reportEntry.ns0#accounting_worktag.*ns0#ID [?($.@"type" == "WID")] joinBy ("") default "",
+	spendCategoryId: reportEntry.ns0#accounting_worktag.*ns0#ID[?($.@"type" == "Spend_Category_ID")] joinBy ("") default "",
+	worktagType: reportEntry.ns0#worktag_type.@Descriptor default "",
+	worktagTypeWID: reportEntry.ns0#worktag_type.*ns0#ID[?($.@"type" == "WID")] joinBy ("") default "",
+	hierarchy: reportEntry.*ns0#hierarchy map ( hierarchy , indexOfHierarchy ) -> {
+		hierarchy: hierarchy.@Descriptor default "",
+		hierarchyWID: hierarchy.*ns0#ID[?($.@"type" == "WID")] joinBy ("") default "",
+		resourceCategoryHierarchyId: hierarchy.*ns0#ID[?($.@"type" == "Resource_Category_Hierarchy_ID")] joinBy ("") default ""
+	},
+	relatedWorktag: {
+		relatedWorktagType: ((vars.relatedworktagresponse.ns01#Report_Data.*ns01#Report_Entry map $) filter $.ns01#Worktag.*ns01#ID[0] ~= (reportEntry.ns0#accounting_worktag.*ns0#ID [?($.@"type" == "WID")] joinBy (""))).ns01#Worktag_Types_for_Worktag_with_Related_Worktags_group.ns01#Worktag_Type.@Descriptor joinBy ("") default "",
+	 	relatedWorktagTypeId: ((vars.relatedworktagresponse.ns01#Report_Data.*ns01#Report_Entry map $) filter $.ns01#Worktag.*ns01#ID[0] ~= (reportEntry.ns0#accounting_worktag.*ns0#ID [?($.@"type" == "WID")] joinBy (""))).ns01#Worktag_Types_for_Worktag_with_Related_Worktags_group.ns01#Worktag_Type.*ns01#ID filter ($.@"type" == "WID") joinBy (""),
+	    worktags: ((vars.relatedworktagresponse.ns01#Report_Data.*ns01#Report_Entry map $) filter $.ns01#Worktag.*ns01#ID[0] ~= (reportEntry.ns0#accounting_worktag.*ns0#ID [?($.@"type" == "WID")] joinBy (""))).ns01#Worktag_Types_for_Worktag_with_Related_Worktags_group.*ns01#Allowed_Worktags map
+	    	{
+	    	allowedWorktagDefaultWorktag:$.@Descriptor default "",
+	    	allowedWorktagDefaultWorktagId:$.*ns01#ID filter ($.@"type" == "WID") joinBy ("")
+	    	}
+					}
+	
+}
+
+
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+			</when>
+			<otherwise>
+				<flow-ref doc:name="Request Sapi Extsys Generic Worktag" doc:id="8296f1e3-ec41-4582-9be7-d4811c277391" name="request-sapi-ext-genericworktag" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="End Generic Worktag PAPI" doc:id="7f882a95-8dea-49d1-8d18-7a15aff0ca17" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Generic Worktag PAPI&quot; &#10;}]" />
+	</flow>
+</mule>

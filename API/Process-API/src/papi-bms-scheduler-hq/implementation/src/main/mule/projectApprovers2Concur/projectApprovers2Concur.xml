@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation=" http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+  <flow name="project-approvers-to-concur-scheduler" doc:id="4c87b1e2-97c4-4541-8e2d-055dc5a7237d" maxConcurrency="1">
+    <scheduler doc:name="daily once" doc:id="46210938-aa02-47cd-8ecf-4aa03d11783c">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.gsm2concur.projectApprovers}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="read global property and set a variable" doc:id="b8eb3181-6d28-4720-b047-a8b9f64e47ac">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="start sync?" doc:id="25baf623-c711-4969-ab0f-83e6a2dc087f">
+      <when expression="#[vars.globalconfigvariable.Schedulers.SAP.projectApprovers as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="start project approvers sync to concur" doc:id="7054371b-1f24-4bb9-b139-df6740e0c573" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Project Approvers to Concur started&quot;&#10;}]"/>
+        <ee:transform doc:name="build info to be logged in azure table int1054" doc:id="7f177e22-d4fb-4d27-910c-19629eb3fde8">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT1054",
+	"action": "Sync Project Approvers from GSM to Concur",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/projectApprovers2Concur/projectApprovers2Concur.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="default application id with papi-bms-scheduler" doc:id="b3ca3eca-2fa5-44d7-8fcf-d6f64a8bcc95" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="add record in azure table" doc:id="f5f0fe27-37c8-48a0-a467-c3871f812d53" name="azurestorageFlow"/>
+        <flow-ref doc:name="implementation flow" doc:id="ea0580ce-4eca-42b3-bd23-bebddc58852a" name="project-approvers-to-concur-implementation"/>
+        <logger level="INFO" doc:name="end project approvers sync to concur" doc:id="8658660c-2d3f-41d0-8aec-81868f8357cc" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Scheduled Job to sync Project Approvers to Concur ended&quot;&#10;}]"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="do not start scheduled project approvers sync to concur" doc:id="e97ccfdc-3e75-4727-bbcb-08d46d3b36ae" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not start scheduled Project Approvers sync to Concur&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+  </flow>
+  <flow name="project-approvers-to-concur-implementation" doc:id="f0d83315-002d-4cd7-9d05-f37f6e5a575e">
+    <set-variable value="#[uuid()]" doc:name="batch id" doc:id="1e529d1a-8bbe-499e-bd6d-8056428d2242" variableName="batchId"/>
+    <set-variable value="${integrationId.1054}" doc:name="int id" doc:id="615c6505-5514-48db-9cbf-1050196b59ad" variableName="intId"/>
+    <set-variable value="#[now()]" doc:name="current date timestamp" doc:id="acf0fbb9-c09f-49d2-b938-0221b762daf5" variableName="currentDateTime"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10; &quot;objecttype&quot;: Mule::p('objecstoretypes.projectApprovers2Concur.getTime.type'),&#10; &quot;action&quot;: Mule::p('objecstoretypes.projectApprovers2Concur.getTime.action'),&#10;}]" doc:name="query params for object store invocation" doc:id="84933005-0ecf-4c37-9c60-143268ea8373" variableName="eventQueryParams"/>
+    <flow-ref doc:name="fetch last run timestamp" doc:id="1bffeb74-d622-4da4-a329-491df615a6e4" name="retrieve-last-rundateTime-from-os" target="lastRunDate" targetValue="#[payload.objectproperties.lastdatetimerun[0]]"/>
+    <set-variable value="#[output application/json&#10;---&#10;{&#10;  intId: vars.intId,&#10;  batchId: vars.batchId,&#10;  (lastRunDate: vars.lastRunDate) if(!isEmpty(vars.lastRunDate))&#10; }]" doc:name="query params from gsm invocation" doc:id="7fbd9956-116d-47ca-919c-ebd680393c7d" variableName="queryParams"/>
+    <flow-ref doc:name="fetch data from gsm" doc:id="44b56da9-a6bc-43d2-9b27-5d0dd05c7853" name="request-sapi-gsm-genericoutbound"/>
+    <set-variable value="#[true]" doc:name="flag for gsm fetch" doc:id="5538fd9c-f86f-4ec9-be8a-12d25c1c2820" variableName="isGsmFetchCompleted"/>
+    <choice doc:name="records found?" doc:id="9b3f150f-7d84-4d79-b7d6-d20fb8925484">
+      <when expression="#[sizeOf(payload) &gt; 0]">
+        <logger level="INFO" doc:name="before calling sapi-sap-core" doc:id="f44fbcf3-05c4-44eb-8792-aa9f4b830773" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Before calling sapi-sap-core&quot;&#10;}]"/>
+        <http:request method="POST" doc:name="post records to sapi-sap-core" doc:id="96c5aa88-07ad-4fc8-b84e-acc3c9240c13" config-ref="HTTP_Request_configuration_SAPI_SAPConcur" path="${sapi.sapconcur.resources.projectApprovers2Concur.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+          <reconnect count="3"/>
+          <http:headers><![CDATA[#[output application/java
+---
+{
+    "original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+    "X-CORRELATION-ID" : correlationId,
+    "client_secret" : Mule::p("secure::papi.bmsScheduler.config.clientSecret"),
+    "x-forwarded-for" : attributes.headers.'x-forwarded-for',
+    "client_id" : Mule::p("secure::papi.bmsScheduler.config.clientId")
+    }]]]></http:headers>
+        </http:request>
+        <logger level="INFO" doc:name="after calling sapi-sap-core" doc:id="f4688e1e-f30d-4ae6-a386-045741ec669d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;After calling sapi-sap-core&quot;&#10;}]"/>
+        <choice doc:name="success?" doc:id="d173670a-b015-45fe-afa1-dacf0ceff6d1">
+          <when expression="#[payload.status != &quot;Success&quot;]">
+            <raise-error doc:name="sftp failure" doc:id="bbbf5b3c-246c-47a0-b671-3d317bc68d44" type="CONCUR_CUSTOM:FAILURE" description="Error occurred while posting records to Concur SFTP"/>
+          </when>
+          <otherwise>
+            <logger level="INFO" doc:name="success log" doc:id="5c914785-f3a3-4b9b-88ad-ca548a2fdf35" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;Received success response from sapi-sap-core-hq&quot;&#10;}]"/>
+          </otherwise>
+        </choice>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Delta records not found" doc:id="c163d427-1da0-4e0e-8aca-497e230ffe6b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId,&#10;'payload': &quot;&quot;,&#10;'message': &quot;No records found. So, post records to SAP Concur was not initiated.&quot;&#10;}]"/>
+      </otherwise>
+    </choice>
+    <set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.projectApprovers2Concur.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.projectApprovers2Concur.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.projectApprovers2Concur.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime,&#10;        &quot;batchId&quot;: vars.batchId&#10;    } &#10;}]" doc:name="body for object store invocation" doc:id="4ccddfbc-f87d-40b4-b059-8741c4856003"/>
+    <flow-ref doc:name="update last run timestamp" doc:id="253a6638-6f49-410b-9bd9-37ef50d22f55" name="store-last-rundateTime-to-os"/>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="5aefb27e-bd71-4fb8-a16b-7b9ece77c27b">
+        <set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;][1054][Project Approvers To Concur]ERROR&quot;]" doc:name="email subject" doc:id="b2285028-812c-42f7-878f-b8acd3bd802e" variableName="emailSubject"/>
+        <set-variable value="${email.projectApprovers2Concur.fromAddress}" doc:name="from address" doc:id="b7e0f12d-20ee-4899-88c0-f56ea21bf741" variableName="fromAddress"/>
+        <choice doc:name="gsm fetch completed?" doc:id="7efedbe6-b367-41f9-89da-3ade8386430e">
+          <when expression="#[vars.isGsmFetchCompleted default false]">
+            <set-variable value="#[(&#10;(vars.globalconfigvariable.Notifications.SAP.projectApproversConcurToAddress splitBy &quot;;&quot;)&#10;++&#10;(vars.globalconfigvariable.Notifications.SAP.projectApproversMuleToAddress splitBy &quot;;&quot;)&#10;) distinctBy $]" doc:name="to address" doc:id="93f473e7-b307-4ae0-a69e-58665ee0a071" variableName="toAddress"/>
+            <set-variable value="#[payload.fileName]" doc:name="attachment name" doc:id="e2c1ae15-3435-44a0-a636-330b2b194cc4" variableName="attachmentName"/>
+            <set-variable value="#[output text/plain&#10;---&#10;payload.fileContent]" doc:name="email attachment" doc:id="4fda20df-4924-4fe2-9069-07ca32daa67c" variableName="emailAttachment"/>
+          </when>
+          <otherwise>
+            <set-variable value="#[vars.globalconfigvariable.Notifications.SAP.projectApproversMuleToAddress splitBy &quot;;&quot;]" doc:name="to address in case of gsm fetch error" doc:id="b3999d46-51b6-4a52-b25e-02b2351cd4e4" variableName="toAddress"/>
+          </otherwise>
+        </choice>
+        <set-variable value="#[output application/json&#10;---&#10;{&#10; notificationCategory: &quot;ERROR&quot;,&#10; integrationId: &quot;1054&quot;,&#10; integrationAction: &quot;Project Approvers update to Concur&quot;,&#10; messageInfo: ((error.description default &quot;&quot;) ++ if(error.errorMessage.payload.detail != null) (&quot; - &quot;  ++ (error.errorMessage.payload.detail default &quot;&quot;)) else &quot;&quot;),&#10; messageDetails: &quot;Failure occurred during the publishing the records.&quot;,&#10; transactionDetails: &quot;&lt;strong&gt;&lt;u&gt;Transaction details&lt;/u&gt;: &lt;/strong&gt;&lt;br&gt;&lt;br&gt;Batch Id: &quot; &#10; ++ vars.batchId,&#10; fileName:  &quot;/papi-bms-scheduler-hq/implementation/src/main/mule/projectApprovers2Concur/projectApprovers2Concur.xml&quot;,&#10; messageUniqueId: &quot;2fd2f631-0607-46ad-8854-baebe319acae&quot;&#10;}]" doc:name="email content details" doc:id="ec8f9ec0-1633-4532-9081-30f1b0ab0ae6" variableName="emailContentDetails"/>
+        <ee:transform doc:name="email body" doc:id="f2be16a0-aea8-439c-8e10-8ada5e773d04">
+          <ee:message>
+					</ee:message>
+          <ee:variables>
+            <ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent"/>
+          </ee:variables>
+        </ee:transform>
+        <flow-ref doc:name="send email" doc:id="7a8d1735-9155-4395-b3ad-6fe83e913d8d" name="sendEmail"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

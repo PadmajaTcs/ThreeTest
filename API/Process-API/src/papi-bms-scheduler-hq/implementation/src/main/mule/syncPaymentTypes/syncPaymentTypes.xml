@@ -1,0 +1,327 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+ 
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="syncPaymentTypesFlow" doc:id="4c8322e6-5baf-4503-a671-fad802091d69" >
+		<logger level="INFO" doc:name="start of workday2sap sync flow" doc:id="e5d0c03f-79a0-4cfe-ab78-7539c7f75489" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of workday2sap sync flow&quot; &#10;}]" />
+		<flow-ref doc:name="get last runtime" doc:id="f1a27d3d-9ce8-4133-af4c-d4899fd9b89c" name="retrieveLastRuntimeFlow"/>
+		<ee:transform doc:name="set parameters" doc:id="5aa5d903-5f97-4b48-88f2-63c2de140991" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable variableName="Current_Date" ><![CDATA[%dw 2.0
+output application/json
+---
+now()]]></ee:set-variable>
+				<ee:set-variable variableName="Last_Run_Date" ><![CDATA[%dw 2.0
+output application/json
+---
+vars.lastruntime]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="Workday-call" doc:id="516c6c00-1adf-4d62-8e81-7a2e8b14ce80" name="retrievePaymentTypes-flow"/>
+		<flow-ref doc:name="post last runtime" doc:id="3c4bf78a-78e1-4700-830c-9bcae9fe8347" name="insertLastRuntimeFlow"/>
+		<choice doc:name="Choice" doc:id="a182a509-6467-4613-b873-121112499e95" >
+			<when expression="#[isEmpty(vars.wdResponse)]">
+				<ee:transform doc:name="status" doc:id="32c5d641-7a81-4a35-bc23-b99b5a0e7929">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	
+  "status": "running",
+  "description": "data returned by workday for the specified date is empty"
+
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="460e9a42-9a96-4722-94c0-f2593b5cea65" variableName="emailAttachment" />
+				<set-variable value='#["INT-293-report.txt"]' doc:name="attachmentName" doc:id="0538785f-30f8-45d3-b0b6-4320f5b8142c" variableName="attachmentName" />
+				<flow-ref doc:name="Send Email" doc:id="6dfcc216-f5ed-45a8-8432-f5e3f77172b1" name="sync-paymentTypes-emailFlow" />
+				<logger level="INFO" doc:name="end of workday2sap sync flow" doc:id="1d3df3bc-0a84-4fa9-a9e2-f16b7e072cef" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end of workday2sap sync flow&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<set-payload value="#[vars.wdResponse]" doc:name="workday response" doc:id="4cb5dbac-9567-4ea2-8848-69d3e0f6139a" />
+				<ee:transform doc:name="set data for upsert and delete" doc:id="d008ac91-838f-4f91-a24d-c9a9907de1aa">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="deleteData"><![CDATA[%dw 2.0
+output application/json
+---
+payload filter((item)-> item.AccountClosed == "1")]]></ee:set-variable>
+				<ee:set-variable variableName="upsertData"><![CDATA[%dw 2.0
+output application/json
+---
+payload filter((item)-> item.AccountClosed == "0")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+				<choice doc:name="Choice" doc:id="3341734d-cade-4140-aa53-822b9d6a956b">
+			<when expression="#[!(isEmpty(vars.deleteData))]">
+				<flow-ref doc:name="deleteFlow" doc:id="1252ab5d-35ab-4d4e-a8b4-04f904148cbb" name="paymentTypes-deleteFlow" />
+			</when>
+			<otherwise>
+				<logger level="INFO" doc:name="no data available to delete" doc:id="59dfe958-0ace-461c-88f2-ae858c3201bb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;no data available to delete&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+				<logger level="INFO" doc:name="set hierarchy" doc:id="2f435b8f-fc70-444d-a809-4365341a5f06" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;set hierarchy&quot; &#10;}]" />
+				<ee:transform doc:name="mapping for upsert" doc:id="580df9c8-c2e8-46e3-87df-a3e09d5fc6ff">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/syncPaymentTypes/upsert.dwl" />
+			</ee:message>
+		</ee:transform>
+				<flow-ref doc:name="upsertFlow" doc:id="ed5b01b0-98b0-407a-9d83-4164baabe3ae" name="upsertFlow" />
+				<ee:transform doc:name="deleteResponse + upsertResponse" doc:id="9b528aa2-7d03-40b1-bd8a-e5f58f0434dc">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+if(vars.deleteResponse != null) vars.final ++ vars.deleteResponse
+else vars.final]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+				<set-variable value="#[payload]" doc:name="emailAttachment" doc:id="54e9ea5e-289b-45e9-ac52-101426e67b47" variableName="emailAttachment" />
+				<set-variable value='#["INT-293-report.txt"]' doc:name="attachmentName" doc:id="122ac43d-06ad-4c2f-9c6d-0a3f15e634bd" variableName="attachmentName" />
+				<flow-ref doc:name="Send Email" doc:id="b99f0f36-ed6d-489d-a673-c5e06dcea8fe" name="sync-paymentTypes-emailFlow" />
+				<ee:transform doc:name="final response" doc:id="c97fbb0c-e87c-4af3-84ae-459d305e6ee6">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/syncPaymentTypes/final.dwl" />
+			</ee:message>
+		</ee:transform>
+				<logger level="INFO" doc:name="end of workday2sap sync flow" doc:id="de03e43e-70a4-4326-80e9-1d65df407b95" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end of workday2sap sync flow&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+	</flow>
+	<sub-flow name="retrievePaymentTypes-flow" doc:id="22509835-cf9c-4528-8d0e-b73a49e5ec12" >
+		<logger level="INFO" doc:name="start of retrieve paymentTypes from workday" doc:id="8db4c8a1-f0bd-4b7f-a3fe-0f82d3dc2763" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of retrieve paymentTypes from workday&quot; &#10;}]" />
+		<set-variable value="#[now() as DateTime]" doc:name="WD_execution_time" doc:id="f4fe2f43-6672-4e95-8c05-17bc8f02c2d7" variableName="WD_execution_time"/>
+		<http:request method="GET" doc:name="Request workday to retrieve paymentTypes" doc:id="0db831c0-a3fc-4139-ad57-46cc016c48e5" config-ref="HTTP_Request_configuration_SAPI_WORKDAY" path="${sapi.workday.resources.paymentTypes.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	"currentDate": vars.Current_Date,
+	"lastRunDate": vars.Last_Run_Date
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="End of retrieve paymentTypes from workday" doc:id="3a55c389-0ee7-4960-b13f-d109e4752de5" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of retrieve paymentTypes from workday&quot; &#10;}]" />
+		<ee:transform doc:name="workday response" doc:id="b5c43acb-0ed5-4de9-bf16-1029377c2d21">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable resource="dwl/mapping/syncPaymentTypes/lastruntime.dwl" variableName="updateLastRuntime" />
+				<ee:set-variable variableName="wdResponse" ><![CDATA[%dw 2.0
+output application/json
+---
+payload.data filter((value)-> (value.paymentTypeId contains "BKL" ) or (value.paymentTypeId contains "UNDP" ) or (value.paymentTypeId contains "CSHV") )]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+	</sub-flow>
+	<flow name="upsertFlow" doc:id="70650eb7-80cb-4596-bf23-b4a0009b5e22" >
+		<ee:transform doc:name="acc" doc:id="76d3bbf3-8393-4e21-b955-3de7659ad2e8" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="acc" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value="#[now()]" doc:name="calculateduration_startTime" doc:id="6d51c3ec-638b-416d-a987-ad84f46f1043" variableName="calculateduration_startTime" />
+		<parallel-foreach doc:name="Parallel For Each" doc:id="aa2ca22a-6f47-4a78-99f2-e5d505703ec7" maxConcurrency="1">
+			<ee:transform doc:name="[payload]" doc:id="f980a1cf-1f0f-4d77-ba75-132d42786cc5" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+[payload]]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+			<logger level="INFO" doc:name="start of calling papi-bms to upsert record" doc:id="bc6ced05-54d5-4900-b4ae-13965f8dbb86" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of calling papi-bms to upsert record&quot; &#10;}]" />
+			<foreach doc:name="For Each" doc:id="827e2667-9743-483c-87a9-8998d6e1538b" >
+				<http:request method="POST" doc:name="Request papi-bms to upsert record" doc:id="fcd18b78-e502-4195-aa3b-15bfe4f89b50" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${syncPaymentTypes.sap.postRecord.path}">
+			<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[payload] ++ vars.acc]" doc:name="acc" doc:id="fc8c1cab-bc66-47e6-a7db-33b4a07d07b0" variableName="acc" />
+			</foreach>
+			<logger level="INFO" doc:name="End of calling papi-bms to upsert record" doc:id="546c677a-1791-48d8-bca1-8448af4218c6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of calling papi-bms to upsert record&quot; &#10;}]" />
+			<ee:transform doc:name="set output" doc:id="a9138c2c-cf04-4913-9abb-1f6a26063740" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.acc]]></ee:set-payload>
+				</ee:message>
+				<ee:variables >
+				</ee:variables>
+			</ee:transform>
+		</parallel-foreach>
+		<set-variable value="#[now()]" doc:name="calculateduration_endTime" doc:id="17f0455c-aef9-4b3c-84da-99a723561470" variableName="calculateduration_endTime" />
+		<ee:transform doc:name="final response" doc:id="a4b45dfb-25d6-403e-8d2b-41c44c0039fc" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="final" ><![CDATA[%dw 2.0
+output application/json
+---
+flatten(payload.typedValue[0 to -1])]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+	</flow>
+	<sub-flow name="retrieveLastRuntimeFlow" doc:id="97f50d3b-4128-4846-a783-7702ffafa36f" >
+		<logger level="INFO" doc:name="start of retrieve last execution time from object store" doc:id="88ab40d0-30e4-448b-86f3-452b64e0cdc6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of retrieve last execution time from object store&quot; &#10;}]" />
+		<http:request method="GET" doc:name="Request to object store to retrieve last run time" doc:id="4fba34fc-9abf-4758-b5e0-20e09422b4c0" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+			<http:query-params ><![CDATA[#[output application/java
+---
+{
+	"action": p('objecstoretypes.paymentTypes.action'),
+	"objecttype": p('objecstoretypes.paymentTypes.type')
+}]]]></http:query-params>
+		</http:request>
+		<logger level="INFO" doc:name="end of retrieving last execution time" doc:id="aa3fc1af-008d-47eb-9269-53943e292ed8" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end of retrieving last execution time&quot; &#10;}]" />
+		<ee:transform doc:name="objectStore response" doc:id="8f1117e4-5e94-4c60-a9a4-1081ff3b6b26" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+payload]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/lastUpdateRun.dwl" variableName="lastruntime" />
+			</ee:variables>
+		</ee:transform>
+	</sub-flow>
+	<sub-flow name="insertLastRuntimeFlow" doc:id="2e213940-41b8-4205-adb6-e694f2a0c4fb" >
+		<logger level="INFO" doc:name="start of inserting last runtime to object store" doc:id="cf90b601-0051-4bd1-8522-bf186afe6768" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of inserting last runtime to object store&quot; &#10;}]" />
+		<http:request method="POST" doc:name="Request to object store to update the last runtime" doc:id="ba587e75-ec8f-41f2-9357-0e8b3576bb04" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:body ><![CDATA[#[vars.updateLastRuntime]]]></http:body>
+			<http:headers ><![CDATA[#[output application/java
+---
+{
+"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+"X-CORRELATION-ID" : correlationId,
+"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End of insering last runtime to object store" doc:id="d524415c-888e-446f-9cff-7a0467122b53" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End of insering last runtime to object store&quot; &#10;}]" />
+	</sub-flow>
+	<flow name="paymentTypes-deleteFlow" doc:id="0eb044b9-84f9-458c-b01a-30479286aca0" >
+		<ee:transform doc:name="set the data for delete" doc:id="3bfebd9e-bf6e-4d87-aa4e-4336092affb3" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.deleteData map{
+	"sourceId": $.ID,
+	"typeObject": p('syncPaymentTypes.typeObject')
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="delete" ><![CDATA[%dw 2.0
+output application/json
+---
+[]]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<parallel-foreach doc:name="Parallel For Each" doc:id="f54f69e5-449b-4af7-8148-3b658ae54e74" maxConcurrency="1" >
+			<ee:transform doc:name="[data]" doc:id="0519e0ee-26e6-4cfb-b018-d70774f94169" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+[payload]]]></ee:set-payload>
+				</ee:message>
+			</ee:transform>
+			<logger level="INFO" doc:name="start of calling papi-bms to delete record" doc:id="23ca7d61-8574-4fd4-97b2-1b844d5caefb" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;start of calling papi-bms to delete record&quot; &#10;}]" />
+			<foreach doc:name="For Each" doc:id="3c5ff0ab-e26a-441f-afc3-1e8ba3c5961d" >
+				<http:request method="POST" doc:name="Request papi-bms to delete record" doc:id="1d950d09-5bdd-458e-89b3-db168329fb16" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${syncPaymentTypes.sap.deleteRecord.path}">
+					<reconnect count="3" />
+					<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'original_client_id' default "",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::papi.bmsScheduler.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::papi.bmsScheduler.config.clientId")
+}]]]></http:headers>
+				</http:request>
+				<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;[payload] ++ vars.delete]" doc:name="acc" doc:id="51fae7f6-4b1b-43db-87f6-01c37411028a" variableName="delete" />
+			</foreach>
+			<logger level="INFO" doc:name="end of calling papi-bms to delete record" doc:id="369640fa-e486-4dac-82b1-3c50d0f4ac83" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;end of calling papi-bms to delete record&quot; &#10;}]" />
+			<ee:transform doc:name="set output" doc:id="67292646-7269-4fbb-8ec9-33995c3ddeb5" >
+				<ee:message >
+					<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+vars.delete]]></ee:set-payload>
+				</ee:message>
+				<ee:variables />
+			</ee:transform>
+		</parallel-foreach>
+		<ee:transform doc:name="final response" doc:id="b201fdf1-e07a-477b-910e-81d5748355ec">
+				<ee:message>
+				</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="deleteResponse" ><![CDATA[%dw 2.0
+output application/json
+---
+flatten(payload.typedValue[0 to -1])]]></ee:set-variable>
+			</ee:variables>
+			</ee:transform>
+	</flow>
+	<flow name="sync-paymentTypes-emailFlow" doc:id="c3829610-b5e9-4944-8857-0128789c214f" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [syncPaymentTypes] [Int# 293]&quot;]" doc:name="emailSubject" doc:id="082859a9-48e9-43b4-86fe-1ca2296ab3ef" variableName="emailSubject" />
+		<set-variable value="${email.syncPaymentTypes.fromaddress}" doc:name="emailFromAddress" doc:id="db407708-c279-4010-825d-fe9a3fdfa988" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.syncPaymentTypesNotificationsToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="21ae0d88-2489-41d8-86b2-4426248a3bba" variableName="toAddress" />
+		<ee:transform doc:name="Prepare email body" doc:id="81d5f3b2-b12c-4208-a681-60a65a9e0229" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/syncPaymentTypes/SuccessEmail.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="f92c6bb0-02a9-4ecc-8b8c-2d8d42780cab" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="sendEmail" doc:id="0e1d3f6b-e6a7-4f53-9806-150fc024efbd" name="sendEmail" />
+	</flow>
+</mule>

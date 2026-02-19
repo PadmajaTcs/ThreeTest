@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd">
+
+	<sub-flow name="perDiemRates-get" doc:id="1d5e009e-1cca-4950-b4c4-af4ccfb234be" >
+		<logger level="INFO" doc:name="Start Get Per Diem Rates" doc:id="29975235-a43e-4703-aa13-51eb97fad1c9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Get Per Diem Rates&quot; &#10;}]" />
+		<flow-ref doc:name="Set call to asOf" doc:id="43bf3223-3cf0-4d85-b0de-032998094747" name="generic-asOf" />
+		<ee:transform doc:name="startIndex" doc:id="98a34564-2023-473f-a914-d4affcd2031b" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+var appianPageSize = "${appian.pageSize}" as Number
+var pages = ((vars.eventQueryParams.pageSize/appianPageSize) as Number as String {format: "####", roundMode:"UP"}) as Number
+---
+{
+	startIndex: [1 to pages][0] map 
+    	(vars.eventQueryParams.page - 1) * vars.eventQueryParams.pageSize + ($-1) * appianPageSize + 1  
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="startIndex" doc:id="1cd4b946-9f10-4d2a-aa6c-cea7c8192495" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;startIndex&quot; &#10;}]" />
+		<set-variable value="#[now()]" doc:name="Set Variable calculateduration_startTime" doc:id="0a5f17b0-924f-4903-b19b-40c42296d68e" variableName="calculateduration_startTime" />
+		<foreach doc:name="For Each" doc:id="e3d40ab2-7444-46a3-93d5-57f15e8bc35b" collection="#[payload.startIndex]">
+			<http:request method="GET" doc:name="Request Get Per Diem Rates" doc:id="17dc3c5c-ffef-46da-b92f-0615d2c69c54" config-ref="Appian_Per_Diem_Rates" path="${appian.config.perDiemRates.path}">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+    "Appian-API-Key" : "${secure::appian.apiKey}"
+}]]]></http:headers>
+			<http:query-params><![CDATA[#[output application/java
+---
+{
+	startIndex: payload,
+	date: vars.eventQueryParams.date as Date as String {format: "dd-MM-yyyy"} default null,
+	countryCode: vars.eventQueryParams.countryCode
+}]]]></http:query-params>
+		</http:request>
+			<ee:transform doc:name="result acc" doc:id="6a5da01c-317e-4a48-b35d-b788cbf3b5b0" >
+				<ee:message >
+				</ee:message>
+				<ee:variables >
+					<ee:set-variable variableName="resultAcc" ><![CDATA[%dw 2.0
+output application/json
+---
+(vars.resultAcc default []) ++ [payload]]]></ee:set-variable>
+				</ee:variables>
+			</ee:transform>
+		</foreach>
+		<!-- [STUDIO:"Parallel For Each Request"]<parallel-foreach doc:name="Parallel For Each Request" doc:id="54c0e7cc-a6a1-4801-95ea-0cbec3bbab12" collection="#[payload.startIndex&#93;">
+			<http:request method="GET" doc:name="Request Get Per Diem Rates" doc:id="9d71bd50-c3dd-4266-876d-2bdce181c9ac" config-ref="Appian_Per_Diem_Rates" path="${appian.config.perDiemRates.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;" >
+				<reconnect count="3" />
+				<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+    "Appian-API-Key" : "${secure::appian.apiKey}"
+}&#93;&#93;&#93;></http:headers>
+				<http:query-params ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	startIndex: payload,
+	date: vars.eventQueryParams.date as Date as String {format: "dd-MM-yyyy"} default null,
+	countryCode: vars.eventQueryParams.countryCode
+}&#93;&#93;&#93;></http:query-params>
+			</http:request>
+		</parallel-foreach> [STUDIO] -->
+		<set-variable value="#[now()]" doc:name="Set Variable calculateduration_endTime" doc:id="a0005a04-32b4-4175-8cdc-6255d357e1a6" variableName="calculateduration_endTime" />
+		<!-- [STUDIO:"Parallel For Each Response"]<ee:transform doc:name="Parallel For Each Response" doc:id="b4ec996f-e934-49e6-be59-88305aabb1cf" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+var defaultdate = now()
+var endIndex = if (sizeOf(flatten(payload.payload.productData)) < vars.eventQueryParams.pageSize-1)
+ 	sizeOf(flatten(payload.payload.productData)) else vars.eventQueryParams.pageSize as Number
+&#45;&#45;-
+{
+	duration: ((vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	totalRecords: payload.payload.totalCount[0&#93;,
+    page: vars.eventQueryParams.page as Number,
+    pageSize: endIndex,
+    totalPages: ((payload.payload.totalCount[0&#93;/(vars.eventQueryParams.pageSize as Number)) as String {format: "####", roundMode:"UP"}) as Number,
+    asOf: vars.asoftimestampfile,
+	date: payload.payload.date[0&#93;,
+	countryCode: payload.payload.countryCode[0&#93;,
+	data: (flatten(payload.payload.productData) map ($ ++ {
+		perdiemAreaId: $.perdiemArea.id,
+		perdiemAreaLocationShortname: $.perdiemArea.locationShortName,
+		baseCurrencyId: $.basecurrencyid
+	}) - 'perdiemArea' - 'basecurrencyid') [0 to endIndex-1&#93;
+}&#93;&#93;></ee:set-payload>
+			</ee:message>
+		</ee:transform> [STUDIO] -->
+		<ee:transform doc:name="Response" doc:id="80290fb2-c3c1-4bd7-89b8-ea2eb1307fc4">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json skipNullOn="everywhere"
+var defaultdate = now()
+var endIndex = if (sizeOf(flatten(vars.resultAcc.productData)) < vars.eventQueryParams.pageSize-1)
+ 	sizeOf(flatten(vars.resultAcc.productData)) else vars.eventQueryParams.pageSize as Number
+---
+{
+	duration: ((vars.calculateduration_endTime default defaultdate) - (vars.calculateduration_startTime default defaultdate)),
+	totalRecords: vars.resultAcc.totalCount[0],
+    page: vars.eventQueryParams.page as Number,
+    pageSize: endIndex,
+    totalPages: ((vars.resultAcc.totalCount[0]/(vars.eventQueryParams.pageSize as Number)) as String {format: "####", roundMode:"UP"}) as Number,
+    asOf: vars.asoftimestampfile,
+	date: vars.resultAcc.date[0] as Date {format: 'dd-MM-yyyy'} as String {format: 'yyyy-MM-dd'},
+	countryCode: vars.resultAcc.countryCode[0],
+	data: (flatten(vars.resultAcc.productData) map {
+		id: $.id,
+		countryCode: $.iso3Code,	
+		icscCountryCode: $.icscCountryCode,
+		locationCode: $.locationCode,
+		dutystationId: $.dutystationId,
+		dsaEffectiveDate: $.dsaEffectiveDate,
+		dsaEffectiveEndDate: $.dsaEffectiveEndDate,
+		roomPercentage: $.roomPercentage,
+		baseCurrencyId: $.baseCurrencyId,
+		dsaUSDAmount3: $.dsaUSDAmount3,
+		dsaUSDAmount5: $.dsaUSDAmount5,
+		currencyCode: $.currencyCode,
+		localAmount3: $.localAmount3,
+		localAmount5: $.localAmount5,
+		whoLodging3: $.whoLodging3,
+		whoBreakfast3: $.whoBreakfast3,
+		whoLunch3: $.whoLunch3,
+		whoDinner3: $.whoDinner3,
+		whoIncidentals3: $.whoIncidentals3,
+		whoLodging5: $.whoLodging5,
+		whoBreakfast5: $.whoBreakfast5,
+		whoLunch5: $.whoLunch5,
+		whoDinner5: $.whoDinner5,
+		whoIncidentals5: $.whoIncidentals5,
+		month: $.month,
+		year: $.year,
+		midMonth: $.midMonth,
+		perdiemAreaId: $.perdiemAreaId,
+		perdiemAreaLocationShortname: $.perdiemAreaLocationShortname			
+	}) [0 to endIndex-1]
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="End Get Per Diem Rates" doc:id="f3401662-c1fe-4654-a638-2fc5f64189e7" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Get Per Diem Rates&quot; &#10;}]" />
+		<remove-variable doc:name="Remove resultAcc" doc:id="9211e2da-733f-486d-a635-b92c6807292f" variableName="resultAcc"/>
+	</sub-flow>
+</mule>

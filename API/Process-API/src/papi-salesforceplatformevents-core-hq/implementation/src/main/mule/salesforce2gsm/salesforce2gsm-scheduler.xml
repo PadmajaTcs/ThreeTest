@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:validation="http://www.mulesoft.org/schema/mule/validation" xmlns:azure-service-bus-messaging="http://www.mulesoft.org/schema/mule/azure-service-bus-messaging" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/azure-service-bus-messaging http://www.mulesoft.org/schema/mule/azure-service-bus-messaging/current/mule-azure-service-bus-messaging.xsd http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd">
+  <flow name="salesforce-event-financialapproval-job" doc:id="bc4ba30c-4a33-4f06-a65b-9fa95059aeab" maxConcurrency="1">
+    <scheduler doc:name="Financial approval cron" doc:id="a1d2f905-4c97-4346-b94d-0e9b76b2e2fb">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.salesforce2gsm.financialapproval}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="b19d5785-1430-4daf-8284-98f86278676f">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="27138a3e-6d43-40ff-9727-6f264094ac88">
+      <when expression="#[vars.globalconfigvariable.Schedulers.GSM.financialapprovaljob as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start scheduled financial approval job" doc:id="b658b325-5c3a-4fce-acfd-bc428c1f5172" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled to sync financial approval job to gsm&quot;&#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table 201" doc:id="ffbe8e7f-28a0-4642-be1f-b19d09945040">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "201",
+	"action": "SPM Project (Workplan) Financial approval job",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce2gsm/financialapproval/financialapproval-processor.xml",
+	"message": "Event: SPM Workplan Financial Approver Event (SPM_Workplan_Financial_Approver_Event__e) (/event/SPM_Workplan_Financial_Approver_Event__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+*/
+output application/java
+---
+{
+	"integrationId": "201",
+	"fromAddress": "${email.spm.financialapproval.fromaddress}",
+	"toAddress": (vars.globalconfigvariable.Notifications.SPM.financialApprovalMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.financialApprovalSpmToAddress) default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce2gsm/salesforce2gsm-scheduler.xml",
+	"MessageUniqueId": "93855acd-ed48-4794-8116-97937ca14f47"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="Set default application id" doc:id="ae6265cd-8a86-4f27-b46b-92e2408e9062" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="b3c02747-fed7-4f55-92a8-4d95afbce87e" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync job financial approval" doc:id="c78c3d8b-0a79-46aa-b5b4-9daa4d6c242a" name="salesforce-event-processor-financial-approval"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Do not execute scheduler" doc:id="36cb87d4-7988-49a5-89e9-0360cf8e2360" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute sync financial approval job to gsm&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="f0a12a27-3ad1-41db-9b08-6a21e170a9e1">
+        <flow-ref doc:name="Error financial approval" doc:id="99cfffed-a9b0-42d3-a26c-e5901cfca064" name="error-financial-approval"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-workplanworkforce-job" doc:id="d9c2c0ee-118e-40f3-9c3d-373a691d3958" maxConcurrency="1">
+    <scheduler doc:name="Workplan workforce cron" doc:id="3910e9c7-b100-4e28-9eee-f6c844535f08">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.salesforce2gsm.financialapproval}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="8a356c1c-368b-4414-950a-6534c587dafc">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="9facc35b-8cdc-47a7-8e4a-420c9e386398">
+      <when expression="#[vars.globalconfigvariable.Schedulers.GSM.workplanworkforcejob as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start scheduled workplan workforce job" doc:id="d5be9540-42a3-46f9-9aeb-867e1d9903f6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled to sync workplan workforce job to gsm&quot;&#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table 24" doc:id="aea4265e-1a68-4df2-afb1-19e3f3669bae">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "24",
+	"action": "SPM Project (Workplan) Financial approval job",
+	"status": "Platform Event from SPM",
+	"logpayload": true,
+	"file": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce2gsm/financialapproval/financialapproval-processor.xml",
+	"message": "Event: SPM Workplan Financial Approver Event (SPM_Workplan_Financial_Approver_Event__e) (/event/SPM_Workplan_Financial_Approver_Event__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+*/
+output application/java
+---
+{
+	"integrationId": "24",
+	"fromAddress": "${email.spm.workplanworkforce.fromaddress}",
+	"toAddress": (vars.globalconfigvariable.Notifications.SPM.workplanworkforceMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.workplanworkforceSpmToAddress) default "" as String splitBy(';'),
+	"filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce2gsm/salesforce2gsm-scheduler.xml",
+	"MessageUniqueId": "b864aa30-4a82-434f-9131-6d8a00390c15"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="Set default application id" doc:id="1c72ae8a-207c-4581-9196-ead5fa3e60ae" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="03b63006-9f7c-4e8d-8aaa-270326d14a3e" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync job workplan workforce" doc:id="06fec61b-37f9-4b22-896c-1bb18ceeb8f7" name="salesforce-event-processor-workplan-workforce"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Do not execute scheduler" doc:id="699cbf66-dfee-456b-a9d6-cfb62a8a7d30" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute sync workplan workforce job to gsm&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="65e4e337-57cc-4984-b0db-16fa13d672c7">
+        <flow-ref doc:name="Error workplan workforce" doc:id="4036f050-4a79-4857-a591-b2a788d6f160" name="error-financial-approval"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-planning-job" doc:id="99a27e55-d9a2-4f38-bd74-076e380addf6" maxConcurrency="1">
+    <scheduler doc:name="Planning cron" doc:id="fd326aaa-d4bd-4f19-9e60-64c5c013858e">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.salesforce2gsm.planning}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="a96c8592-e616-4d38-8863-6c386524fb38">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+    readUrl("classpath://config/globalconfig.json","application/json")
+else
+    read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="121a0860-92ed-46bb-ac82-db86124a03ab">
+      <when expression="#[vars.globalconfigvariable.Schedulers.GSM.planningjob as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start scheduled planning job" doc:id="8a29442e-b770-4a96-9e8b-8c396cda73be" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled to sync planning job to gsm&quot;&#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table 25pe" doc:id="b23436fc-7402-42f0-bf46-04c2e41120cd">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "25pe",
+    "action": "SPM PE job",
+    "status": "Platform Event from SPM",
+    "logpayload": true,
+    "file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "message": "Event: SPM PE (SPM_PE__e) (/event/SPM_PE__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+*/
+output application/java
+---
+{
+    "integrationId": "25pe",
+    "fromAddress": "${email.spm.planning.fromaddress}",
+    "toAddress": (vars.globalconfigvariable.Notifications.SPM.planningMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.planningSpmToAddress) default "" as String splitBy(';'),
+    "filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce2gsm/salesforce2gsm-scheduler.xml",
+    "MessageUniqueId": "cb9d5bd9-aa21-4af3-8929-281500bcbb97"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="Set default application id" doc:id="aa8e10b6-77ed-492d-a7e4-bfe3bd04259d" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="bf24e8ef-6d20-4b8a-8f4f-7260b465792c" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync job planning" doc:id="39e75be6-c9b4-463f-b869-cedf58afcbb9" name="salesforce-event-processor-planning-event"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Do not execute scheduler" doc:id="9fd0ac31-cb87-4eff-9325-63943fe88e99" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute sync planning job to gsm&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="7f018d89-f2af-444d-854a-cad702f5617f">
+        <flow-ref doc:name="Error planning" doc:id="722e6007-c352-475d-8582-a49730a7568b" name="error-financial-approval"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+  <flow name="salesforce-event-positions-job" doc:id="e5036551-27ca-4880-9427-3dd868bdaa73" maxConcurrency="1">
+    <scheduler doc:name="Positions cron" doc:id="8cccdd4d-99f5-4306-b64c-9a15490eecbc">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.salesforce2gsm.positions}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="87fd8365-e0dd-4db3-a3e2-4dffe9333041">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+    readUrl("classpath://config/globalconfig.json","application/json")
+else
+    read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="1220a2da-3da0-4438-9f2c-c091f7453ada">
+      <when expression="#[vars.globalconfigvariable.Schedulers.GSM.positionsjob as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start scheduled positions job" doc:id="cc992cd7-6e48-42a0-8c2f-8c4910687c87" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start scheduled to sync positions job to gsm&quot;&#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table 25ap" doc:id="845f32bd-9591-481f-a578-10973ec09a07">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+    "intid": "25ap",
+    "action": "Sync SPM Approved Plan Approval job",
+    "status": "Platform Event from SPM",
+    "logpayload": true,
+    "file": "/papi-salesforceevents-core-hq/src/main/mule/salesforce/eventprocessing/subscribe-channel-listeners.xml",
+    "message": "Event: SPM Approved Plan Approval Sync (Approved_Plan_Approval_Sync__e) (/event/Approved_Plan_Approval_Sync__e)"
+}]]></ee:set-variable>
+            <ee:set-variable variableName="emailData"><![CDATA[%dw 2.0
+/*
+* 20250822 - Marius Paraschiv + Update the mail to address about notification
+*/
+output application/java
+---
+{
+    "integrationId": "25ap",
+    "fromAddress": "${email.spm.positions.fromaddress}",
+    "toAddress": (vars.globalconfigvariable.Notifications.SPM.positionsMulesoftToAddress ++ ';' ++ vars.globalconfigvariable.Notifications.SPM.positionsSpmToAddress) default "" as String splitBy(';'),
+    "filename": "/papi-salesforceplatformevents-core-hq/src/main/mule/salesforce2gsm/salesforce2gsm-scheduler.xml",
+    "MessageUniqueId": "dd6b12bf-e14d-49f9-9089-ae27c24fa603"
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.salesforce-platform-events}" doc:name="Set default application id" doc:id="3e1003bd-c3e9-4b75-b3ad-cfb7ba8e8eea" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="871670c3-27ef-47b0-bb39-415db55ac921" name="azurestorageFlow"/>
+        <flow-ref doc:name="Sync job positions" doc:id="36f27e06-2378-4cac-af22-18c236b557c3" name="salesforce-event-processor-positions-event"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Do not execute scheduler" doc:id="10470ea3-bcb7-4a48-aa70-5df64b863205" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute sync positions job to gsm&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ddae81f1-ebc4-433a-89e2-d4a9248b291d">
+        <flow-ref doc:name="Error positions" doc:id="47764830-39cb-4081-8d0f-4a54b8ca7f56" name="error-financial-approval"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

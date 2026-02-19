@@ -1,0 +1,190 @@
+parameters:
+  - name: environment
+    type: string
+    default: "DEV"
+  - name: testScriptDisplayName
+    type: string
+  - name: testScript
+    type: string
+  - name: envCheckDisplayName
+    type: string
+    default: "EnvironmentVariablesExist — abort if missing"
+  - name: envCheckScript
+    type: string
+    default: "npm run test.envvars"
+  - name: gateScriptDisplayName
+    type: string
+    default: "BMS Logs ERROR Gate (post-deploy)"
+  - name: gateScript
+    type: string
+    default: "npm run test.bms-logs.ci"
+  - name: service
+    type: string
+    default: ""
+
+variables:
+  - ${{ if eq(parameters.environment, 'DEV') }}:
+      - group: Mulesoft-API-AutoTest-library-DEV
+  - ${{ if eq(parameters.environment, 'SIT') }}:
+      - group: Mulesoft-API-AutoTest-library-SIT
+  - ${{ if eq(parameters.environment, 'UAT') }}:
+      - group: Mulesoft-API-AutoTest-library-UAT
+  - ${{ if eq(parameters.environment, 'PROD') }}:
+      - group: Mulesoft-API-AutoTest-library-PROD
+
+jobs:
+  - job: RunTests
+    displayName: ${{ parameters.testScriptDisplayName }}
+    steps:
+      # 1️⃣ Install Node
+      - task: UseNode@1
+        inputs:
+          version: "20.12.2"
+        displayName: "Install Node.js"
+
+      # 2️⃣ Prepare directories
+      - powershell: |
+          @(".temp", ".temp-typings", ".policies", ".contracts", ".api-documentation") | ForEach-Object {
+            if (-not (Test-Path -Path $_ -PathType Container)) {
+              New-Item -ItemType Directory -Path $_ -Force | Out-Null
+            }
+          }
+        displayName: "Prepare directories"
+        workingDirectory: "$(Build.Repository.LocalPath)/API/API-Tests"
+
+      # 3️⃣ Install API dependencies
+      - script: npm install
+        displayName: "npm install"
+        workingDirectory: "$(Build.Repository.LocalPath)/API/API-Tests"
+
+      # 4️⃣ Check environment variables
+      - script: ${{ parameters.envCheckScript }}
+        displayName: ${{ parameters.envCheckDisplayName }}
+        workingDirectory: "$(Build.Repository.LocalPath)/API/API-Tests"
+        failOnStderr: true
+        continueOnError: false
+        name: EnvironmentVariablesExist
+        env:
+          CI: true
+          ENV: ${{ parameters.environment }}
+          ADO_CONFIG_ID: $(ADO_CONFIG_ID)
+          IS_RELEASE: false
+          AZURE_SCOPE: $(AZURE_SCOPE)
+          API_VERSION: $(API_VERSION)
+          API_URL: $(API_URL)
+          CLIENT_ID: $(CLIENT_ID)
+          CLIENT_SECRET: $(CLIENT_SECRET)
+          PROXY_CLIENT_ID: $(PROXY_CLIENT_ID)
+          PROXY_CLIENT_SECRET: $(PROXY_CLIENT_SECRET)
+          AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+          AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+          AZURE_TOKEN: $(AZURE_TOKEN)
+          MULESOFT_USERNAME: $(MULESOFT_USERNAME)
+          MULESOFT_PASSWORD: $(MULESOFT_PASSWORD)
+
+      - script: |
+          ${{ parameters.testScript }}
+          ls -a
+        displayName: ${{ parameters.testScriptDisplayName }}
+        workingDirectory: "$(Build.Repository.LocalPath)/API/API-Tests"
+        failOnStderr: true
+        continueOnError: false
+        env:
+          CI: true
+          ENV: ${{ parameters.environment }}
+          IS_RELEASE: false
+          ADO_CONFIG_ID: $(ADO_CONFIG_ID)
+          AZURE_SCOPE: $(AZURE_SCOPE)
+          API_VERSION: $(API_VERSION)
+          API_URL: $(API_URL)
+          CLIENT_ID: $(CLIENT_ID)
+          CLIENT_SECRET: $(CLIENT_SECRET)
+          PROXY_CLIENT_ID: $(PROXY_CLIENT_ID)
+          PROXY_CLIENT_SECRET: $(PROXY_CLIENT_SECRET)
+          AZURE_CLIENT_ID: $(AZURE_CLIENT_ID)
+          AZURE_CLIENT_SECRET: $(AZURE_CLIENT_SECRET)
+          AZURE_TOKEN: $(AZURE_TOKEN)
+          MULESOFT_USERNAME: $(MULESOFT_USERNAME)
+          MULESOFT_PASSWORD: $(MULESOFT_PASSWORD)
+
+      # 6️⃣ Analyze results
+      - script: npm run test.results.analyze
+        displayName: "Analyze Test Results (Security, Functional, Total Summary)"
+        workingDirectory: "$(Build.Repository.LocalPath)/API/API-Tests"
+        condition: always()
+        continueOnError: true
+
+      # 7️⃣ Copy JSON BEFORE build
+      - powershell: |
+          $testResultsDir = "$(Build.Repository.LocalPath)/API/API-Tests/test-results"
+          $destinationDir = "$(Build.Repository.LocalPath)/qa-metrics-dashboard/frontend/public/data"
+
+          if (-not (Test-Path -Path $destinationDir -PathType Container)) {
+              New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
+          }
+
+          $sourceFile = Join-Path $testResultsDir "test-results.json"
+          $destinationFile = Join-Path $destinationDir "test-results.json"
+
+          if (Test-Path -Path $sourceFile -PathType Leaf) {
+               Copy-Item -Path $sourceFile -Destination $destinationFile -Force
+               Write-Host "✅ Test results copied to dashboard"
+           } else {
+               $rawSourceFile = Join-Path $testResultsDir "e2e-json-results.json"
+               if (Test-Path -Path $rawSourceFile -PathType Leaf) {
+                   Copy-Item -Path $rawSourceFile -Destination $destinationFile -Force
+                   Write-Host "✅ Raw test results copied to dashboard"
+               } else {
+                   Write-Warning "⚠️ No test results files found"
+               }
+           }
+        displayName: "Copy Test Results to Dashboard"
+        workingDirectory: "$(Build.Repository.LocalPath)/API/API-Tests"
+        condition: always()
+        continueOnError: true
+
+      # 8️⃣ Build and deploy frontend
+      - script: |
+          npm ci
+        displayName: "Install Dashboard Dependencies"
+        workingDirectory: "$(Build.Repository.LocalPath)/qa-metrics-dashboard/frontend"
+        condition: and(succeeded(), eq('${{ parameters.environment }}', 'DEV'))
+
+      - script: |
+          npm run build
+        displayName: "Build Dashboard"
+        workingDirectory: "$(Build.Repository.LocalPath)/qa-metrics-dashboard/frontend"
+        condition: and(succeeded(), eq('${{ parameters.environment }}', 'DEV'))
+
+      - script: |
+          npm install -g vercel@latest
+        displayName: "Install Vercel CLI"
+        workingDirectory: "$(Build.Repository.LocalPath)/qa-metrics-dashboard/frontend"
+        condition: and(succeeded(), eq('${{ parameters.environment }}', 'DEV'))
+        env:
+          VERCEL_TOKEN: $(VERCEL_TOKEN)
+          VERCEL_ORG_ID: $(VERCEL_ORG_ID)
+          VERCEL_PROJECT_ID: $(VERCEL_PROJECT_ID)
+
+      - script: |
+          npm run deploy:ci:prod
+        displayName: "Deploy Dashboard to Vercel"
+        workingDirectory: "$(Build.Repository.LocalPath)/qa-metrics-dashboard/frontend"
+        condition: and(succeeded(), eq('${{ parameters.environment }}', 'DEV'))
+        env:
+          VERCEL_TOKEN: $(VERCEL_TOKEN)
+          VERCEL_ORG_ID: $(VERCEL_ORG_ID)
+          VERCEL_PROJECT_ID: $(VERCEL_PROJECT_ID)
+      # 9️⃣ Display dashboard URL
+      - powershell: |
+          $url = if ($env:DASHBOARD_URL) { $env:DASHBOARD_URL } else { "$(DashboardUrl)" }
+          if ($url) { 
+            Write-Host "🚀 QA Dashboard: $url" 
+          } else { 
+            Write-Host "❌ Dashboard URL not available" 
+          }
+        displayName: "Dashboard URL"
+        condition: and(always(), eq('${{ parameters.environment }}', 'DEV'))
+        continueOnError: true
+        env:
+          DASHBOARD_URL: $(DashboardUrl)

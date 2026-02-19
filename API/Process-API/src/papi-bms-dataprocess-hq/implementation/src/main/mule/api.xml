@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd   ">
+  <flow name="papi-bms-dataprocess-hq-main">
+    <http:listener path="${api.path}" config-ref="HTTPS_Listener_config_standard">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body><![CDATA[#[payload]]]></http:body>
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:error-response>
+    </http:listener>
+    <logger level="INFO" doc:name="Logger" doc:id="f583a8fa-3b86-4b9f-b264-05531bcb1df6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;ENTRY POINT: papi-bms-dataprocess main: path=&quot; ++ (attributes.requestPath default &quot;&quot;) ++ &quot;. client_id=&quot; ++ (attributes.headers.'client_id' default &quot;&quot;) ++ &quot;. (9e32375f-4342-4139-9ae5-0cc4d33779fd)&quot;&#10;}]"/>
+    <set-variable value="#[attributes.headers]" doc:name="Save event Headers" doc:id="003835bc-19ab-44f8-9ce6-5c8486c77958" variableName="eventHeaders"/>
+    <set-variable value="#[attributes.queryParams]" doc:name="Save event Query Parameters" doc:id="2ad3b2ee-4286-49d0-a860-3034a6a28f4c" variableName="eventQueryParams"/>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="0aed0dd5-01dc-4909-b922-951f85d97aa9">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <flow-ref doc:name="call azurestorageFlow_testuniquecorrelationid" doc:id="99a9cbfd-0d7b-4d65-9a0c-ed57e0225491" name="azurestorageFlow_testuniquecorrelationid"/>
+    <apikit:router config-ref="papi-bms-dataprocess-hq-config"/>
+  </flow>
+  <flow name="papi-bms-dataprocess-hq-console">
+    <http:listener path="/console/*" config-ref="HTTPS_Listener_config_standard">
+      <http:response statusCode="#[vars.httpStatus default 200]">
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:response>
+      <http:error-response statusCode="#[vars.httpStatus default 500]">
+        <http:body><![CDATA[#[payload]]]></http:body>
+        <http:headers><![CDATA[#[vars.outboundHeaders default {}]]]></http:headers>
+      </http:error-response>
+    </http:listener>
+    <apikit:console config-ref="papi-bms-dataprocess-hq-config"/>
+  </flow>
+  <flow name="get:\bmscheck:papi-bms-dataprocess-hq-config">
+    <flow-ref doc:name="Flow Reference" doc:id="4e1ed57a-1787-4c4b-9eda-5d3238fa4f23" name="bmscheckFlow"/>
+  </flow>
+</mule>

@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="requisition-flow" doc:id="187846cf-969b-4af7-9c03-ae630d491077" >
+		<logger level="INFO" doc:name="start requisition to gsm" doc:id="3a926c29-5b68-45cd-8817-1b30a1d4fbbb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Requisition flow&quot; &#10;}]" />
+		<ee:transform doc:name="set event variables" doc:id="764c9b18-7ce6-4273-a9c7-44a32ae6aadb" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="intId" ><![CDATA[output application/json
+---
+vars.eventQueryParams.intId]]></ee:set-variable>
+				<ee:set-variable variableName="batchId" ><![CDATA[%dw 2.0
+output application/json
+---
+if (vars.eventQueryParams.intId == (p('integrationId.1030'))) payload.Report_Data.Report_Entry.Integration_Event_WID
+else payload.Request_Header.Run_WID]]></ee:set-variable>
+				<ee:set-variable variableName="eventWId" ><![CDATA[%dw 2.0
+output application/json
+---
+if(vars.eventQueryParams.intId == (p('integrationId.1030')))payload.Report_Data.Report_Entry.Event_WID
+else payload.Request_Header.Event_WID]]></ee:set-variable>
+				<ee:set-variable variableName="originalPayload" ><![CDATA[%dw 2.0
+output application/xml
+---
+payload]]></ee:set-variable>
+				<ee:set-variable variableName="creationDate" ><![CDATA[%dw 2.0
+output application/json
+---
+(now() >> "CET") as String {format: "dd-MMM-yyyy HH:mm:ss"} ]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<choice doc:name="check intId" doc:id="3fef7f6e-5234-48d3-a0d5-7f5b20696738" >
+			<when expression="#[[p('integrationId.1030'),p('integrationId.1031')] contains vars.intId]">
+<!-- 				<try doc:name="Try" doc:id="0df3d354-d47d-4081-9537-be6ae81eb520" >
+ -->
+				<try doc:name="Try" doc:id="d3bbac56-d7f6-41bd-bbd8-2c169abf169c" >
+					<ee:transform doc:name="gsm query params requistion header" doc:id="1e986978-0fa7-47b4-b9c5-82a0c799d8aa">
+						<ee:message>
+						</ee:message>
+						<ee:variables>
+							<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	intId: vars.intId,
+	batchId: vars.batchId,
+	transactionName : p('sapi.gsm.properties.transactionName.requistion.requisitionHeader')
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;readUrl("classpath://dwl/mapping/requisition/" ++ vars.queryParams.intId ++ "_" ++ vars.queryParams.transactionName ++ "_mapping.dwl", "text/plain")]' doc:name="requistion header dwl path" doc:id="9f25e082-4392-4fe3-83af-9e1a36060bf7" variableName="headerPath" />
+					<ee:dynamic-evaluate doc:name="dynamic evaluate requistion header mapping" doc:id="b75bc4e3-8734-4c64-89c6-30a0450f2b12" expression="#[vars.headerPath]" />
+					<flow-ref doc:name="requistion header data to sapi gsm generic inbound" doc:id="bb6ff26d-bdc4-42c7-93fd-3cf781f588de" name="request-sapi-gsm-genericinbound" />
+					<ee:transform doc:name="gsm query params requistion line" doc:id="f2becb2a-e41a-4cf2-b112-795461d1d493">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	intId: vars.intId,
+	batchId: vars.batchId,
+	transactionName : p('sapi.gsm.properties.transactionName.requistion.requisitionLine')
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;readUrl("classpath://dwl/mapping/requisition/" ++ vars.queryParams.intId ++ "_" ++ vars.queryParams.transactionName ++ "_mapping.dwl", "text/plain")]' doc:name="requistion line dwl path" doc:id="a73504f7-0ae9-4e9b-8d6f-87d6d98e4e5c" variableName="linePath" />
+					<ee:dynamic-evaluate doc:name="dynamic evaluate requistion line mapping" doc:id="b42c610a-be3d-466a-8e5b-25fc5f2aa4c0" expression="#[vars.linePath]" />
+					<flow-ref doc:name="requistion line data to sapi gsm generic inbound" doc:id="beeba9cb-b362-417a-93b3-9d46a248477f" name="request-sapi-gsm-genericinbound" />
+					<ee:transform doc:name="gsm query params requistion distribution" doc:id="23533980-173a-403d-92d8-e30a69be091e">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	intId: vars.intId,
+	batchId: vars.batchId,
+	transactionName : p('sapi.gsm.properties.transactionName.requistion.requisitionDist')
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+					<set-variable value='#[%dw 2.0&#10;output application/json&#10;---&#10;readUrl("classpath://dwl/mapping/requisition/" ++ vars.queryParams.intId ++ "_" ++ vars.queryParams.transactionName ++ "_mapping.dwl", "text/plain")]' doc:name="requistion distribution dwl path" doc:id="aa5d38a0-0b53-4e9d-a4a7-9279cf75f38a" variableName="distributionPath" />
+					<ee:dynamic-evaluate doc:name="dynamic evaluate requistion distribution mapping" doc:id="0082b50b-9745-42cd-9c34-4814f0cf5a95" expression="#[vars.distributionPath]" />
+					<flow-ref doc:name="requistion distribution data to sapi gsm generic inbound" doc:id="d65d2741-93fe-44d1-a708-f311fbd70cc9" name="request-sapi-gsm-genericinbound" />
+					<error-handler >
+						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="bfdec841-3ca8-423d-8944-bc33e356a58f" >
+							<flow-ref doc:name="call sapi workday " doc:id="1db66da2-1be6-42ab-8ec8-720f30c8c528" name="call-sapi-wd-subflow" />
+						</on-error-propagate>
+					</error-handler>
+				</try>
+				<choice doc:name="status check?" doc:id="21330f48-d955-4abf-a9ef-7d2daae47b7d" >
+						<when expression='#[payload.P_STATUS != "Error"]'>
+<!-- 							<try doc:name="Try" doc:id="8810611f-b5f7-47e0-b1a0-746963a77860" >
+ -->								<ee:transform doc:name="azure db query params" doc:id="fb0757d6-c68c-4036-99c2-d42557edba74">
+						<ee:message />
+						<ee:variables>
+							<ee:set-variable variableName="queryParams"><![CDATA[%dw 2.0
+output application/java
+---
+{
+	intId: vars.eventQueryParams.intId,
+	batchId: vars.batchId,
+	transactionName : p('sapi.extsys.properties.transactionName.requisition')
+}]]></ee:set-variable>
+						</ee:variables>
+					</ee:transform>
+						<ee:transform doc:name="set success records" doc:id="bdf740d6-e519-451d-b4fb-e99251e8cdcb">
+							<ee:message>
+								<ee:set-payload resource="dwl/mapping/requisition/azure_table_insert_mapping.dwl" />
+							</ee:message>
+						</ee:transform>
+						<flow-ref doc:name="call sapi extsys azuregenericinsert" doc:id="b2060e92-dc9d-4f4d-b583-8c1ef4451a3a" name="request-sapi-extsys-azuregenericinsert" />
+						<ee:transform doc:name="set azure db response" doc:id="68922559-baf1-4881-8bab-0b8252a810d7">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+/*
+ * 20250627 - soumallya dutta - input params for insert Azure db 
+ * 20250704 - soumallya dutta - change response type
+ */
+output application/xml
+---
+response: {
+    status: "Data has been pushed to GSM Staging table"
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+						</when>
+					<otherwise>
+						<logger level="INFO" doc:name="call sapi wd sub flow" doc:id="ff6812e2-f071-49c3-8d65-ad820857837f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start workday updateWdBpStepGeneric flow&quot; &#10;}]" />
+						<flow-ref doc:name="call sapi workday " doc:id="b614d38c-878e-4d54-aae1-e108ce8a76c4" name="call-sapi-wd-subflow"/>
+						<ee:transform doc:name="set workday response" doc:id="1545d401-2590-4c57-9aa6-1d63632913b2" >
+							<ee:message >
+								<ee:set-payload ><![CDATA[%dw 2.0
+/*
+ * 20250627 - soumallya dutta - input params for insert Azure db 
+ */
+output application/xml
+---
+response: {
+    status: "Data has been pushed to WD"
+}
+]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+						<logger level="INFO" doc:name="end workday api call" doc:id="2ec2e4ea-111f-48e1-96e8-dae6dbc23979" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End workday updateWdBpStepGeneric flow&quot; &#10;}]" />
+						</otherwise>
+					</choice>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="invalid integration id" doc:id="e5e4fa2b-80d7-4d20-9dec-2cb9e483fe8e" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Skip requisition flow&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end requisition flow" doc:id="7ce45399-e720-4a82-80df-2acf0c93e25a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End requisition flow&quot; &#10;}]" />
+		<error-handler>	
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="7cfd9d44-b816-40b4-99d6-96202f2db030" >
+				<flow-ref doc:name="prepare email details requisition" doc:id="6725e85c-67f6-4ec4-a2ea-89749722b795" name="prepare-mail-details-requisition" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="prepare-mail-details-requisition" doc:id="11adc433-6d9c-4f16-80b9-a007d0d0ff8f" >
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;(&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;]&quot;) ++ p('email.requisition.subject.' ++ vars.intId)]" doc:name="email subject" doc:id="f0eeb756-f969-433b-bafe-130a0c477a5d" variableName="emailSubject" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;p('email.requisition.fromAddress.' ++ vars.intId)]" doc:name="email from address" doc:id="be39b16d-c64e-427f-9459-7a02eb8dd271" variableName="fromAddress" />
+		<set-variable value='#[vars.globalconfigvariable.Notifications.WD.RequisitionToAddress splitBy ";"]' doc:name="email to address" doc:id="2069578a-e7a2-4d7b-bd07-35aa18a591ef" variableName="toAddress" />
+		<ee:transform doc:name="email content details" doc:id="6bb48600-4f8c-4a9c-a98f-6080b9a6b556" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/requisition/email_content_details.dwl" variableName="emailContentDetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="fef18642-649f-4b27-9f40-a8b88b0ccce2">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="2415b3ec-614b-4195-ad3d-f8aa407d29ee" name="sendEmail" />
+		<logger level="INFO" doc:name="flow ended with errors" doc:id="7565249a-a2fd-4c76-88c1-f50aeed0600d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Flow ended with errors&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="call-sapi-wd-subflow" doc:id="6d2fd1c7-5d6c-4f61-9213-f27c9c2bd8be">
+		<ee:transform doc:name="request payload" doc:id="8324d084-ea73-4e2b-a4b1-0119c3b357fd">
+								<ee:message>
+				<ee:set-payload resource="dwl/mapping/requisition/workday_bpstep_update_mapping.dwl" />
+								</ee:message>
+							</ee:transform>
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	intId: p('integrationId.1032'),&#10;	transactionName : &quot;requisition&quot;&#10;}]" doc:name="set query params" doc:id="c31b89e4-812d-4a35-9372-7e9b1aa0afa8" variableName="queryParams" />
+		<flow-ref doc:name="request sapi workday updatewdbstepgeneric" doc:id="e173f7f7-15e7-4561-829c-3a985e7f0d8f" name="request-sapi-workday-updatewdbpstep" />
+		<ee:transform doc:name="set wd response" doc:id="a97a3a71-5cc9-406a-8088-027fae7c1c73">
+								<ee:message>
+									<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "message" : "Workday process upsuccess"
+}]]></ee:set-payload>
+								</ee:message>
+							</ee:transform>
+	</sub-flow>
+</mule>

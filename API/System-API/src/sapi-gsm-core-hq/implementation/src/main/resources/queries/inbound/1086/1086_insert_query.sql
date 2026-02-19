@@ -1,0 +1,4 @@
+INSERT INTO XXWHO_ITEM_MASTER_INBOUND_STG
+  (CREATION_DATE, PURCHASING_CATEGORY, LAST_UPDATE_DATE, TRANSACTION_TYPE, SHELF_LIFE_CODE, PRIMARY_UNIT_OF_MEASURE, ITEM_DESCRIPTION, ITEM_NAME, PURCHASING_ITEM_FLAG, INVENTORY_ITEM_FLAG, INVENTORY_ASSET_FLAG, PURCHASING_ENABLED_FLAG, MTL_TRANSACTIONS_ENABLED_FLAG, STOCK_ENABLED_FLAG, CRITICAL_COMPONENT_FLAG, LOT_DIVISIBLE_FLAG, LONG_DESCRIPTION, STATUS_FLAG, BATCH_ID, RUN_DATE)
+VALUES 
+  (TO_DATE(:creationDate,'DD-MM-YYYY HH24:MI:SS'), :purchasingCategory, TO_DATE(:lastUpdateDate,'DD-MM-YYYY HH24:MI:SS'), :transactionType, :shelfLifeCode, :primaryUnitOfMeasure, :itemDescription, :itemName, :purchasingItemFlag, :inventoryItemFlag, :inventoryAssetFlag, :purchasingEnabledFlag, :mtlTransactionsEnabledFlag, :stockEnabledFlag, :criticalComponentFlag, :lotDivisibleFlag, :longDescription, :statusFlag, :batchId, TO_DATE(:runDate,'DD-MM-YYYY HH24:MI:SS'))

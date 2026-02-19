@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+     xmlns="http://www.springframework.org/schema/beans"
+     xmlns:beans="http://www.springframework.org/schema/beans"
+     xmlns:atom="http://www.w3.org/2005/Atom"
+     xmlns:cc="http://www.capeclear.com/assembly/10"
+     xmlns:cloud="urn:com.workday/esb/cloud/10.0"
+     xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+     xmlns:pi="urn:com.workday/picof"
+     xmlns:wd="urn:com.workday/bsvc"
+     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ 
+	<cc:assembly id="WorkdayAssembly" version="2023.37">
+        <cc:send-error id="global-error-handler" rethrow-error="false" routes-to="Note-Error"/>
+        <cc:local-out id="Note-Error" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="'CRITICAL'"/>
+            <cc:set name="is.message.summary" value="'Global Error: ' + context.errorMessage"/>
+        </cc:local-out>
+        <cc:workday-in id="StartHere" routes-to="CallSubRoutineSeparation">
+            <cc:integration-system name="INT317 Automatic Separation">
+        <cloud:param name="Employees">
+          <cloud:type>
+            <cloud:class-report-field description="Employees" type="WID" singular="false">22c86f8797dd10000b4adc6241280015</cloud:class-report-field>
+          </cloud:type>
+        </cloud:param>
+        <cloud:attribute-map-service name="INT0317 Automatic Separation_AS">
+          <cloud:attribute name="Reason of Separation">
+            <cloud:type>
+              <cloud:class-report-field description="Separation Reason All" type="WID" singular="true">3546bdf38a1610001baebcfe2be3025a</cloud:class-report-field>
+            </cloud:type>
+          </cloud:attribute>
+        </cloud:attribute-map-service>
+        <cloud:report-service name="INT0317 Automatic Separation_RS">
+          <cloud:report-alias description="CR INT317 Employee Contract Data for Automatic Separation" name="CR_INT317">
+            <cloud:report-reference description="CR INT317 Employee Contract Data for Automatic Separation" type="WID">0054367289361000f82d310df5c40000</cloud:report-reference>
+          </cloud:report-alias>
+        </cloud:report-service>
+      </cc:integration-system>
+        </cc:workday-in>
+        <cc:workday-out-rest id="WorkdayOutRest" store-message="response" routes-response-to="LogAfterRaaS" extra-path="@{intsys.reportService.getExtrapath('CR_INT317')}?Employees!Employee_ID=@{props['p.employees.id']}" method="GET"/>
+        <cc:async-mediation id="LogAfterRaaS" routes-to="Splitter" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                    </cc:log-message>
+                </cc:log>
+            </cc:steps>
+            <cc:send-error id="SendError-AfterRaaS" routes-to="CatchErrors-RaaS"/>
+        </cc:async-mediation>
+        <cc:workday-out-soap id="WorkdayOutSoap" routes-response-to="PutIntegrationMessageInfo" application="Staffing" version="v41.1 "/>
+        <cc:splitter id="Splitter" no-split-message-error="true">
+            <cc:sub-route name="SubRoute" routes-to="AsyncMediation3"/>
+            <cc:xml-stream-splitter namespaces="wd urn:com.workday.report/CR_INT317_Employee_Contract_Data_for_Automatic_Separation" xpath="/wd:Report_Data/wd:Report_Entry"/>
+        </cc:splitter>
+        <cc:async-mediation id="AsyncMediation3" routes-to="WorkdayOutSoap" continue-after-error="rewind" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:log id="Log">
+                    <cc:log-message>
+                    </cc:log-message>
+                </cc:log>
+                <cc:eval id="Eval">
+                    <cc:expression>props['p.employees.id'] = parts[0].xpath('/wd:Report_Entry/wd:Employee_ID', 'wd urn:com.workday.report/CR_INT317_Employee_Contract_Data_for_Automatic_Separation')</cc:expression>
+                    <cc:expression>props['p.termination.date'] = parts[0].xpath('/wd:Report_Entry/wd:Separation_Date', 'wd urn:com.workday.report/CR_INT317_Employee_Contract_Data_for_Automatic_Separation')</cc:expression>
+                    <cc:expression>props['p.last.day'] = parts[0].xpath('/wd:Report_Entry/wd:Contract_End_Date', 'wd urn:com.workday.report/CR_INT317_Employee_Contract_Data_for_Automatic_Separation') </cc:expression>
+                </cc:eval>
+                <cc:write id="Write">
+                    <cc:message>
+                        <cc:text>&lt;?xml version=&quot;1.0&quot; encoding=&quot;UTF-8&quot;?>&#xD;
+&lt;env:Envelope&#xD;
+	xmlns:env=&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;&#xD;
+	xmlns:xsd=&quot;http://www.w3.org/2001/XMLSchema&quot;>&#xD;
+	&lt;env:Body>&#xD;
+		&lt;wd:Terminate_Employee_Request&#xD;
+			xmlns:wd=&quot;urn:com.workday/bsvc&quot; wd:version=&quot;v41.0&quot;>&#xD;
+			&lt;wd:Business_Process_Parameters>&#xD;
+				&lt;wd:Auto_Complete>true&lt;/wd:Auto_Complete>&#xD;
+				&lt;wd:Run_Now>true&lt;/wd:Run_Now>&#xD;
+				&lt;wd:Discard_On_Exit_Validation_Error>true&lt;/wd:Discard_On_Exit_Validation_Error>&#xD;
+			&lt;/wd:Business_Process_Parameters>&#xD;
+			&lt;wd:Terminate_Employee_Data>&#xD;
+				&lt;wd:Employee_Reference>&#xD;
+					&lt;wd:ID wd:type=&quot;Employee_ID&quot;>@{props['p.employees.id']}&lt;/wd:ID>&#xD;
+				&lt;/wd:Employee_Reference>&#xD;
+				&lt;wd:Termination_Date>@{props['p.termination.date']}&lt;/wd:Termination_Date>&#xD;
+				&lt;wd:Terminate_Event_Data>&#xD;
+					&lt;wd:Last_Day_of_Work>@{props['p.last.day']}&lt;/wd:Last_Day_of_Work>&#xD;
+					&lt;wd:Primary_Reason_Reference>&#xD;
+						&lt;wd:ID wd:type=&quot;Termination_Subcategory_ID&quot;>@{props['p.reason']}&lt;/wd:ID>&#xD;
+					&lt;/wd:Primary_Reason_Reference>&#xD;
+					&lt;wd:Pay_Through_Date>@{props['p.last.day']}&lt;/wd:Pay_Through_Date>&#xD;
+				&lt;/wd:Terminate_Event_Data>&#xD;
+			&lt;/wd:Terminate_Employee_Data>&#xD;
+		&lt;/wd:Terminate_Employee_Request>&#xD;
+	&lt;/env:Body>&#xD;
+&lt;/env:Envelope></cc:text>
+                    </cc:message>
+                </cc:write>
+            </cc:steps>
+            <cc:send-error id="SendError" routes-to="CatchErrors-AfterSplitter"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="LaunchParams" routes-to="WorkdayOutRest" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:eval id="LP">
+                    <cc:expression>props['p.employees.list'] = lp.getReferenceDataList('Employees', 'Employee_ID')</cc:expression>
+                    <cc:expression>props['p.employees.id'] = props['p.employees.list'] != empty ? util.listToCommaDelimString(props['p.employees.list']).replace(',','!') : empty</cc:expression>
+                    <cc:expression>props['p.reason'] = intsys.getAttributeReferenceData('Reason of Separation', 'Termination_Subcategory_ID')</cc:expression>
+                    <cc:expression>props['is.message.severity'] = 'INFO'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+            <cc:send-error id="SendError-LP" routes-to="CatchErrors-LP"/>
+        </cc:async-mediation>
+        <cc:async-mediation id="CatchErrors-LP" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:cloud-log id="ErrorInLaunchParams" level="error" message="Error retrieving Launch Parameters" message-details="@{context.errorMessage}" output-file-type="HTML"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['is.message.severity'] = 'ERROR'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="PutIntegrationMessageErrors" endpoint="vm://wcc/PutIntegrationMessage">
+            <cc:set name="is.message.severity" value="props['is.message.severity']"/>
+            <cc:set name="is.message.summary" value="'Please check the Cloud Log for details.'"/>
+        </cc:local-out>
+        <cc:async-mediation id="CatchErrors-RaaS" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:cloud-log id="ErrorAfterRaaS" level="error" message="Error after calling the RaaS" message-details="@{context.errorMessage}" output-file-type="HTML"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['is.message.severity'] = 'ERROR'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:async-mediation id="CatchErrors-AfterSplitter" handle-downstream-errors="true">
+            <cc:steps>
+                <cc:cloud-log id="ErrorAfterSplitter" level="error" message="Error after Splitter" message-details="@{context.errorMessage}" output-file-type="HTML"/>
+                <cc:eval id="Eval">
+                    <cc:expression>props['is.message.severity'] = 'ERROR'</cc:expression>
+                </cc:eval>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-in id="SubRoutineErrorMessages" routes-to="StoringCloudLogs"/>
+        <cc:async-mediation id="StoringCloudLogs" routes-to="PutIntegrationMessageErrors">
+            <cc:steps>
+                <cc:store id="StoreCloudLogs" input="variable" input-variable="cloud-log-content" createDocumentReference="true" expiresIn="P90D" title="Cloud _Log.html"/>
+            </cc:steps>
+        </cc:async-mediation>
+        <cc:local-out id="CallSubRoutineErrorMessages" store-message="none" endpoint="vm://INT317_Automatic_Separation/SubRoutineErrorMessages"/>
+        <cc:local-out id="PutIntegrationMessageInfo" routes-response-to="INFO-CloudLog" endpoint="vm://wcc/PutIntegrationMessage">
+            
+            
+        <cc:set name="is.message.severity" value="'INFO'"/><cc:set name="is.message.summary" value="'Employee ' + props['p.employees.id'] + ' was separated.'"/></cc:local-out>
+        <cc:local-in id="SubRoutineSeparation" routes-to="LaunchParams"/>
+        <cc:local-out id="CallSubRoutineSeparation" store-message="none" routes-response-to="CallSubRoutineErrorMessages" endpoint="vm://INT317_Automatic_Separation/SubRoutineSeparation"/>
+        <cc:async-mediation id="INFO-CloudLog">
+            <cc:steps>
+                <cc:cloud-log id="InfoCloudLog" level="info" message="Employee @{props['p.employees.id']} was separated." output-file-type="HTML"/>
+            </cc:steps>
+        </cc:async-mediation>
+	</cc:assembly>
+
+</beans>

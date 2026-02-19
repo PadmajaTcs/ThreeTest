@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<flow name="suppliers-to-one-flow" doc:id="495a02ce-0382-41da-bb84-2233e78c1b1d" >
+		<logger level="INFO" doc:name="start suppliers to one methods logger" doc:id="2cc58639-79c4-4a9d-8d61-6764e92c94ba" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start suppliers to one method papi&quot; &#10;}]" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	&quot;objecttype&quot;: Mule::p('objecstoretypes.suppliers.one.getTime.type'),&#10;	&quot;action&quot;: Mule::p('objecstoretypes.suppliers.one.getTime.action'),&#10;	&quot;intId&quot;: attributes.queryParams.intId,&#10;	&quot;batchId&quot; : uuid(),&#10;	(if(!isEmpty(attributes.queryParams.vendorNumber)) &quot;vendorNumber&quot;: attributes.queryParams.vendorNumber else {})&#10;}]" doc:name="event query params" doc:id="53d69a77-5da1-46a2-92bc-e343eede275e" variableName="eventQueryParams" />
+		<choice doc:name="vendor number empty check ?" doc:id="2386aa58-ff48-4c3f-8d41-05556ebb085e" >
+			<when expression="#[isEmpty(attributes.queryParams.vendorNumber)]">
+				<flow-ref doc:name="flow reference to objstore" doc:id="ab2db9d5-87c8-42b9-83b9-2600e491650a" name="objectstore_searchiteminqueue_byparameters" />
+				<set-variable value="#[payload.objectproperties.lastdatetimerun[0] default (now()) &gt;&gt; 'CET']" doc:name="last rundate" doc:id="b2f71059-beae-4a3e-83ec-af56624dd74a" variableName="lastRunDate" />
+				<logger level="INFO" doc:name="received last run date" doc:id="4ce6d579-97bd-45ab-9dd9-8a17bfd22f46" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.eventQueryParams.batchId, &#10;'message': &quot;Received lastRunDate&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="vendor number found Logger" doc:id="19deaa71-dc14-42f3-9f01-572b93506228" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.eventQueryParams.batchId, &#10;'message': &quot;Vendor number received from Adhoc call&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()]" doc:name="current datetime" doc:id="63b4b462-83b2-4b44-9912-e5ee947c234d" variableName="currentDateTime" />
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId" : vars.eventQueryParams.batchId,&#10;	(if(isEmpty(vars.eventQueryParams.vendorNumber))&#10;		{&#10;			"lastRunDate": vars.lastRunDate,&#10;			"transactionName" : "supplierUpdateSchedule"&#10;		}&#10;		else &#10;		{&#10;			"propertyName" : "vendorNumber",&#10;			"propertyValue" : vars.eventQueryParams.vendorNumber,&#10;			"transactionName" : "supplierUpdateAdhoc"&#10;		}&#10;	)&#10;}]' doc:name="query params sapi gsm" doc:id="b0243277-34ce-4c5d-a220-1a49f47195f4" variableName="queryParams" />
+		<logger level="INFO" doc:name="gsm outbound logger" doc:id="b88dacb1-d1d6-4b85-9524-33d7c5f63a72" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Call to gsm outbound BatchId is &quot; ++ vars.queryParams.batchId ++ &quot;, lastRunDate is &quot; ++ (vars.queryParams.RunDate default &quot;null&quot;)&#10;}]" />
+		<flow-ref doc:name="get sapi gsm generic outbound" doc:id="2c1ec4b6-89f3-4b68-b47c-16fe4f62ec3c" name="request-sapi-gsm-genericoutbound" />
+		<choice doc:name="delta data available ?" doc:id="2daa1fe1-b5d1-49c2-a56c-9cb58c0d96b6" >
+			<when expression="#[sizeOf(payload) &gt; 0]">
+				<ee:transform doc:name="transform gsm to one format" doc:id="768f786a-26df-4398-a080-1dbb994f8f29">
+			<ee:message>
+						<ee:set-payload resource="dwl/mapping/suppliers/one-request-payload.dwl" />
+			</ee:message>
+					<ee:variables >
+					</ee:variables>
+		</ee:transform>
+				<flow-ref doc:name="request papi connector suppliers flow reference" doc:id="0dea1ce5-33ee-4a00-b05d-d6d0d22aa154" name="request-papi-connector-suppliers-to-one"/>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no delta data logger" doc:id="b2e06b79-750f-4cad-92fd-1a17323b1535" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No delta data received from GSM for suppliers updates&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<choice doc:name="check whether to update lastrundate to objstore?" doc:id="1d68f9f6-ad1c-46e4-bf1f-01ffee8bf036" >
+			<when expression="#[vars.eventQueryParams.vendorNumber == null]">
+				<flow-ref doc:name="post objstore" doc:id="4c77a4d0-f03a-4181-9a6e-163aab9e63e6" name="post-last-run-date-suppliers-objstore" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="last run date is not updated to object store" doc:id="b894a80a-eccf-4c37-bec0-0039dbcbd23a" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Last run date is not updated to object store because of adhoc call&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "status" : "Success"&#10;}]' doc:name="response payload" doc:id="541410e9-49af-47d6-a70a-6099f8bc5def" />
+		<logger level="INFO" doc:name="end suppliers to one methods logger" doc:id="8b7b5868-3b26-40a2-816b-4824826be297" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End suppliers to one methods papi&quot; &#10;}]" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="508bd6c9-a514-441b-a706-cd7292cba7f8" >
+				<flow-ref doc:name="email trigger" doc:id="c77b3cef-5aa3-4a33-bafa-044e86cdc689" name="email-trigger-suppliers-subflow"/>
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="post-last-run-date-suppliers-objstore" doc:id="86dd5d7b-9c42-403c-91dd-e8e921526395" >
+		<logger level="INFO" doc:name="start post objstore subflow" doc:id="53ea41f2-4935-43bc-894b-d710dfdede61" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Post /objstore subflow call&quot; &#10;}]" />
+		<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.suppliers.one.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.suppliers.one.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.suppliers.one.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime&#10;    } &#10;}]" doc:name="payload for objstore update" doc:id="c0a6ea1d-251f-426f-9610-94cf71f7334d" />
+		<flow-ref doc:name="flow reference to post objstore" doc:id="3f3c1486-3c74-48a0-86b2-6ae2f3ac0c3f" name="objectstore_additeminqueue" />
+		<logger level="INFO" doc:name="end post objstore subflow" doc:id="fd672b58-ed02-4c83-ab5b-637e8a2e8f06" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Post /objstore subflow call&quot; &#10;}]" />
+	</sub-flow>
+	<sub-flow name="email-trigger-suppliers-subflow" doc:id="20bb9e57-8fa2-4b1b-b2dc-cd66d9580c02" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [&quot; ++ vars.eventQueryParams.intId ++ &quot;] [Suppliers Integration] [ERROR]&quot;]" doc:name="email subject" doc:id="55b140bb-4626-4b66-b098-9aeba10b3c14" variableName="emailSubject" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;p('email.suppliers.fromAddress.' ++ vars.eventQueryParams.intId)]" doc:name="email from address" doc:id="9061a9dc-bf01-4b79-b127-183840a75726" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.suppliers default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="b69ae4e6-e78d-41d5-a3ed-b0f808e91aae" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="e55a65ab-cac5-490a-9e6e-7084328d2d03" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/suppliers/prepare_failure_emailbody.dwl" variableName="emailContentDetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="d9f62a82-064c-470b-b8e1-3ffb28c2e608" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send 1email" doc:id="6d97a4c7-f4fc-4cf8-a8ca-c7891f3eb322" name="sendEmail" />
+	</sub-flow>
+	<flow name="gsm-workday-suppliers-flow" doc:id="2768c3a5-a3d8-443d-aa05-14d68d621cf5" >
+		<logger level="INFO" doc:name="sync supplier from gsm to workday started" doc:id="d1394eba-9d8e-448a-b82d-f5c085bc30e9" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sync Supplier from GSM to Workday PAPI Flow start&quot; &#10;}]"/>
+		<set-variable value='#[output application/json&#10;---&#10;{&#10;	"action": Mule::p("objecstoretypes.suppliers.workday.getTime.action"),&#10;	"objecttype": Mule::p("objecstoretypes.suppliers.workday.getTime.type"),&#10;	"intId": vars.eventQueryParams.intId,&#10;	"batchId" : uuid(),&#10;	(if(!isEmpty(vars.eventQueryParams.vendorNumber)) "vendorNumber": vars.eventQueryParams.vendorNumber else {})&#10;}]' doc:name="objectstore queryparams" doc:id="c032c9f7-e041-4b6d-9974-19cbf974ec0e" variableName="eventQueryParams"/>
+		<choice doc:name="vendor number empty check ?" doc:id="0cc41538-1d13-4a45-939d-213b23406186" >
+			<when expression="isEmpty(vars.eventQueryParams.vendorNumber)">
+				<flow-ref doc:name="retrieve lastrundate from object store" doc:id="02f9ea68-d337-451f-8658-70b3cb4fa183" name="objectstore_searchiteminqueue_byparameters" />
+				<set-variable value="#[payload.objectproperties.lastdatetimerun[0] default (now())]" doc:name="last run date" doc:id="e1c5c1fd-9e0a-4468-ad97-c5b803254ad7" variableName="lastRunDate" />
+			<logger level="INFO" doc:name="received last run date" doc:id="2531e781-baef-42e1-8f52-cca2eda9ef09" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.eventQueryParams.batchId, &#10;'message': &quot;Received lastRunDate&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="vendor number found Logger" doc:id="a2356e64-257d-4937-919c-b8fcf3b0c730" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': vars.eventQueryParams.batchId, &#10;'message': &quot;Vendor number received from Adhoc call&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<set-variable value="#[now()]" doc:name="current date time" doc:id="5111f7b5-66fc-40ca-b7cd-6627e9d177ce" variableName="currentDateTime" />
+		<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"batchId": vars.eventQueryParams.batchId,&#10;	(if(isEmpty(vars.eventQueryParams.vendorNumber))&#10;		{&#10;			"lastRunDate": vars.lastRunDate,&#10;			"transactionName" : "supplierMasterSchedule"&#10;		}&#10;		else &#10;		{&#10;			"propertyName" : "vendorNumber",&#10;			"propertyValue" : vars.eventQueryParams.vendorNumber,&#10;			"transactionName" : "supplierMasterAdhoc"&#10;		}&#10;	)&#10;}]' doc:name="gsm queryparams" doc:id="6a6ee469-72d2-4929-84eb-f76fb12416f6" variableName="queryParams" />
+		<logger level="INFO" doc:name="before fetching data from gsm" doc:id="fc198274-ef50-40a7-8001-803ac708bc75" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before fetching supplier data from GSM&quot; &#10;}]"/>
+		
+		
+		<flow-ref doc:name="retrieve supplier data from gsm flow" doc:id="738b7cdc-7111-4c99-b3b3-772354e0242d" name="request-sapi-gsm-genericoutbound"/>
+		<choice doc:name="suppliers received from gsm?" doc:id="3e78138a-10ef-4f7a-bb2a-c626038a2f66" >
+			<when expression="#[sizeOf(payload) &gt; 0]">
+				<set-variable value="#[output application/json&#10;---&#10;[]]" doc:name="workday response" doc:id="f912f843-60f7-4fa3-9c3f-c13a2648fc9f" variableName="workdayResponse"/>
+				<set-payload value="#[%dw 2.0&#10;output application/json&#10;---&#10;(payload groupBy ($.vendorNum)) pluck (value) -&gt; value]" doc:name="gsm request payload" doc:id="f0154488-4736-455b-bea5-669c78cba820" />
+				<foreach doc:name="for each supplier" doc:id="9a93ed77-ebf6-401f-9276-3c2387deb28d" >
+					<ee:transform doc:name="supplier request payload" doc:id="f5db8fca-38e3-4690-83de-26291d1d6829">
+					<ee:message>
+						<ee:set-payload resource="dwl/mapping/suppliers/1041_suppliers_request.dwl" />
+					</ee:message>
+				</ee:transform>
+					<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;payload]" doc:name="supplier record" doc:id="1c08487e-8906-4ef6-a24e-608ec9caf83b" variableName="supplierRecord"/>
+					<try doc:name="Try" doc:id="d1fb28c1-866d-43ee-8a87-a1bfc2e4da05" >
+						<flow-ref doc:name="sapi workday" doc:id="510225c8-b06a-4f7b-9007-f3f0ea599d69" name="request-sapi-workday-suppliers"/>
+						<ee:transform doc:name="consolidate gsm success response" doc:id="adf84d0e-745a-412a-b4bf-768a000486de" >
+							<ee:message >
+							</ee:message>
+							<ee:variables >
+								<ee:set-variable variableName="workdayResponse" ><![CDATA[%dw 2.0
+fun addressResponse(addressData) = {
+    ("contactIdRef": addressData.contactIdRef) if(!isEmpty(addressData.contactIdRef)),
+    ("vendorSiteId": addressData.vendorSiteId) if(isEmpty(addressData.contactIdRef)),
+    "vendorNum": vars.supplierRecord.vendorNum,
+    "status": if(payload.status == "failed") "F" else "P",
+    "partialSuccessFlag": if((payload.errorMessage contains "Submit_Supplier_Partial_Success")) "Y" else "N",
+    "reason": if(payload.status == "failed" or (payload.errorMessage contains "Submit_Supplier_Partial_Success")) payload.errorMessage else "",
+    "batchId": vars.eventQueryParams.batchId
+}
+var statusPayload = (if(!isEmpty(flatten(vars.supplierRecord.address.contacts)))(flatten(vars.supplierRecord.address.contacts) map (addressData) -> if((payload.errorMessage contains "Put_Business_Entity_Contact"))
+{
+    ("contactIdRef": addressData.contactIdRef) if(!isEmpty(addressData.contactIdRef)),
+    ("vendorSiteId": addressData.vendorSiteId) if(isEmpty(addressData.contactIdRef)),
+    "vendorNum": vars.supplierRecord.vendorNum,
+    "status": if(payload.errorMessage contains  addressData.contactIdRef) "F" else "P",
+    "partialSuccessFlag": if((payload.errorMessage contains "Submit_Supplier_Partial_Success")) "Y" else "N",
+    "reason": if((payload.errorMessage contains  addressData.contactIdRef) or (payload.errorMessage contains "Submit_Supplier_Partial_Success")) payload.errorMessage else "",
+    "batchId": vars.eventQueryParams.batchId
+}
+else addressResponse(addressData)
+)
+else vars.supplierRecord.address map (addressData) -> addressResponse(addressData)) distinctBy $
+output application/json
+---
+if(isEmpty(vars.workdayResponse)) statusPayload else vars.workdayResponse ++ statusPayload]]></ee:set-variable>
+							</ee:variables>
+						</ee:transform>
+						<error-handler>
+						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="3ab532f6-1d7f-4a2a-9de7-5c87628ffb08" type="HTTP:CONNECTIVITY">
+								<logger level="INFO" doc:name="failed to call sapi-workday-core" doc:id="a5c5b43d-f3e0-4382-9b65-577067de2990" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed to hit the sapi-workday-core API&quot;&#10;}]"/>
+							</on-error-propagate>
+						<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="a460037b-58a8-4adb-b2de-1a5f05c8cd15" when='((error.errorMessage.payload.errorType != null) and (error.errorMessage.payload.errorType is String) and (error.errorMessage.payload.errorType == "HTTP:CONNECTIVITY"))'>
+								<logger level="INFO" doc:name="failed to process supplier" doc:id="91015556-5555-4f4e-9297-b15e8d88b920" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed to process Supplier with Error Message: &quot; ++ (error.description default &quot;&quot;)&#10;}]"/>
+							</on-error-propagate>
+							<on-error-continue enableNotifications="true" logException="true" doc:name="On Error Continue" doc:id="d67e48da-3b34-48fc-9091-e77bdeab75d7" >
+								<ee:transform doc:name="consolidate failure gsm payload" doc:id="7277cb79-3024-4f5e-b142-89d4255e7052" >
+									<ee:message >
+									</ee:message>
+									<ee:variables >
+										<ee:set-variable variableName="workdayResponse" ><![CDATA[%dw 2.0
+var statusPayload = (flatten(vars.supplierRecord.address.contacts) map (addressData) -> {
+	("contactIdRef": addressData.contactIdRef) if(!isEmpty(addressData.contactIdRef)),
+	("vendorSiteId": addressData.vendorSiteId) if(isEmpty(addressData.contactIdRef)),
+	"vendorNum": vars.supplierRecord.vendorNum,
+	"status": "F",
+	"partialSuccessFlag": "N",
+	"reason": error.description default "",
+	"batchId": vars.eventQueryParams.batchId
+}) distinctBy $
+output application/json
+---
+if(isEmpty(vars.workdayResponse)) statusPayload else vars.workdayResponse ++ statusPayload]]></ee:set-variable>
+									</ee:variables>
+								</ee:transform>
+							</on-error-continue>
+						</error-handler>
+					</try>
+				</foreach>
+				<choice doc:name="contact id ref available ?" doc:id="31c5ee4d-d304-48a9-af31-f00ea45a1d4c">
+					<when expression="#[!isEmpty(vars.workdayResponse filter (!isEmpty($.contactIdRef)))]">
+						<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : vars.eventQueryParams.intId,&#10;	"transactionName": "contactRefId",&#10;	"batchId": vars.eventQueryParams.batchId&#10;}]' doc:name="query params to gsm" doc:id="1b5823d8-5b98-4063-a39b-84ac084414e2" variableName="statusQueryParams" />
+						<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "items": vars.workdayResponse filter (!isEmpty($.contactIdRef))&#10;}]' doc:name="failure status update payload" doc:id="49faca01-939c-42a2-ac14-180de56ee08b" />
+						<flow-ref doc:name="flow reference to gsm outbound status" doc:id="c2a760ed-4976-44bc-bc94-ee654a1f01c5" name="request-sapi-gsm-genericoutboundstatus" />
+					</when>
+				</choice>
+				<choice doc:name="vendor site id available ?" doc:id="69fd62a4-641b-4fcd-99cd-cad4e58e5e81">
+					<when expression="#[!isEmpty(vars.workdayResponse filter (isEmpty($.contactIdRef)))]">
+						<set-variable value='#[output application/java&#10;---&#10;{&#10;	"intId" : "1041",&#10;	"transactionName": "vendorSiteId",&#10;	"batchId": vars.eventQueryParams.batchId&#10;}]' doc:name="query params to gsm" doc:id="ede22d60-f1cb-4fd6-82f4-5504c5894682" variableName="statusQueryParams" />
+						<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;    "items": vars.workdayResponse filter (isEmpty($.contactIdRef))&#10;}]' doc:name="success status update payload" doc:id="7378e895-d6d9-4cff-85bf-be97d93199a7" />
+						<flow-ref doc:name="flow reference to gsm outbound status" doc:id="87931382-6f33-4236-8606-f0608866306c" name="request-sapi-gsm-genericoutboundstatus" />
+					</when>
+				</choice>
+				<set-variable value='#[output application/java&#10;---&#10;("INT" ++ upper(vars.eventQueryParams.intId) ++ "_" ++ (now() as String {format : "ddMMMYYYYHHmmss"}) ++ ".csv")]' doc:name="attachment name" doc:id="5b3f7606-1427-4669-ac3e-52684bbe4179" variableName="attachmentName" />
+				<set-variable value='#[%dw 2.0&#10;output application/csv header=true&#10;---&#10;vars.workdayResponse filter ($.status == "F" or $.partialSuccessFlag == "Y")]' doc:name="email attachment" doc:id="a01c5678-1286-448d-99be-0041f76c0dda" variableName="emailAttachment" />
+				<choice doc:name="email notification?" doc:id="b32c4769-f81d-43b0-bf12-ce0310718bb3" >
+					<when expression="#[!isEmpty(vars.emailAttachment)]">
+						<async doc:name="Async" doc:id="77ed414e-90b5-4755-a347-5615425e8469">
+							<flow-ref doc:name="email trigger" doc:id="b72707b2-7e94-493c-aa2e-7210e8d7c20b" name="email-trigger-suppliers-workday-subflow" />
+				</async>
+					</when>
+					<otherwise >
+						<logger level="INFO" doc:name="email notification is not sent" doc:id="4ec2ce9c-3d52-4ebd-8e3f-27475005be1d" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;No Failure records, Email notification is not sent&quot; &#10;}]"/>
+					</otherwise>
+				</choice>
+			
+					
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="supplier records not received from gsm" doc:id="ec63020f-9641-4ddd-86d6-615f48313315" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Supplier Records Not Received from GSM&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		
+		<choice doc:name="Choice" doc:id="b8d90107-c4ae-408c-a090-c9b7420bc8a4" >
+			<when expression="#[vars.eventQueryParams.vendorNumber == null]">
+				<set-payload value="#[output application/json&#10;---&#10;{&#10;    &quot;typeobject&quot;: Mule::p('objecstoretypes.suppliers.workday.postTime.typeobject'),&#10;    &quot;uniquekey&quot;:  Mule::p('objecstoretypes.suppliers.workday.postTime.uniquekey'),&#10;    &quot;objectproperties&quot;:&#10;    {&#10;        &quot;integrationid&quot;:  Mule::p('objecstoretypes.suppliers.workday.postTime.integrationid'),&#10;        &quot;lastdatetimerun&quot;: vars.currentDateTime&#10;    } &#10;}]" doc:name="payload for objstore update" doc:id="0aa186a0-284a-4f51-a694-a81e4f15c373" />
+				<flow-ref doc:name="flow reference to post objstore" doc:id="c17f83ec-cc6b-408c-b6fb-646699a25893" name="objectstore_additeminqueue" />
+				<logger level="INFO" doc:name="updated lastrundate in objectstore" doc:id="7eaaad6a-cb32-4863-82cf-ea7be1b5b7d6" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Updated LastRunDate in Objectstore&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="last run date is not updated to object store" doc:id="6ecc7cf1-260a-47e2-aab5-bca86837c693" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Last run date is not updated to object store because of adhoc call&quot; &#10;}]"/>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="sync supplier from gsm to workday end" doc:id="9b697fba-a7f4-4fee-8f99-34317dbf43df" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Sync Supplier from GSM to Workday PAPI Flow End&quot; &#10;}]"/>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="bc5d94b3-e7c3-4d67-af33-0b623ddf2e56" >
+				<logger level="INFO" doc:name="inside exception" doc:id="e7b19f90-fd07-47fa-b34f-0bfe2e0e2b20" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Failed to process records with Error Message: &quot; ++ (error.description default &quot;&quot;)&#10;}]"/>	
+				<flow-ref doc:name="email trigger" doc:id="f277a74d-c3b8-48fd-8a83-42eab453e4fb" name="email-trigger-suppliers-workday-subflow"/>
+				
+				</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="email-trigger-suppliers-workday-subflow" doc:id="23396f30-102d-4eba-969a-6ea1ea7cce84" >
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] &quot; ++ p('email.suppliers.subject.' ++ vars.eventQueryParams.intId) ++ (if(!isEmpty(vars.workdayResponse) and !(vars.workdayResponse.status contains &quot;F&quot;)) &quot;WARNING&quot; else &quot;ERROR&quot;)]" doc:name="email subject" doc:id="9809f73a-cede-489f-81e1-624d7dca5b3e" variableName="emailSubject" />
+		<set-variable value="#[%dw 2.0&#10;output application/json&#10;---&#10;p('email.suppliers.fromAddress.' ++ vars.eventQueryParams.intId)]" doc:name="email from address" doc:id="aff3e8c9-319a-43f3-94fb-93d9372c86de" variableName="fromAddress" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.WD.suppliersToAddress default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="d03678af-e45f-4e0b-9be1-f0e6caf462c1" variableName="toAddress" />
+		<ee:transform doc:name="prepare email body" doc:id="7251be28-bbcb-4672-ba80-04fc442be99a" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/mapping/suppliers/1041_email_content_details.dwl" variableName="emailContentdetails" />
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="create email body" doc:id="4cc95bfd-3796-46b6-8af2-32f995d45d3c" >
+			<ee:message />
+			<ee:variables >
+				<ee:set-variable resource="dwl/commons/generic_email_template.dwl" variableName="emailContent" />
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="send email" doc:id="2770efca-4e9d-4711-9b4c-f328b65752b5" name="sendEmail" />
+	</sub-flow>
+</mule>

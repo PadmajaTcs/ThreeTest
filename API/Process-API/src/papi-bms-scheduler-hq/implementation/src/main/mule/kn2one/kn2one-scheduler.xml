@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd  ">
+  <flow name="kn2one-invoice-document-scheduler" doc:id="a9dceb75-8f7e-46c8-bce7-6dd5677ed046" maxConcurrency="1">
+    <scheduler doc:name="Invoice Document" doc:id="fb9062df-5501-4d04-8ab3-201a7ba62975">
+      <scheduling-strategy>
+        <cron expression="${scheduler.cron.kn2one.invoicedocument}"/>
+      </scheduling-strategy>
+    </scheduler>
+    <ee:transform doc:name="Read Global property and set a variable" doc:id="174d9d80-b03e-440a-8175-8536ff78e7f4">
+      <ee:message/>
+      <ee:variables>
+        <ee:set-variable variableName="globalconfigvariable"><![CDATA[%dw 2.0
+output application/json
+---
+if (Mule::p('mule.env') == "local")
+	readUrl("classpath://config/globalconfig.json","application/json")
+else
+	read(Mule::p('global.config'),"application/json")]]></ee:set-variable>
+      </ee:variables>
+    </ee:transform>
+    <choice doc:name="Choice" doc:id="a3485afc-0479-46b3-9837-b36272ff6b2b">
+      <when expression="#[vars.globalconfigvariable.Schedulers.ONE.InvoiceDocument as String == &quot;On&quot;]">
+        <logger level="INFO" doc:name="Start Scheduled Post Invoices to ONE" doc:id="a6699b32-72d9-486c-b4a2-7602019df148" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Scheduled Post PDf Invoices to One&quot; &#10;}]"/>
+        <ee:transform doc:name="Build info to be loged in Azure Table INT483" doc:id="2786bdc3-f6e2-4241-b49e-c15dfb717bea">
+          <ee:message/>
+          <ee:variables>
+            <ee:set-variable variableName="azurestorageDATA"><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"intid": "INT483",
+	"action": "Read PDF files from KN Azure and upload them in ONE Network",
+	"status": "Start scheduler",
+	"logpayload": false,
+	"file": "/papi-bms-scheduler-hq/src/main/mule/kn2one/kn2one-schedulers.xml",
+	"message": ""
+}]]></ee:set-variable>
+          </ee:variables>
+        </ee:transform>
+        <set-variable value="${defaultApplicationId.papi-bms-scheduler-hq}" doc:name="Set defaultapplicationid with papi-bms-scheduler" doc:id="3d6ed9f2-5599-460a-9ab6-dad26a82be68" variableName="defaultapplicationid"/>
+        <flow-ref doc:name="Add record in Azure Table" doc:id="9270f826-74ac-463b-af61-b2d559ae3248" name="azurestorageFlow"/>
+        <flow-ref doc:name="Post Invoice Documents to ONE" doc:id="1a5d6c53-3e5f-476b-bd2a-432ae173703c" name="invoicedocumentFlow"/>
+      </when>
+      <otherwise>
+        <logger level="INFO" doc:name="Start Post Invoices to ONE" doc:id="7242221d-c061-4cec-ad52-84f9e4ffb963" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Do not execute POST Invoices to ONE&quot; &#10;}]"/>
+      </otherwise>
+    </choice>
+    <error-handler>
+      <on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="ecff5d58-7a84-4e50-bf4a-213ebac50965">
+        <logger level="INFO" doc:name="Logger" doc:id="75ae54b5-c481-4231-9e06-4b437b2fffcb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;&quot; &#10;}]"/>
+      </on-error-propagate>
+    </error-handler>
+  </flow>
+</mule>

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:json-logger="http://www.mulesoft.org/schema/mule/json-logger" 
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/json-logger http://www.mulesoft.org/schema/mule/json-logger/current/mule-json-logger.xsd">
+	<!-- [STUDIO:"purchase-orders"]<sub-flow name="purchase-orders" doc:id="623efde3-77a6-40c0-af09-8f8ce9bda726" >
+		<logger level="INFO" doc:name="Before Call PAPI Purchase Orders" doc:id="6659661e-dfc5-48ba-9df8-dc215e3084ef" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Call PAPI Purchase Orders: HTTPS://${papi.bmsCore.config.host}:${papi.bmsCore.config.port}${papi.bmsCore.config.basePath}${papi.bmsCore.resources.sapconcurpoevent.path}&quot; &#10;}&#93;" />
+		<http:request method="POST" doc:name="Call PAPI Purchase Order" doc:id="362c7010-4f5a-47fb-a3c6-5e551f37e376" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.sapconcurpoevent.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId&#93;">
+			<reconnect count="3" />
+			<http:headers ><![CDATA[#[output application/java
+&#45;&#45;-
+{
+	"original_client_id" : "Not specified",
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmsproxy.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmsproxy.config.clientId")
+}&#93;&#93;&#93;></http:headers>
+		</http:request>
+		<logger level="INFO" doc:name="End Purchase Order Event" doc:id="7817cd39-2c0c-4711-9b7c-6ecf9a30475e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Purchase Order event&quot; &#10;}&#93;" />
+	</sub-flow> [STUDIO] -->
+	<sub-flow name="purchase-order-implementation" doc:id="587df27c-3557-472c-bbc6-6a6665a4e982" >
+		<logger level="INFO" doc:name="start logger" doc:id="b6613c56-f0dd-4dc0-ad27-97842ea4502b" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Purchase Order Event processing from SAP Concur to papi-bms-eventqueue&quot; &#10;}]" />
+		<set-variable doc:name="integration id" doc:id="034f760d-53a2-458e-94af-9a7a2a4566a5" variableName="intId" value='${integrationId.301aa}'/>
+		<set-variable value='#[if ((payload.eventType == "statusChange.PENDING.ExternalValidation") and ((payload.facts.stepCode == "PEXV1") or (payload.facts.stepCode == "PEXV2")))&#10;(lower(payload.facts.stepCode)) &#10;else if &#10;(payload.eventType == "statusChange.CANCELED") &#10;"cancelled" &#10;else &#10;null]' doc:name="event type" doc:id="e63c2228-aea2-43df-aa42-ab476fadce80" variableName="eventType" />
+		<choice doc:name="route based on event type" doc:id="273f5169-af3c-43e9-aa8d-3d262a00897b" >
+			<when expression='#[vars.eventType == null and ((payload.eventType == "statusChange.PENDING.ExternalValidation") and (payload.facts.stepCode == "PEXV3"))]'>
+				<logger level="INFO" doc:name="start call papi bms eventqueue generic event publish" doc:id="e0da4563-d987-4310-ac1f-37fec38754cf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Call PAPI BMS EventQueue: HTTPS://${papi.eventQueue.config.host}:${papi.eventQueue.config.port}${papi.eventQueue.config.basePath}${papi.eventQueue.resources.genericEventPublish.path}&quot; &#10;}]" />
+				<ee:transform doc:name="Set event and integration id" doc:id="4dc35c05-9906-417f-985d-33af0698c5cb">
+                    <ee:message>
+                    </ee:message>
+                    <ee:variables >
+                        <ee:set-variable variableName="eventType" ><![CDATA[lower(payload.facts.stepCode)]]></ee:set-variable>
+                        <ee:set-variable variableName="intId" ><![CDATA[Mule::p('integrationId.346')]]></ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+				<http:request method="POST" doc:name="call papi bms eventqueue generic event publish" doc:id="bdce4d15-fede-4d17-945d-457843e9b967" config-ref="HTTP_Request_configuration_PAPI_EVENTQUEUE" path="${papi.eventQueue.resources.genericEventPublish.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]" >
+					<reconnect count="3" />
+					<http:headers ><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id' default vars.defaultapplicationid,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+					<http:query-params ><![CDATA[#[output application/java
+---
+{
+	intId: vars.intId,
+	eventType: vars.eventType
+}]]]></http:query-params>
+				</http:request>
+				<logger level="INFO" doc:name="end call papi bms eventqueue generic event publish" doc:id="21a13c64-e1aa-4286-adef-1e23f66f57eb" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Call PAPI BMS EventQueue&quot; &#10;}]" />
+			</when>
+			<when expression="#[vars.eventType != null]">
+				<logger level="INFO" doc:name="start call papi bms eventqueue generic event publish" doc:id="c1b26a07-2583-4c0e-9b0d-a9561419b04f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Call PAPI BMS EventQueue: HTTPS://${papi.eventQueue.config.host}:${papi.eventQueue.config.port}${papi.eventQueue.config.basePath}${papi.eventQueue.resources.genericEventPublish.path}&quot; &#10;}]" />
+				<http:request method="POST" doc:name="call papi bms eventqueue generic event publish" doc:id="f5082ce9-6ccd-4c33-9736-3a2c6a7449f6" config-ref="HTTP_Request_configuration_PAPI_EVENTQUEUE" path="${papi.eventQueue.resources.genericEventPublish.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : vars.eventHeaders.'client_id' default vars.defaultapplicationid,
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::eapi.bmswd.config.clientSecret"),
+	"x-forwarded-for" : vars.eventHeaders.'x-forwarded-for',
+	"client_id" : p("secure::eapi.bmswd.config.clientId")
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+{
+	intId: vars.intId,
+	eventType: vars.eventType
+}]]]></http:query-params>
+		</http:request>
+				<logger level="INFO" doc:name="end call papi bms eventqueue generic event publish" doc:id="945dd8ff-954a-4d28-abf2-d78e9e5b69af" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Call PAPI BMS EventQueue&quot; &#10;}]" />
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="no valid event to publish to event queue" doc:id="7bff90a8-017c-4e3e-868c-6e3c1f3b9a43" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Not a Valid Event from SAP Concur to publish to papi-bms-eventqueue&quot; &#10;}]" />
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="end logger" doc:id="0cd2dfe4-b790-4ee7-a8dd-f1223d332786" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End Purchase Order Event processing from SAP Concur&quot; &#10;}]" />
+	</sub-flow>
+</mule>

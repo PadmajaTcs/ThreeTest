@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<sub-flow name="get-adf-token" doc:id="b8c5cf40-6ce0-4e61-a63f-84b2d43ff22e" >
+		<http:request method="GET" doc:name="Get ADF token from object store" doc:id="630e8be4-c382-4044-9cf1-cd476fb780a9" config-ref="HTTP_Request_configuration_PAPI_BMS" path="${papi.bmsCore.resources.objstore.path}" sendCorrelationId="ALWAYS" correlationId="#[correlationId]">
+					<reconnect count="3" />
+					<http:headers><![CDATA[#[output application/java
+---
+{
+	"original_client_id" : (vars.eventHeaders.'original_client_id' default ""),
+	"X-CORRELATION-ID" : correlationId,
+	"client_secret" : p("secure::sapi.extsys.config.clientSecret"),
+	"x-forwarded-for" : attributes.headers.'x-forwarded-for',
+	"client_id" : p("secure::sapi.extsys.config.clientId")
+}]]]></http:headers>
+					<http:query-params><![CDATA[#[output application/java
+---
+    {
+        "action": Mule::p('objecstoretypes.adf.targetSystem'),
+        "objecttype": Mule::p('objecstoretypes.adf.type')
+    }]]]></http:query-params>
+				</http:request>
+		<choice doc:name="Choice1" doc:id="6c88534f-f541-41ee-b105-96dfe18a1a5b" >
+			<when expression='#[(payload.uid default "") == ""]' >
+				<raise-error doc:name="Raise error token" doc:id="f0092b29-6f01-4c60-a8ac-d1ac802c06b8" type="ANY" description="The token sent back by the object store is empty" />
+			</when>
+			<otherwise >
+				<ee:transform doc:name="StoreToken" doc:id="84dee0a1-6a03-4570-8027-339145a1d7c5" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="authorization" ><![CDATA[%dw 2.0
+output application/java
+/*
+ * 20256526 - Aurelia Cadar: Get ADF token
+ */
+---
+payload[0].objectproperties.access_token]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+			</otherwise>
+		</choice>
+	</sub-flow>
+</mule>

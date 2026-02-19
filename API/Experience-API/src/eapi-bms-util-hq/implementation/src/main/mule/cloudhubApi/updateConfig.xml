@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:email="http://www.mulesoft.org/schema/mule/email"
+	xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:api-gateway="http://www.mulesoft.org/schema/mule/api-gateway"
+	xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:oauth="http://www.mulesoft.org/schema/mule/oauth" xmlns:secure-properties="http://www.mulesoft.org/schema/mule/secure-properties" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="
+http://www.mulesoft.org/schema/mule/api-gateway http://www.mulesoft.org/schema/mule/api-gateway/current/mule-api-gateway.xsd 
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/secure-properties http://www.mulesoft.org/schema/mule/secure-properties/current/mule-secure-properties.xsd
+http://www.mulesoft.org/schema/mule/oauth http://www.mulesoft.org/schema/mule/oauth/current/mule-oauth.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/os http://www.mulesoft.org/schema/mule/os/current/mule-os.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+http://www.mulesoft.org/schema/mule/email http://www.mulesoft.org/schema/mule/email/current/mule-email.xsd">
+	<flow name="update-config" doc:id="54ce9041-c544-4024-bfc2-7c2a28f55f7b" >
+		<ee:transform doc:name="config" doc:id="3d819b1a-4e1c-45d6-854d-9872f6ccc87b" >
+			<ee:message >
+			</ee:message>
+			<ee:variables >
+				<ee:set-variable variableName="config" ><![CDATA[%dw 2.0
+output application/json
+import * from dw::core::Strings
+var env = substringBefore(payload.fileName, "-")
+var apiName = payload.content.BMSCheck.apiname ++ 
+(if (env != "pro") "-" ++ env else "")
+
+---
+{
+	api: if (apiName contains "platform") 
+		(apiName replace "platform" with("")) else apiName,
+	env: env,
+	anypointEnvId: p('anypoint.envId.'++ env),
+    anypointOrgId: p('anypoint.ordId'),
+    content: if (isEmpty(payload.content)) ""
+    	else write(payload.content, "application/json")
+}
+]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<logger level="INFO" doc:name="start update config" doc:id="da0b9884-44e0-40ca-ad8f-ca5fb3657c8f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Update global.config started for &quot; ++ vars.config.api&#10;}]" />
+		<flow-ref doc:name="token" doc:id="3bc923e9-ca43-488b-a80f-07f3ca332340" name="request-token" target="token" targetValue='#["Bearer " ++ payload.access_token]'/>
+		<flow-ref doc:name="get log level" doc:id="b9df0cf0-e48d-436b-bc06-d9650232cb5e" name="get-log-level"/>
+		<http:request method="GET" doc:name="request applications" doc:id="709410fa-642a-4b9a-a676-128bd4c6d3b7" path="${cloudhub.applications.path}/{apiName}" config-ref="HTTP_Request_configuration">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token,
+	"X-ANYPNT-ENV-ID": vars.config.anypointEnvId
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"apiName" : vars.config.api
+}]]]></http:uri-params>
+		</http:request>
+		<ee:transform doc:name="update global.config req" doc:id="d34a65c9-620f-4686-be84-011e3cd8abb9">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var propertyChange = "${properties.remove}" splitBy ";"
+fun removeFields(payload) = payload filterObject (!(propertyChange contains  ($$) as String))
+---
+applicationInfo: 
+	properties: removeFields(payload.properties) ++
+	{
+		"global.config": vars.config.content,
+		"anypoint.platform.client_id": p('properties.add.platform.clientId'),
+		"anypoint.platform.client_secret": p('secure::properties.add.platform.clientSecret'),
+		"encrypt.key.secure.files": p('secure::properties.add.encryptKey.' ++ vars.config.env),
+		("encrypt.key.util": p('secure::properties.add.encryptKey.util')) 
+	    	if (!isEmpty(payload.properties."encrypt.key.util"))
+	}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+			</ee:variables>
+		</ee:transform>
+		<flow-ref doc:name="validate properties" doc:id="7a14a1a4-0722-4634-ac12-9e930bc4efc5" name="validate-properties"/>
+		<http:request method="PUT" doc:name="update global.config" doc:id="40a64a4e-e4b3-4bf8-bc8b-4eb06231d704" path="${cloudhub.applications.path}/{apiName}" config-ref="HTTP_Request_configuration">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token,
+	"X-ANYPNT-ENV-ID": vars.config.anypointEnvId,
+	"X-ANYPNT-ORG-ID": vars.config.anypointOrgId
+}]]]></http:headers>
+			<http:uri-params ><![CDATA[#[output application/java
+---
+{
+	"apiName" : vars.config.api
+}]]]></http:uri-params>
+		</http:request>		
+		<validation:is-true doc:name="check if the properties were updated" doc:id="600935de-a6a1-4284-8a15-335d55753d82" expression='#[payload.properties."global.config" == vars.config.content]' message='#["Properties were not updated for: " ++ vars.config.api]'/>
+
+		<ee:transform doc:name="response" doc:id="bab775ef-b5bc-4c5e-a4b2-3b8d44b558f5" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+	status: "Update global.config was successful for " ++ vars.config.api
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="log success" doc:id="742cf95f-7a4f-4895-bb40-c37807e7ad3f" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Update global.config was successful for &quot; ++ vars.config.api&#10;}]" />
+		<flow-ref doc:name="removeVars" doc:id="4242b3df-2f3e-4e01-9e65-49b66feae3a8" name="remove-vars" />
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="d9c6492c-3907-43f2-86ac-d4f2d4f045f2" type="ANY" >
+				<logger level="INFO" doc:name="error logger" doc:id="e221d6dd-fe84-4bca-8f5e-cc54b35b51bf" message="#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': error.errorMessage.payload..message[-1] default error.description&#10;}]" />
+				<set-variable value='#["Error in global.config update for " ++ vars.config.api]' doc:name="email subject" doc:id="11857041-43ca-42c6-a2bc-1e708710d783" variableName="emailSubject" />
+				<set-variable value="${email.fromAddress}" doc:name="email from address" doc:id="05d62b04-b242-4c91-8ac5-5647e4b45107" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.globalConfigErrors default &quot;&quot; as String splitBy(';')]" doc:name="email to address" doc:id="3a88b2bc-5e0b-4698-b697-18fb5903c420" variableName="toAddress" />
+				<ee:transform doc:name="prepare email body" doc:id="6cefaac0-cea1-408e-bb56-56cb4402a602" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable variableName="emailContentDetails" ><![CDATA[%dw 2.0
+output application/json
+var errorDescription = error.errorMessage.payload..message[-1] default error.description
+---
+{
+	notificationCategory: "Error",
+	integrationId: "bms-util",
+	integrationAction: "Update global.config",
+	messageInfo: "Job has been failed with errors",
+	messageDetails: (errorDescription default ""),
+	transactionDetails: "<strong><u>Transaction details</u>: </strong><br>" 
+	 ++ "<br>Update API: " ++ (vars.config.api default ""),
+	fileName: "/eapi-bms-util-hq/implementation/src/main/mule/cloudhubApi/updateConfig.xml",
+	messageUniqueId: correlationId
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="create email body" doc:id="a07c2df9-407e-4818-92f8-ac72fe429805" >
+					<ee:message />
+					<ee:variables >
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<flow-ref doc:name="sendEmail" doc:id="c4b9fdd2-fd73-4eff-ae0b-59ac63dd7d6a" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow>
+	<sub-flow name="request-token" doc:id="1967cd1a-f66c-4256-98ba-3561694eb978" >
+		<ee:transform doc:name="request token" doc:id="04e65fa1-52a0-42a0-a727-8f3dbbce149d">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	client_id: p('cloudhub.token.clientId'),
+	client_secret: p('secure::cloudhub.token.clientSecret'),
+	grant_type: "client_credentials"
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables>
+			</ee:variables>
+		</ee:transform>
+		<http:request method="POST" doc:name="request token" doc:id="60a2b619-af64-4fd9-9592-b36fa755c8dc" path="${cloudhub.token.path}" config-ref="HTTP_Request_configuration">
+		<reconnect count="3" />
+		</http:request>
+	</sub-flow>
+	<sub-flow name="validate-properties" doc:id="2ecdb69c-1d7d-46a4-929f-014374de043e" >
+		<validation:is-true doc:name="check masked properties" doc:id="5e220fa6-7e68-48b1-9963-22e514d962bd" expression='#[isEmpty(payload.applicationInfo.properties filterObject ((($) startsWith "****" as String)))]' message='#[payload.applicationInfo.properties filterObject ((($) startsWith "*" as String)) pluck $$ joinBy (", ") ++ " have masked properties. Could not update properties"]'/>
+		<validation:is-false doc:name="check critical properties" doc:id="d27894ca-d02a-4a3d-b016-1de75d40e26d" expression='#[isEmpty(payload.applicationInfo.properties."global.config") or isEmpty(payload.applicationInfo.properties."anypoint.platform.client_id") or isEmpty(payload.applicationInfo.properties."anypoint.platform.client_secret") or isEmpty(payload.applicationInfo.properties."encrypt.key.secure.files")]' message='#["global.config or anypoint.platform.client_id or anypoint.platform.client_secret or encrypt.key.secure.files is Empty"]'/>
+	</sub-flow>
+	<sub-flow name="get-log-level" doc:id="8001295e-2aba-4b20-825b-1e06df883875" >
+		<http:request method="GET" doc:name="get log level" doc:id="0c9cc640-fb2c-4062-ba25-af928f3f47a6" config-ref="HTTP_Request_configuration" path="${cloudhub.applications.path}/{apiName}">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token,
+	"X-ANYPNT-ENV-ID": p('anypoint.envId.dev')
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	"apiName" : "${api.namelog}" ++ "-hq-dev"
+}]]]></http:uri-params>
+		</http:request>
+		<choice doc:name="Choice" doc:id="f83aed43-da38-4f43-93af-17b13cea2d4f" >
+			<when expression='#[payload.logLevels..level contains "DEBUG"]'>
+				<ee:transform doc:name="update log level" doc:id="2d307f0d-5fac-4c60-a864-d513ab68302d">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+	"logLevels": []
+}]]></ee:set-payload>
+			</ee:message>
+			<ee:variables />
+		</ee:transform>
+				<http:request method="PUT" doc:name="update log level" doc:id="c05db469-03af-48f7-a5c4-d35f1636bf23" config-ref="HTTP_Request_configuration" path="${cloudhub.applications.path}/{apiName}">
+			<reconnect count="3" />
+			<http:headers><![CDATA[#[output application/java
+---
+{
+	"Authorization" : vars.token,
+	"X-ANYPNT-ENV-ID": p('anypoint.envId.dev'),
+	"X-ANYPNT-ORG-ID": vars.config.anypointOrgId
+}]]]></http:headers>
+			<http:uri-params><![CDATA[#[output application/java
+---
+{
+	"apiName" : "${api.namelog}" ++ "-hq-dev"
+}]]]></http:uri-params>
+		</http:request>
+			</when>
+		</choice>
+	</sub-flow>
+</mule>

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule  xmlns:validation="http://www.mulesoft.org/schema/mule/validation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/validation http://www.mulesoft.org/schema/mule/validation/current/mule-validation.xsd
+ ">
+	<sub-flow name="getAdHocStatusProcessing" doc:id="66883204-210d-4f85-8f71-d7f605228401" >
+		<flow-ref doc:name="Call sapi by XML File" doc:id="aae85794-f5c2-474e-9618-a7024ce16f29" name="#[vars.getFileEvent.getFileContentWorkFlow]" />
+		<set-variable value="#[payload]" doc:name="Set payloadresponse" doc:id="fef8e085-6f85-4e76-91d5-5857ec0ef1db" variableName="payloadresponse" />
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	"objecttype": vars.getFileEvent.applicationName,&#10;	//"propertyname": "uniquekey",&#10;	//"propertyvalue":vars.eventHeaders.original_client_id,&#10;	"action":vars.eventHeaders.original_client_id&#10;}]' doc:name="Set Payload Get content from object store" doc:id="3f5c6e5d-6fce-4f3e-9e1c-2e39bddba090" />
+		<flow-ref doc:name="Get key from object store" doc:id="475a1a2c-d2df-4150-9caa-b372c4088211" name="objectstore_searchiteminqueue_bypayload" targetValue="#[vars.payloadresponseObjStore]" />
+		<choice doc:name="Choice" doc:id="e006ac0e-8c9a-471e-a558-f8affb78cec8" >
+			<when expression="#[%dw 2.0&#10;output application/java&#10;/*&#10; * 20240527 - Leonardo Fernanes&#10; */&#10;---&#10;payload[0].objectproperties.jobId == vars.eventQueryParams.jobId]" >
+				<ee:transform doc:name="Set payload for adding into object store" doc:id="cf47d481-1934-4f76-88e0-dee6596d0768" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240527 - Leonardo Fernanes
+ */
+---
+{
+  "typeobject": vars.getFileEvent.applicationName,
+  "uniquekey" : vars.eventHeaders.original_client_id,
+  "objectproperties":{
+  		
+  		"status": if (vars.payloadresponse.data.status == "Processing") vars.payloadresponse.data.status else "successful",
+  		"jobId": vars.getFileEvent.jobId,
+  		"file": payload[0].objectproperties.file
+  }
+}
+]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+				<flow-ref doc:name="Add key-value in object store" doc:id="137e4876-f353-46fc-b526-7508edf55818" name="objectstore_additeminqueue" />
+			</when>
+			<otherwise >
+				<validation:is-true doc:name="Is check payload status" doc:id="509712aa-8b75-4540-a881-cb93f74d3f7e" expression='#[vars.payloadresponse.data.status != "Completed" and vars.payloadresponse.data.status != "Error"]' message="#[&quot;WD Status: &quot; ++ vars.payloadresponse.data.status default &quot;&quot; ++ &quot; File doesn't exist&quot;]" />
+			</otherwise>
+		</choice>
+		<set-payload value="#[vars.payloadresponse]" doc:name="Set Payload" doc:id="36b5855c-bde4-482e-b636-da935f421061" />
+	</sub-flow>
+	<sub-flow name="processingFilePostSub_Flow" doc:id="7aa9aeed-ce89-4c64-a405-3ca0f8c11ce9" >
+		<set-variable value="#[payload]" doc:name="Set Original Payload" doc:id="97503379-0faa-470b-8952-8ffbaed21926" variableName="originalPayload" />
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;---&#10;{&#10;	"objecttype": vars.getFileEvent.applicationName,&#10;	"propertyname": "uniquekey",&#10;	"propertyvalue":vars.eventHeaders.original_client_id&#10;}]' doc:name="Set Payload" doc:id="04a5552e-9a35-446a-95e9-d0d38db04b54" />
+		<flow-ref doc:name="Get key from object store" doc:id="768595ca-3ccc-442f-a19a-1a673b12c1a6" name="objectstore_searchiteminqueue_bypayload" targetValue="#[vars.payloadresponseObjStore]" />
+		<choice doc:name="Choice" doc:id="0554871e-8573-4f34-b33f-a9d03fe3de7a" >
+			<when expression="#[!isEmpty(vars.outputobjects)]" >
+				<validation:is-true doc:name="status validation" doc:id="32b7e848-8ffc-46d1-b632-0559cc1e8f4b" expression='#[vars.outputobjects[vars.getFileEvent.applicationName default ""][0].objectproperties.status != "Processing"]' message="this application has already had an adHoc processing file" />
+			</when>
+		</choice>
+		<set-payload value="#[vars.originalPayload]" doc:name="get Back Original Payload" doc:id="5ee8991e-317a-4af9-95bb-62f813e2ed99" />
+		<flow-ref doc:name="postSapiWDSub_Flow" doc:id="3104181c-fcfe-4310-b0e4-f59e2422fd6a" name="#[vars.getFileEvent.getFileContentWorkFlow]" />
+		<set-variable value="#[payload]" doc:name="Set payloadresponse" doc:id="e33b50f5-adc7-475c-a3fc-100c2a15a6a0" variableName="payloadresponse" />
+		<ee:transform doc:name="Set payload for adding into object store" doc:id="427d050b-a2ad-41bc-8596-96b0bead7384" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 20240527 - Leonardo Fernanes
+ */
+---
+{
+  "typeobject": vars.getFileEvent.applicationName,
+  "uniquekey" : vars.eventHeaders.original_client_id,
+  "objectproperties":{
+  		
+  		"status": vars.payloadresponse.data.status,
+  		"jobId": vars.payloadresponse.data.jobId,
+  		"file": vars.payloadresponse.data.file
+  }
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<flow-ref doc:name="Add key-value in object store" doc:id="b33b6ffd-7dea-48a2-a3a3-b5027c1c832b" name="objectstore_additeminqueue" />
+		<set-payload value='#[%dw 2.0&#10;output application/json&#10;/*&#10; * 20240527 - Leonardo Fernanes&#10; */&#10;---&#10;vars.payloadresponse - "file"]' doc:name="get Back Payload Response" doc:id="68b449a8-cf7b-4c67-831c-3e0fc5d30e1e" />
+	</sub-flow>
+</mule>

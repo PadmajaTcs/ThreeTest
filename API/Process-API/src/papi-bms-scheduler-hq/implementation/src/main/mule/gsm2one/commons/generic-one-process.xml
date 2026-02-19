@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:file="http://www.mulesoft.org/schema/mule/file" xmlns:tracing="http://www.mulesoft.org/schema/mule/tracing"
+	xmlns:crypto="http://www.mulesoft.org/schema/mule/crypto"
+	xmlns:sftp="http://www.mulesoft.org/schema/mule/sftp" xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:batch="http://www.mulesoft.org/schema/mule/batch" xmlns:db="http://www.mulesoft.org/schema/mule/db"  xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+ 
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd
+http://www.mulesoft.org/schema/mule/batch http://www.mulesoft.org/schema/mule/batch/current/mule-batch.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd
+http://www.mulesoft.org/schema/mule/sftp http://www.mulesoft.org/schema/mule/sftp/current/mule-sftp.xsd
+http://www.mulesoft.org/schema/mule/crypto http://www.mulesoft.org/schema/mule/crypto/current/mule-crypto.xsd
+http://www.mulesoft.org/schema/mule/tracing http://www.mulesoft.org/schema/mule/tracing/current/mule-tracing.xsd">
+<!-- [STUDIO:"generic-one-process"]	<flow name="generic-one-process" doc:id="df581815-7baa-4fe1-8693-47924d66fc42" >
+	<logger level="INFO" doc:name="Logger" doc:id="c6c5068f-c7a9-4e0f-b142-fdc0572104d2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Registration Num GSM=&quot; ++ vars.pRegistrationNumGsm default &quot;&quot; ++ &quot;,GSM db query=&quot; ++ vars.gsmDbQuery default &quot;&quot; ++ &quot;, Current Operation=&quot; ++ vars.currentOperation default &quot;&quot; ++ &quot;, suffixe=&quot; ++ vars.sufix default &quot;&quot; ++&quot;, Stored Proc=&quot; ++ vars.gsmDbStoredProcedurePopulate ++ &quot;, payload.p_status=&quot; ++ payload.p_status &#10;}]" />
+<logger level="INFO" doc:name="Logger1" doc:id="6b0446a3-8a26-4394-8b97-96e87b68dd74" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start Generic one process&quot; &#10;}]" />
+		<flow-ref doc:name="populate-and-read-from-gsm-db" doc:id="37302fa7-6a56-4eb5-ba81-c0051de95dc6" name="populate-and-read-from-gsm-db" />
+		<choice doc:name="Choice" doc:id="757d8a4b-7e8e-48e6-814f-65abae328b44" >
+			<when expression='vars.runId == "0"'>
+				<logger level="INFO" doc:name="No date to process from GSM Package" doc:id="ae644934-1d40-4915-8b91-ae0bcae30724" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Runid is 0&quot; &#10;}]" />
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;:&quot; ++ (vars.process default &quot;&quot;) ++ &quot;] [Informative]&quot;]" doc:name="emailSubject" doc:id="f660f04f-8396-4d15-968a-c2770560ce4c" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="e0f612c1-56cb-4454-8172-64a41d23c9ed" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="b02ede1c-4aa2-42ce-a90a-45b577c977bf" variableName="toAddress" />
+				<ee:transform doc:name="Prepare email body" doc:id="e3205370-1ddb-4165-87d6-57c843c8d0b6">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Informative",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "runid is 0",
+	MessageDetails: "There are no transactions newly created which is meeting the criteria",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/commons/generic-one-process.xml",
+	MessageUniqueId: "513991f2-295a-4832-9582-36dcebc9e7c6"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="d62a6bd7-e839-4b32-9d5a-3ac0fd15e2ea">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+<!&#45;&#45; [STUDIO:"SendEmail Currently, with this messages we are able to confirm that the APIs are running fine. If there is any other alert emails which can be sent in case of failure in API’s that would be sufficient"]				<flow-ref doc:name="SendEmail Currently, with this messages we are able to confirm that the APIs are running fine. If there is any other alert emails which can be sent in case of failure in API’s that would be sufficient" doc:id="e4a279f0-70eb-4920-8d7a-d3258b1f9f14" name="sendEmail" />
+			</when>
+			<otherwise >
+				<tracing:with-correlation-id doc:name="With CorrelationID" doc:id="43222dca-43f9-46c6-99f9-f32785b3a57f" correlationId="#[vars.correlationIdFromGsm default correlationId]">
+<!&#45;&#45; [STUDIO:"Cancel PR Line Example Payload"]			<ee:transform doc:name="Cancel PR Line Example Payload" doc:id="24fe4c79-e6e8-43e8-b97e-d453aacf0a82">
+			<ee:message>
+				<ee:set-payload resource="dwl/mapping/gsm2one/purchaserequisition/example_cr_line.dwl" />
+			</ee:message>
+		</ee:transform>
+			<ee:transform doc:name="Calculate target fileName prefix" doc:id="814eb221-71e6-48d7-b7ab-e93c97ad63d4">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+					<ee:set-variable variableName="fileNamePrefix"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+
+vars.currentOperation ++ "_" ++ vars.runId ++ "__" ++ (now() as String {format: "uuuuMMdd_HHmm"}) ++ (vars.sufix default "")]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+					<choice doc:name="Choice" doc:id="92a637c6-b246-42c5-8e23-2a6b908d4dc5" >
+						<when expression='vars.mappingLogic == "NOT USED ANYMORE"'>
+							<batch:job jobName="generic-one-job" doc:id="cd678faf-679b-48ba-af6f-bb9b320efd70">
+			<batch:process-records>
+				<batch:step name="Batch_Step_1_Writting" doc:id="a21c0f9a-34a0-4cd6-ae1d-1e866473a875">
+					<flow-ref doc:name="gsm-2-one-mapping" doc:id="71a48762-181c-4f0f-a977-ecdb53856b6c" name="gsm-2-one-mapping" />
+					<batch:aggregator doc:name="Bulk Processing &amp; Writting to One" doc:id="2a90b037-40a6-46ad-80f6-b9c76c38b008" preserveMimeTypes="true" size="10">
+						<ee:transform doc:name="Transform Message" doc:id="4c8ca4c9-b2e2-45b7-82ff-08b145b07d53">
+										<ee:message>
+											<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+(payload orderBy ($."Line reference" as Number))
+]]></ee:set-payload>
+										</ee:message>
+									</ee:transform>
+									<flow-ref doc:name="write-to-one" doc:id="136b5734-bf3a-465c-b6de-286769342ba2" name="convert-to-csv-and-write-to-one" />
+					</batch:aggregator>
+				</batch:step>
+			</batch:process-records>
+			<batch:on-complete>
+				<flow-ref doc:name="gsm2one-post-processing" doc:id="e509b3f3-3811-438b-89ec-065956f3673f" name="gsm2one-post-processing" />
+			</batch:on-complete>
+		</batch:job>
+						</when>
+						<otherwise >
+							<logger level="INFO" doc:name="Logger" doc:id="408a9a5c-fe64-451d-b4c2-aadc47914dbe" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Start transformation 8e66be9f-3d1f-45f7-b8e2-a20f96ccdd60&quot; &#10;}]" doc:description="Since we cannot use the batch process, use use that dynamic evaluate. I have some doubts that it will not crash on cloudhub with less memory" />
+							<ee:dynamic-evaluate doc:name="Dynamic Evaluate" doc:id="39a898b7-e3f2-4b0a-8f1a-0adf83ade3f8" expression="#[vars.mappingLogic]" />
+							<logger level="INFO" doc:name="Logger1" doc:id="8dd9cb69-92ee-448e-b5ed-acd0ac26da0f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;End transformation 8e66be9f-3d1f-45f7-b8e2-a20f96ccdd60&quot; &#10;}]" />
+							<flow-ref doc:name="write-to-one" doc:id="c71a1b18-fb14-409a-a4e7-a31f4893c02b" name="convert-to-csv-and-write-to-one" />
+							<set-payload value="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;}]" doc:name="Set Payload" doc:id="8ab27b32-da9d-421d-843f-016de794def6" />
+						</otherwise>
+					</choice>
+		</tracing:with-correlation-id>
+			</otherwise>
+		</choice>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"populate-and-read-from-gsm-db"]	<flow name="populate-and-read-from-gsm-db" doc:id="c1f155d1-09c2-4ed8-a4c3-2abc4eafe0e0" >
+		<logger level="INFO" doc:name="Logger" doc:id="027233e9-1a49-4670-b908-70e934dff455" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Calling stored procedure &quot; ++ vars.gsmDbStoredProcedurePopulate as String ++ &quot;, pRegistrationNumGsm=&quot; ++ vars.pRegistrationNumGsm as String default &quot;&quot; &#10;}]" />
+		<choice doc:name="Choice" doc:id="a2bc370c-37ac-4b53-902c-27bc671c428f" >
+			<when expression='#[vars.process == "Revise PR"]'>
+				<logger level="INFO" doc:name="Logger" doc:id="b4dd5dd9-4579-494f-8b6a-4e505feaa68d" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Calling stored procedure &quot; ++ vars.gsmDbStoredProcedurePopulate as String ++ &quot;, pRegistrationNumGsm=&quot; ++ vars.pRegistrationNumGsm as String default &quot;&quot; &#10;}]" />
+				<db:stored-procedure doc:name="Populate and get CorrelationID" doc:id="ad259a74-0c33-43f2-b76d-cbeb74e19eeb" config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" doc:description="3-Feb: JC&#10;Please note that the input parameter p_registration_id is only used for XXWHO_SUBMITTED_PR_INFO_POP_TAB. However, it seems that it does not make any issue to call the other stored procedures XXWHO_CANCLD_REG_LINE_INFO_POP_TAB and XXWHO_APPROVED_PR_INFO_POP_TAB with that parameter.">
+			<db:sql><![CDATA[#[vars.gsmDbStoredProcedurePopulate]]]></db:sql>
+			<db:parameter-types >
+						<db:parameter-type key="p_registration_id" type="INTEGER" />
+					</db:parameter-types>
+					<db:input-parameters><![CDATA[#[{
+	p_registration_id: vars.pRegistrationNumGsm as Number default null
+}]]]></db:input-parameters>
+			<db:output-parameters>
+				<db:output-parameter key="p_run_id" type="VARCHAR" />
+			</db:output-parameters>
+		</db:stored-procedure>
+			</when>
+			<otherwise >
+				<logger level="INFO" doc:name="Logger" doc:id="9520633a-6fca-41ec-9c81-b9915cdbe3a0" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Calling stored procedure &quot; ++ vars.gsmDbStoredProcedurePopulate as String ++ &quot;, no input parameter&quot; &#10;}]" />
+				<db:stored-procedure doc:name="Populate and get CorrelationID" doc:id="88e0cc37-0118-4f72-a20a-dfd9a2a163e2" doc:description="3-Feb: JC&#10;Please note that the input parameter p_registration_id is only used for XXWHO_SUBMITTED_PR_INFO_POP_TAB. However, it seems that it does not make any issue to call the other stored procedures XXWHO_CANCLD_REG_LINE_INFO_POP_TAB and XXWHO_APPROVED_PR_INFO_POP_TAB with that parameter." config-ref="Database_Config_oracle" transactionalAction="NOT_SUPPORTED" >
+					<db:sql ><![CDATA[#[vars.gsmDbStoredProcedurePopulate]]]></db:sql>
+					<db:output-parameters >
+						<db:output-parameter key="p_run_id" type="VARCHAR" />
+					</db:output-parameters>
+				</db:stored-procedure>
+			</otherwise>
+		</choice>
+		<logger level="INFO" doc:name="Logger1" doc:id="ba63f5d4-0a68-480a-b01a-a29494abff72" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Calling stored procedure completed. Output from the stored procedure: p_run_id=&quot; ++ (payload.p_run_id default &quot;&quot;) &#10;}]" />
+		<set-variable value="#[payload.p_run_id as String]" doc:name="runId" doc:id="816e2b1b-c0a1-47eb-b9f4-e87eca1d7ba2" variableName="runId"/>
+		<choice doc:name="Choice" doc:id="b46196df-2446-41dd-b6a0-602a2377ae9a" >
+			<when expression='#[vars.runId == "0"]'>
+				<logger level="INFO" doc:name="No date to process from GSM Package" doc:id="e1f491a5-c43a-48c1-a2b5-10fa831ceaca" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Runid is 0&quot; &#10;}]" />
+				<raise-error doc:name="Raise error" doc:id="6f0f993e-9d53-44a6-9fe5-a5956752a558" type="ANY" description="Error message from the stored procedure, look at the logs, runid is 0" />
+			</when>
+			<otherwise >
+				<set-variable value='#["CORRELATION-ID-FROM-GSM-" ++(payload.p_run_id as String)]' doc:name="correlationIdFromGsm" doc:id="f5932791-eb84-49a6-825c-850996f51844" variableName="correlationIdFromGsm" />
+				<flow-ref doc:name="read-from-gsm-db-with-exception" doc:id="679eabca-3154-414a-bd86-4ea856798b11" name="read-from-gsm-db-with-exception" />
+			</otherwise>
+		</choice>
+		<error-handler >
+			<on-error-propagate enableNotifications="true" logException="true" doc:name="On Error Propagate" doc:id="464be202-00c6-4c6a-b6bf-00e54a5a1613" >
+				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;:&quot; ++ (vars.process default &quot;&quot;) ++ &quot;] [Error]&quot;]" doc:name="emailSubject" doc:id="5d166d54-8dd9-4c30-a7d3-9e3cf95b3cce" variableName="emailSubject" />
+<!&#45;&#45; [STUDIO:"emailSubject1"]				<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Error in Process &quot; ++ vars.process]" doc:name="emailSubject1" doc:id="ad40afa5-02d5-4f72-9dd6-6b0c0a216191" variableName="emailSubject" />
+				<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="80d29002-50a1-4e6d-bbea-28c0dbc85d8d" variableName="fromAddress" />
+				<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="ff047f06-0331-46d8-94bc-61c00ccd57e7" variableName="toAddress"/>
+				<ee:transform doc:name="Prepare email body" doc:id="ec31f4e1-76f5-412c-85b2-e23136a63c02">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Error",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "Error",
+	MessageDetails: (error.description default ""),
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/commons/generic-one-process.xml",
+	MessageUniqueId: "ccc543d9-3d70-405b-8c78-ece641b413b6"
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<ee:transform doc:name="Create email body" doc:id="a8b38992-120e-4c80-8140-20b4f76506b7">
+					<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+				</ee:transform>
+				<!&#45;&#45; [STUDIO:"Transform Error object into json and store it in the payload"]				<ee:transform doc:name="Transform Error object into json and store it in the payload" doc:id="a33de946-130d-43e9-864c-55a171536ba0">
+					<ee:message>
+					</ee:message>
+					<ee:variables >
+						<ee:set-variable variableName="emailContent" ><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	environment: Mule::p('mule.env'),
+	sourcodedetails: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/commons/generic-one-process.xml",
+	runid: vars.runId,
+	payloadobject: payload,
+	errorobject: error
+}]]></ee:set-variable>
+					</ee:variables>
+				</ee:transform>
+				<set-variable value="#[payload]" doc:name="emailContent" doc:id="364c51e6-c6c2-4349-9211-3b8791fe9302" variableName="emailContent" />
+				<flow-ref doc:name="sendEmail" doc:id="53d2ad63-d23a-435a-a4e2-2168251632c7" name="sendEmail" />
+			</on-error-propagate>
+		</error-handler>
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"gsm-2-one-mapping"]	<flow name="gsm-2-one-mapping" doc:id="1185eca9-84f6-4abd-a4f9-f4a8aff87a6d" >
+		<logger level="INFO" doc:name="Before Transform Message" doc:id="5fa8452c-2a59-49e6-a201-ba90646c74f6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Transform Message&quot; &#10;}]" />
+		<ee:dynamic-evaluate doc:name="GSM-&gt;ONE Mapping" doc:id="3e8043f0-a477-4766-b241-59fc76a1f97e" expression="#[vars.mappingLogic]" />
+		<logger level="INFO" doc:name="After Transform Message" doc:id="f478c3c3-565c-4e2d-8dd7-abaf76bd8cac" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Transform Message&quot; &#10;}]" />
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"convert-to-csv-and-write-to-one"]	<flow name="convert-to-csv-and-write-to-one" doc:id="b7938e99-b6de-47de-80a8-2ef3adfc3b72" >
+		<logger level="DEBUG" doc:name="Logging payload" doc:id="0a3ffbe2-e22a-4ca1-917c-2b655046ed7c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Messages to be processed&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Start of upsert to One" doc:id="2da4e16b-0249-4627-8b0b-65e2a6dd0d99" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Upserting &quot; ++ sizeOf(payload) ++ &quot; records to One&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Before Transform To CSV" doc:id="ee55dd3f-dc6b-4f04-a47c-784df51b392c" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Transform To CSV&quot; &#10;}]" />
+		<ee:transform doc:name="replace special char" doc:id="9c121efe-8ea2-4ea4-b3fb-cf9af3251c96" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+/*
+ * 2023-05-12: Jerome Carton: I used to have a simple replace after the data is converted to json:
+ * 		payload.^raw replace '\"' with '""'
+ * 		However, it has some side effect. For that reason, I do the transformation in json and I replace " by "". No needs to specify \"
+ * 2023-09-26: Jerome Carton : Applied fix from Phase 1
+ */
+&#45;&#45;-
+payload map ((item, index) -> 
+mapObject(item, ((v,k,idx) -> 
+    (k): (v replace '"' with '""')
+))
+)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<ee:transform doc:name="To CSV" doc:id="6dc4c9ae-2e91-42a0-8277-81f7c3e75ee7">
+			<ee:message>
+				<ee:set-payload><![CDATA[%dw 2.0
+output application/csv quoteValues=true,escape="",header=true,separator=","
+/*
+ * 20230519 : Jerome Carton: I have added the option escape="", with that option, there is no extra \
+ * 20230519 : Jerome Carton: Applied the fix from Phase 1
+ */
+&#45;&#45;-
+flatten(payload)]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+<!&#45;&#45; [STUDIO:"replace special character"]		<ee:transform doc:name="replace special character" doc:id="0f7f33ca-fa82-45b4-ba6f-0846fd421a95" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output text/plain
+&#45;&#45;-
+payload.^raw replace '\"' with '""'
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger level="INFO" doc:name="After Transform To CSV" doc:id="b6b4c06c-d592-446f-8231-637ce8a07814" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Transform To CSV&quot; &#10;}]">
+			<json-logger:payload ><![CDATA[#[import modules::JSONLoggerModule output application/csv &#45;&#45;-
+{
+    data: JSONLoggerModule::stringifyAny(payload) 
+}]]]></json-logger:payload>
+		</logger>
+		<flow-ref doc:name="encrypt-and-write-to-one" doc:id="e63d0450-823a-4b9d-b16a-bc9f11a833b6" name="encrypt-and-write-to-one"/>
+		<ee:transform doc:name="Payload to JSON" doc:id="f1b9b78d-8f29-4b99-8868-a6288ff49a59">
+							<ee:message>
+								<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload]]></ee:set-payload>
+							</ee:message>
+						</ee:transform>
+		<logger level="INFO" doc:name="End of upsert to One" doc:id="977d1e3b-083d-4090-9ff5-c347944e7e31" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Result of upsert to One&quot; &#10;}]" />
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"encrypt-and-write-to-one"]	<flow name="encrypt-and-write-to-one" doc:id="343a96cd-467f-4386-bdac-d71d522f8525" >
+		<logger level="INFO" doc:name="Before Encryption" doc:id="595bf1dd-6155-4c2e-b9e3-82dbb77637b6" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Encryption&quot; &#10;}]" />
+		<set-variable value="#[payload]" doc:name="Save Non Encrypted file content  (DEBUG)" doc:id="2c3f9bff-3481-467f-b1ed-4a5fa0d4b75f" variableName="NonEncryptedFileContent" doc:description="20-Dec-22: JC, for debug purpose. Write the file non encrypted."/>
+		<flow-ref doc:name="debug-content" doc:id="c594509b-39a2-43dc-aa87-abdaddbf7de3" name="debug-content"/>
+		<crypto:pgp-encrypt doc:name="Pgp encrypt" doc:id="514e8d4f-f1e8-4884-a739-731a62be6892" config-ref="Crypto_Pgp_ONE" keyId="${onenetwork.pgp.keyid}" />
+		<logger level="INFO" doc:name="After Encryption" doc:id="9037c085-a7a9-48de-b814-0959e4a565e2" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Encryption&quot; &#10;}]" />
+		<logger level="INFO" doc:name="Before Writing Process" doc:id="95f44c28-ec6e-482b-a7b4-2d1d0a65b48f" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;Before Writing Process&quot; &#10;}]" />
+		<sftp:list doc:name="Get # of file written on this batch" doc:id="cd603383-4bcb-4458-9410-8cf99fe88dcd" config-ref="One_SFTP_Config" directoryPath="#[Mule::p('onenetwork.filepath')]" target="numberOfFiles">
+			<sftp:matcher filenamePattern="$(vars.fileNamePrefix)${sftp.listener.onoff}pgp" directories="EXCLUDE" symLinks="EXCLUDE" />
+		</sftp:list>
+		<ee:transform doc:name="fileName" doc:id="c58892ac-11b1-41e9-86b6-64367f3028eb">
+			<ee:message>
+			</ee:message>
+			<ee:variables>
+				<ee:set-variable variableName="fileName"><![CDATA[%dw 2.0
+output application/java
+&#45;&#45;-
+(vars.fileNamePrefix default "") ++ "_" ++ sizeOf(vars.numberOfFiles) ++ Mule::p('onenetwork.file.extension')]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<sftp:write doc:name="Bulk Write" doc:id="78ee5b51-d23d-42fe-a65a-2206436ab8f5" path="#[Mule::p('onenetwork.filepath') ++ vars.fileName]" config-ref="One_SFTP_Config">
+						</sftp:write>
+		<sftp:write doc:name="Bulk Write (DEBUG)" doc:id="fa7f694c-b307-4af7-b30a-c10c46c978fd" config-ref="One_SFTP_Config_DebugFiles" path="#[Mule::p('onenetwork.filepathdebugfiles') ++ vars.fileName ++ &quot;.debug&quot;]" doc:description="20-Dec-22: JC, for debug purpose. Write the file non encrypted.">
+			<sftp:content ><![CDATA[#[vars.NonEncryptedFileContent]]]></sftp:content>
+						</sftp:write>		
+		<sftp:rename doc:name="Add ready extension" doc:id="8131806d-622f-48d3-8edd-a6e22a0424ea" config-ref="One_SFTP_Config" path="#[Mule::p('onenetwork.filepath') ++ vars.fileName]" to="#[vars.fileName ++ Mule::p('onenetwork.file.readyExtension')]" />
+		<flow-ref doc:name="debug-email" doc:id="3f54b251-8c6d-42b5-a1d9-a080a4eeea0b" name="debug-email" />
+		<logger level="INFO" doc:name="After Writing Process" doc:id="af419f3d-565d-4289-83e3-d8f6aff58f3e" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': &quot;&quot;, &#10;'message': &quot;After Writing Process&quot; &#10;}]" />
+	</flow> [STUDIO] -->
+<!-- [STUDIO:"debug-content"]	<sub-flow name="debug-content" doc:id="489f1c06-033e-4ece-89e1-808ac6285760" >
+		<set-variable value="#[vars.NonEncryptedFileContent]" doc:name="emailAttachment" doc:id="e74f0a30-b066-4742-8997-93ec07f4ea87" variableName="emailAttachment"/>
+	</sub-flow> [STUDIO] -->
+<!-- [STUDIO:"debug-email"]	<sub-flow name="debug-email" doc:id="1295f7b9-66f1-439f-9e33-56946d3c150c" >
+		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] [SUP] [Int#&quot; ++ (vars.integrationid default &quot;&quot;) ++ &quot;:&quot; ++ (vars.process default &quot;&quot;) ++ &quot;] [Informative]&quot;]" doc:name="emailSubject" doc:id="f7cabb61-e4dd-4971-9a1d-4e8989d6b26d" variableName="emailSubject" />
+<!&#45;&#45; [STUDIO:"emailSubject1"]		<set-variable value="#[&quot;[&quot; ++ Mule::p('mule.env') ++ &quot;] Process &quot; ++ vars.process ++ &quot; Completed&quot;]" doc:name="emailSubject1" doc:id="b4a8c09a-24c1-4165-af8b-443f15ec63af" variableName="emailSubject" />
+		<set-variable value="#[vars.globalconfigvariable.Notifications.ONE.ToAddress default &quot;&quot; as String splitBy(';')]" doc:name="emailToAddress" doc:id="78c80f52-117e-4ea0-bd96-e3ef0cd316bd" variableName="toAddress" />
+		<set-variable value="${email.purchaserequisition.fromaddress}" doc:name="emailFromAddress" doc:id="3adf4e7c-3367-474f-b66d-bc8e02501145" variableName="fromAddress" />
+		<set-variable value="#[vars.fileName]" doc:name="attachmentName" doc:id="d9b96883-6a15-4110-8bce-783b6097842d" variableName="attachmentName"/>
+		<ee:transform doc:name="Prepare email body" doc:id="7f4934a1-72d1-4271-8297-ec29d44c69be">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContentdetails"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	notificationcategory: "Informative",
+	IntegrationID: (vars.integrationid as String default ""),
+	IntegrationAction: (vars.process default ""),
+	Messageinfo: "Process completed",
+	MessageDetails: "",
+	TransactionDetails:
+"<strong><u>Transaction details</u>: </strong><br>
+<br>
+run id:  <strong>" ++ (vars.runId as String default "") ++ "</strong><br>
+<br>
+",
+	filename: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/commons/generic-one-process.xml",
+	MessageUniqueId: "f47f0f9b-9222-444e-b835-3cb7e733d48f"
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<ee:transform doc:name="Create email body" doc:id="89b99a34-9a47-41df-931f-dcd1ba6d4d53">
+			<ee:message />
+					<ee:variables>
+						<ee:set-variable resource="dwl/commons/convertEmailBody.dwl" variableName="emailContent" />
+					</ee:variables>
+		</ee:transform>
+		<!&#45;&#45; [STUDIO:"Transform Error object into json and store it in the payload"]		<ee:transform doc:name="Transform Error object into json and store it in the payload" doc:id="87b80ba5-16fe-46b1-aa90-36d4e09d6293">
+			<ee:message />
+			<ee:variables>
+				<ee:set-variable variableName="emailContent"><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+{
+	environment: Mule::p('mule.env'),
+	sourcodedetails: "/papi-bms-scheduler-hq/implementation/src/main/mule/gsm2one/commons/generic-one-process.xml",
+	runid: vars.runId
+}]]></ee:set-variable>
+			</ee:variables>
+		</ee:transform>
+		<set-variable value='#[vars.runId]' doc:name="emailContent" doc:id="7bd2fc6f-62ec-4edf-bbc0-c11b83c81f55" variableName="emailContent" />
+		<flow-ref doc:name="sendEmail" doc:id="80695aaf-139f-4b86-9bc7-b444985f5bbc" name="sendEmail" />
+	</sub-flow> [STUDIO] -->
+<!-- [STUDIO:"gsm2one-post-processing"]	<flow name="gsm2one-post-processing" doc:id="88b02455-eb3f-4cb4-a26d-7c61610ea9f2" >
+		<ee:transform doc:name="Payload to JSON" doc:id="1a48f8b9-6486-439f-91de-1b11305d4835">
+					<ee:message>
+						<ee:set-payload><![CDATA[%dw 2.0
+output application/json
+&#45;&#45;-
+payload]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+		<logger level="INFO" doc:name="On Complete" doc:id="e44328a4-98ef-4df3-9f3d-f7eeed1c5e40" message="#[%dw 2.0&#10;output application/json&#10;&#45;&#45;-&#10;{&#10;'correlationId': correlationId, &#10;'payload': payload default &quot;&quot;, &#10;'message': &quot;On Complete Batch Job&quot; &#10;}]" />
+	</flow> [STUDIO] -->
+</mule>
